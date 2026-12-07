@@ -11,3 +11,6 @@ All sound effects live in `sounds/` as MP3 files (hand taps per material, splash
 
 ## VR
 Press **Play in VR** to start on a floating island with a menu (Play, Settings, How to play, Exit VR). Point and pull the trigger, or tap buttons with your hand. In the game, the **Y button** opens the pause menu.
+
+## Playing with friends
+Online play goes through free public relay servers (EMQX, HiveMQ, Mosquitto and Eclipse), so it works on any network with no setup. Everyone who opens the page lands in the same public spawn. To play privately, type the same room code at a computer in the game.

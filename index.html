@@ -3138,8 +3138,8 @@ function updHUD(dt) {
   if (WRIST && vr.on) WRIST.redraw();
 }
 
-// ---------- networking: Claude artifact rooms, or peer-to-peer when self-hosted ----------
-const net = { mode: 'connecting', myId: null, rc: 'hub-public', room: null, peers: new Map(), pubT: 0, ts: null, tsRoom: null, tsSend: null, lobby: [], connected: false };
+// ---------- networking: Claude artifact rooms, or public relay servers when self-hosted ----------
+const net = { mode: 'connecting', myId: null, rc: 'hub-public', room: null, peers: new Map(), pubT: 0, lobby: [], connected: false };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const cleanName = (n) => String(n || 'MONKE').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12) || 'MONKE';
 async function netStart() {
@@ -3156,33 +3156,128 @@ async function netStart() {
     } catch (e) {}
     net.mode = 'offline'; updMenuStatus(); return;
   }
-  await startP2P();
+  startRelay();
 }
-async function startP2P() {
-  let mod = null;
-  for (const u of ['https://cdn.jsdelivr.net/npm/trystero@0.20/+esm', 'https://cdn.jsdelivr.net/npm/trystero@0.21/+esm', 'https://cdn.jsdelivr.net/npm/trystero@0.19/+esm', 'https://esm.run/trystero@0.20']) {
-    try { mod = await import(u); if (mod && mod.joinRoom) break; } catch (e) { mod = null; }
+// ---------- online servers: public MQTT brokers relay everyone's messages ----------
+// Every player connects to the same set of free relay servers. Each message is sent through all
+// of them and the copies are de-duplicated, so the game keeps working if one server is down.
+const BROKERS = window.__BROKERS || ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt', 'wss://test.mosquitto.org:8081/mqtt', 'wss://mqtt.eclipseprojects.io:443/mqtt'];
+const MQ_ROOT = 'monkelabs/v2/', MQ_LOBBY = MQ_ROOT + 'lobby';
+const _te = new TextEncoder(), _td = new TextDecoder();
+function mqStr(s) { const b = typeof s === 'string' ? _te.encode(s) : s; const o = new Uint8Array(2 + b.length); o[0] = (b.length >> 8) & 255; o[1] = b.length & 255; o.set(b, 2); return o; }
+function mqPacket(type, flags, parts) {
+  let len = 0; for (const p of parts) len += p.length;
+  const hdr = [(type << 4) | flags]; let x = len;
+  do { let d = x % 128; x = Math.floor(x / 128); if (x > 0) d |= 128; hdr.push(d); } while (x > 0);
+  const out = new Uint8Array(hdr.length + len); out.set(hdr, 0); let o = hdr.length;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}
+class MQLink {
+  constructor(url, cid, will, onMsg, onState) { Object.assign(this, { url, cid, will, onMsg, onState, ws: null, up: false, buf: new Uint8Array(0), want: new Set(), pid: 1, fails: 0, pingT: null, retryT: null, dead: false }); }
+  connect() {
+    if (this.dead) return;
+    let ws; try { ws = new WebSocket(this.url, ['mqtt']); } catch (e) { this.retry(); return; }
+    ws.binaryType = 'arraybuffer'; this.ws = ws; this.buf = new Uint8Array(0);
+    const to = setTimeout(() => { if (!this.up) { try { ws.close(); } catch (e) {} } }, 9000);
+    ws.onopen = () => {
+      const will = _te.encode(this.will);
+      this.raw(mqPacket(1, 0, [mqStr('MQTT'), new Uint8Array([4, 0x06, 0, 30]), mqStr(this.cid), mqStr(MQ_LOBBY), mqStr(will)]));
+    };
+    ws.onmessage = (e) => { const d = new Uint8Array(e.data), n = new Uint8Array(this.buf.length + d.length); n.set(this.buf); n.set(d, this.buf.length); this.buf = n; this.parse(); };
+    ws.onclose = () => { clearTimeout(to); const was = this.up; this.up = false; clearInterval(this.pingT); if (this.ws === ws) this.ws = null; if (was) this.onState(); this.retry(); };
+    ws.onerror = () => {};
   }
-  if (!mod) { net.mode = 'offline'; updMenuStatus(); return; }
-  net.ts = mod; net.myId = mod.selfId || null; net.mode = 'p2p'; joinP2P(net.rc); updMenuStatus();
+  retry() { if (this.dead) return; this.fails++; clearTimeout(this.retryT); this.retryT = setTimeout(() => this.connect(), Math.min(30000, 1500 * this.fails)); this.onState(); }
+  raw(b) { try { if (this.ws && this.ws.readyState === 1) this.ws.send(b); } catch (e) {} }
+  parse() {
+    for (;;) {
+      const b = this.buf; if (b.length < 2) return;
+      let mul = 1, len = 0, i = 1, d;
+      do { if (i >= b.length) return; d = b[i++]; len += (d & 127) * mul; mul *= 128; } while (d & 128);
+      if (b.length < i + len) return;
+      const type = b[0] >> 4, flags = b[0] & 15, body = b.subarray(i, i + len);
+      this.buf = b.slice(i + len);
+      if (type === 2) {
+        if (body[1] === 0) {
+          this.up = true; this.fails = 0;
+          for (const t of this.want) this.sub(t);
+          clearInterval(this.pingT); this.pingT = setInterval(() => this.raw(new Uint8Array([0xc0, 0])), 20000);
+          this.onState();
+        } else { try { this.ws.close(); } catch (e) {} }
+      } else if (type === 3) {
+        const tl = (body[0] << 8) | body[1], topic = _td.decode(body.subarray(2, 2 + tl));
+        let o = 2 + tl; if ((flags >> 1) & 3) o += 2;
+        this.onMsg(topic, body.subarray(o));
+      }
+    }
+  }
+  nextId() { this.pid = (this.pid % 65000) + 1; return new Uint8Array([this.pid >> 8, this.pid & 255]); }
+  sub(t) { this.want.add(t); if (this.up) this.raw(mqPacket(8, 2, [this.nextId(), mqStr(t), new Uint8Array([0])])); }
+  unsub(t) { this.want.delete(t); if (this.up) this.raw(mqPacket(10, 2, [this.nextId(), mqStr(t)])); }
+  pub(t, bytes) { if (this.up) this.raw(mqPacket(3, 0, [mqStr(t), bytes])); }
+  close() { this.dead = true; clearInterval(this.pingT); clearTimeout(this.retryT); if (this.up) this.raw(new Uint8Array([0xe0, 0])); try { this.ws && this.ws.close(); } catch (e) {} }
 }
-function joinP2P(rc) {
-  try { if (net.tsRoom) net.tsRoom.leave(); } catch (e) {}
-  net.peers.clear(); net.tsRoom = null; net.tsSend = null;
-  try {
-    const r = net.ts.joinRoom({ appId: 'monke-labs-vr-2026' }, rc);
-    const [send, get] = r.makeAction('st');
-    get((data, id) => { if (data && data.v === 1 && data.rc === net.rc) net.peers.set(id, { st: data, t: now() }); });
-    r.onPeerLeave((id) => net.peers.delete(id));
-    r.onPeerJoin(() => { net.pubT = 0; });
-    net.tsRoom = r; net.tsSend = send; net.connected = true;
-  } catch (e) { net.mode = 'offline'; net.connected = false; }
+const RELAY = { links: [], seq: 0, last: new Map(), lobby: new Map(), hbT: 0, topic: '', started: 0 };
+const roomTopic = (rc) => MQ_ROOT + 'r/' + rc;
+function relayUp() { return RELAY.links.filter((l) => l.up).length; }
+function relayState() {
+  const up = relayUp();
+  if (up) { net.connected = true; if (net.mode !== 'relay') net.mode = 'relay'; }
+  else { net.connected = false; net.mode = now() - RELAY.started > 12 ? 'offline' : 'relay'; }
+  updMenuStatus();
+}
+function relayMsg(topic, bytes) {
+  let m; try { m = JSON.parse(_td.decode(bytes)); } catch (e) { return; }
+  if (!m || typeof m.id !== 'string' || m.id === net.myId) return;
+  if (topic === MQ_LOBBY) {
+    if (m.bye) { RELAY.lobby.delete(m.id); net.peers.delete(m.id); }
+    else if (m.gone) { const e = RELAY.lobby.get(m.id), p = net.peers.get(m.id); if (e) e.t = Math.min(e.t, now() - 5.5); if (p) p.t = Math.min(p.t, now() - 3.5); }
+    else if (typeof m.rc === 'string') RELAY.lobby.set(m.id, { rc: m.rc.slice(0, 40), t: now() });
+    return;
+  }
+  if (topic !== RELAY.topic) return;
+  if (m.bye) { net.peers.delete(m.id); return; }
+  const s = +m.s || 0, prev = RELAY.last.get(m.id) || 0;
+  if (s <= prev && prev - s < 1000) return;
+  RELAY.last.set(m.id, s);
+  const st = m.st; if (!st || st.v !== 1) return;
+  RELAY.lobby.set(m.id, { rc: st.rc, t: now() });
+  if (st.rc === net.rc) net.peers.set(m.id, { st, t: now() }); else net.peers.delete(m.id);
+}
+function relayPub(topic, obj) { const b = _te.encode(JSON.stringify(obj)); for (const l of RELAY.links) l.pub(topic, b); }
+function relayLobbyTick(force) {
+  const t = now();
+  for (const [id, e] of RELAY.lobby) if (t - e.t > 7) RELAY.lobby.delete(id);
+  net.lobby = [...RELAY.lobby.values()].map((e) => e.rc);
+  RELAY.hbT -= 1;
+  if (force || RELAY.hbT <= 0) { RELAY.hbT = 2; relayPub(MQ_LOBBY, { id: net.myId, rc: state === 'play' ? net.rc : '~menu' }); }
+  updMenuStatus();
+}
+function startRelay() {
+  net.mode = 'relay'; RELAY.started = now();
+  net.myId = 'p' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-3);
+  RELAY.topic = roomTopic(net.rc);
+  const will = JSON.stringify({ id: net.myId, gone: 1 });
+  BROKERS.forEach((url, i) => {
+    const l = new MQLink(url, 'ml' + net.myId + i, will, relayMsg, relayState);
+    l.want.add(MQ_LOBBY); l.want.add(RELAY.topic); RELAY.links.push(l); l.connect();
+  });
+  setInterval(() => relayLobbyTick(false), 1000);
+  addEventListener('pagehide', () => { relayPub(MQ_LOBBY, { id: net.myId, bye: 1 }); relayPub(RELAY.topic, { id: net.myId, bye: 1 }); });
+  updMenuStatus();
+}
+function relaySetRoom(rc) {
+  const old = RELAY.topic; relayPub(old, { id: net.myId, bye: 1 });
+  RELAY.topic = roomTopic(rc); RELAY.last.clear();
+  for (const l of RELAY.links) { l.unsub(old); l.sub(RELAY.topic); }
+  relayLobbyTick(true);
 }
 function joinRoom(prefix, code) {
   const rc = (prefix + '-' + String(code).toLowerCase().replace(/[^a-z0-9]/g, '')).slice(0, 40);
   if (rc === net.rc) return;
   net.rc = rc; net.peers.clear(); clearAvatars();
-  if (net.mode === 'p2p') joinP2P(rc);
+  if (net.mode === 'relay' || RELAY.links.length) relaySetRoom(rc);
   net.pubT = 0; modeRoomChanged();
   const tips = { hub: 'Spawn server · lab, mines, shop', bm: 'Be the Monster · rounds start with 2+ players', ds: "Don't Splash · press START RUN together" };
   toast('Joined ' + rc.toUpperCase(), tips[prefix] || '', '#');
@@ -3190,15 +3285,15 @@ function joinRoom(prefix, code) {
 }
 function netStatusText() {
   if (net.mode === 'claude') return net.connected ? 'Online' : 'Reconnecting…';
-  if (net.mode === 'p2p') return 'Online (peer-to-peer)';
+  if (net.mode === 'relay') return net.connected ? 'Online' : 'Connecting…';
   if (net.mode === 'offline') return 'Offline';
   return 'Connecting…';
 }
 function updMenuStatus() {
   const led = $('mled'), st = $('mstat'); if (!led) return;
-  led.className = 'led' + (net.mode === 'offline' ? ' bad' : (net.mode === 'claude' && net.connected) || net.mode === 'p2p' ? ' ok' : '');
+  led.className = 'led' + (net.mode === 'offline' ? ' bad' : net.connected ? ' ok' : '');
   if (net.mode === 'claude') st.textContent = net.connected ? 'Online · ' + (net.lobby.length + 1) + ' playing now' : 'Connecting to servers…';
-  else if (net.mode === 'p2p') st.textContent = 'Online · peer-to-peer servers';
+  else if (net.mode === 'relay') st.textContent = net.connected ? 'Online · ' + (net.lobby.length + 1) + ' playing now · ' + relayUp() + ' of ' + RELAY.links.length + ' servers' : 'Connecting to servers…';
   else if (net.mode === 'offline') st.textContent = 'Offline · cannot reach game servers right now';
   else st.textContent = 'Connecting to servers…';
 }
@@ -3218,7 +3313,7 @@ function myState() {
 function publish() {
   if (!MYST) return;
   if (net.mode === 'claude' && net.room) net.room.presence(MYST).catch(() => {});
-  else if (net.mode === 'p2p' && net.tsSend) { try { net.tsSend(MYST); } catch (e) {} }
+  else if (RELAY.links.length) relayPub(RELAY.topic, { id: net.myId, s: ++RELAY.seq, st: MYST });
 }
 function roomPlayers() {
   const out = [{ id: net.myId || 'me', name: cleanName(save.name), color: '#' + colorOf(save.col).getHexString(), lvl: levelOf(save.xp), zone: P.zone.name, me: true }];
@@ -3231,8 +3326,8 @@ function roomPlayers() {
 }
 function roomCounts() {
   const m = new Map([[net.rc, 1]]);
-  if (net.mode === 'claude') for (const rc of net.lobby) if (rc[0] !== '~') m.set(rc, (m.get(rc) || 0) + 1);
-  else m.set(net.rc, 1 + net.peers.size);
+  for (const rc of net.lobby) if (rc[0] !== '~') m.set(rc, (m.get(rc) || 0) + 1);
+  if (net.mode !== 'claude' && !RELAY.links.length) m.set(net.rc, 1 + net.peers.size);
   return [...m.entries()].sort((a, b) => b[1] - a[1]);
 }
 
@@ -3292,14 +3387,14 @@ function netUpdate(dt, t) {
       if (!old || old.st !== st) net.peers.set(p.peer, { st, t });
     }
     for (const id of [...net.peers.keys()]) if (!seen.has(id)) net.peers.delete(id);
-  } else if (net.mode === 'p2p') {
-    for (const [id, p] of net.peers) if (t - p.t > 6 || p.st.rc !== net.rc) net.peers.delete(id);
+  } else if (RELAY.links.length) {
+    for (const [id, p] of net.peers) if (t - p.t > 5 || p.st.rc !== net.rc) net.peers.delete(id);
   }
   for (const [id, p] of net.peers) updAvatar(ensureAv(id), p.st, dt, t);
   for (const id of [...AV.keys()]) if (!net.peers.has(id)) removeAv(id);
   MYST = myState();
   net.pubT -= dt;
-  if (net.pubT <= 0 && (state === 'play' || state === 'vrmenu')) { net.pubT = net.mode === 'p2p' ? 0.066 : 0.05; publish(); }
+  if (net.pubT <= 0 && (state === 'play' || state === 'vrmenu')) { net.pubT = RELAY.links.length ? 0.09 : 0.05; publish(); }
 }
 
 // ---------- game modes: host-run monsters, rounds, voting; every client reacts ----------
@@ -4057,7 +4152,7 @@ const M3W = 1.2, M3H = 0.72, LW = 1600, LH = 960;
 function m3Status() {
   if (net.mode === 'offline') return [false, 'Offline'];
   if (net.mode === 'claude') return net.connected ? [true, 'Online · ' + (net.lobby.length + 1) + ' playing'] : [null, 'Connecting…'];
-  if (net.mode === 'p2p') return [true, 'Online · room ' + net.rc.toUpperCase()];
+  if (net.mode === 'relay') return net.connected ? [true, 'Online · ' + (net.lobby.length + 1) + ' playing'] : [null, 'Connecting…'];
   return [null, 'Connecting…'];
 }
 function drawMonkeIcon(g, x, y, s) {
