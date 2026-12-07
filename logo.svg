@@ -1,0 +1,49 @@
+<svg id="logoArt" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 486 244" role="img" aria-label="Monke Labs">
+<style>.sh{fill:#1a1310;stroke:#1a1310;stroke-width:16;stroke-linejoin:round}.ol{fill:#1a1310;stroke:#1a1310;stroke-width:12;stroke-linejoin:round}.fc{fill:#fff0cc}.fg{fill:#86dd3c}.fk{fill:#1a1310}</style>
+<defs>
+<path id="lM" d="M0 80 L1 0 L18 0 L30 27 L42 1 L60 0 L59 80 L44 80 L44 37 L34 57 L26 57 L16 39 L16 80 Z"/>
+<path id="lN" d="M0 80 L0 1 L16 0 L40 41 L39 0 L56 1 L56 80 L40 80 L16 38 L17 80 Z"/>
+<path id="lK" d="M0 80 L1 0 L17 0 L16 30 L36 0 L57 0 L32 37 L58 80 L37 80 L16 46 L16 80 Z"/>
+<path id="lE" d="M0 1 L50 0 L50 16 L16 16 L17 32 L44 31 L44 48 L16 48 L16 64 L52 63 L52 80 L0 80 Z"/>
+<path id="lL" d="M0 0 L16 0 L16 63 L46 64 L45 80 L0 80 Z"/>
+<path id="lA" d="M0 80 L18 0 L40 0 L58 80 L41 80 L37 64 L21 64 L17 80 Z"/>
+<path id="lAh" d="M24 50 L34 50 L29 25 Z"/>
+<path id="lB" d="M0 0 L32 0 C52 0 54 33 40 38 C58 43 58 80 34 80 L0 80 Z"/>
+<path id="lBh" d="M16 14 L27 14 C36 14 36 29 27 29 L16 29 Z M16 46 L29 46 C40 46 40 65 29 65 L16 65 Z"/>
+<path id="lS" d="M54 15 C46 -3 1 -4 1 24 C1 46 37 41 37 56 C37 67 14 66 6 54 L0 70 C10 86 57 88 57 56 C57 32 20 38 20 25 C20 12 38 12 44 22 Z"/>
+<path id="dL" d="M2 76 L2 92 C2 100 14 100 14 92 L14 76 Z"/>
+<path id="dA" d="M43 76 L44 95 C45 103 55 103 55 95 L53 76 Z"/>
+<path id="dB" d="M14 76 L16 101 C17 110 28 110 28 101 L29 76 Z"/>
+<path id="dS" d="M34 78 L35 89 C35 96 45 96 45 89 L46 76 Z"/>
+</defs>
+<g transform="translate(14 22) rotate(-6 37 50) scale(1.25)"><use href="#lM" class="sh" transform="translate(0 6)"/><use href="#lM" class="ol"/><use href="#lM" class="fc"/></g>
+<g transform="translate(150 68) rotate(-4)">
+  <circle cx="0" cy="8" r="52" fill="#1a1310"/>
+  <circle cx="-47" cy="4" r="17" fill="#5b3a25" stroke="#1a1310" stroke-width="7"/><circle cx="47" cy="4" r="17" fill="#5b3a25" stroke="#1a1310" stroke-width="7"/>
+  <circle cx="-47" cy="4" r="8" fill="#c98f5e"/><circle cx="47" cy="4" r="8" fill="#c98f5e"/>
+  <ellipse cx="0" cy="0" rx="47" ry="49" fill="#5b3a25" stroke="#1a1310" stroke-width="7"/>
+  <path d="M-8 -48 L-4 -60 L1 -49 L7 -61 L10 -47" fill="#5b3a25" stroke="#1a1310" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M-34 8 C-34 -12 -16 -18 0 -12 C16 -18 34 -12 34 8 C34 31 18 44 0 44 C-18 44 -34 31 -34 8 Z" fill="#d9a46e" stroke="#1a1310" stroke-width="5"/>
+  <rect x="-33" y="-17" width="66" height="11" rx="5.5" fill="#2b1c13"/>
+  <circle cx="-14" cy="0" r="6.5" fill="#1a1310"/><circle cx="14" cy="0" r="6.5" fill="#1a1310"/>
+  <circle cx="-12" cy="-2" r="2.2" fill="#fff"/><circle cx="16" cy="-2" r="2.2" fill="#fff"/>
+  <ellipse cx="-6" cy="17" rx="4" ry="3" fill="#1a1310"/><ellipse cx="6" cy="17" rx="4" ry="3" fill="#1a1310"/>
+  <path d="M-13 28 Q0 37 13 28" fill="none" stroke="#1a1310" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M5 31 L9 31 L8 36 Z" fill="#fff" stroke="#1a1310" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M-49 -24 Q0 -40 49 -24" fill="none" stroke="#1a1310" stroke-width="10" stroke-linecap="round"/>
+  <path d="M-49 -24 Q0 -40 49 -24" fill="none" stroke="#e8b83a" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="-17" cy="-34" r="15" fill="#2a3138" stroke="#1a1310" stroke-width="6"/><circle cx="17" cy="-34" r="15" fill="#2a3138" stroke="#1a1310" stroke-width="6"/>
+  <circle cx="-17" cy="-34" r="9.5" fill="#7fe6ff"/><circle cx="17" cy="-34" r="9.5" fill="#7fe6ff"/>
+  <path d="M-23 -37 A7 7 0 0 1 -15 -42" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M11 -37 A7 7 0 0 1 19 -42" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+  <rect x="-4" y="-37" width="8" height="6" rx="2" fill="#2a3138" stroke="#1a1310" stroke-width="3"/>
+</g>
+<g transform="translate(214 18) rotate(4 35 50) scale(1.25)"><use href="#lN" class="sh" transform="translate(0 6)"/><use href="#lN" class="ol"/><use href="#lN" class="fc"/></g>
+<g transform="translate(298 24) rotate(-3 36 50) scale(1.25)"><use href="#lK" class="sh" transform="translate(0 6)"/><use href="#lK" class="ol"/><use href="#lK" class="fc"/></g>
+<g transform="translate(384 14) rotate(6 33 50) scale(1.25)"><use href="#lE" class="sh" transform="translate(0 6)"/><use href="#lE" class="ol"/><use href="#lE" class="fc"/></g>
+<g transform="rotate(-2 260 170)">
+  <g transform="translate(140 132) rotate(3 22 38) scale(0.95)"><use href="#lL" class="sh" transform="translate(0 6)"/><use href="#dL" class="sh" transform="translate(0 6)"/><use href="#lL" class="ol"/><use href="#dL" class="ol"/><use href="#lL" class="fg"/><use href="#dL" class="fg"/></g>
+  <g transform="translate(192 128) rotate(-3 28 38) scale(0.95)"><use href="#lA" class="sh" transform="translate(0 6)"/><use href="#dA" class="sh" transform="translate(0 6)"/><use href="#lA" class="ol"/><use href="#dA" class="ol"/><use href="#lA" class="fg"/><use href="#dA" class="fg"/><use href="#lAh" class="fk"/></g>
+  <g transform="translate(256 133) rotate(2 27 38) scale(0.95)"><use href="#lB" class="sh" transform="translate(0 6)"/><use href="#dB" class="sh" transform="translate(0 6)"/><use href="#lB" class="ol"/><use href="#dB" class="ol"/><use href="#lB" class="fg"/><use href="#dB" class="fg"/><use href="#lBh" class="fk"/><circle cx="22" cy="121" r="5" fill="#86dd3c" stroke="#1a1310" stroke-width="4"/></g>
+  <g transform="translate(319 130) rotate(-4 28 38) scale(0.95)"><use href="#lS" class="sh" transform="translate(0 6)"/><use href="#dS" class="sh" transform="translate(0 6)"/><use href="#lS" class="ol"/><use href="#dS" class="ol"/><use href="#lS" class="fg"/><use href="#dS" class="fg"/></g>
+</g>
+</svg>
