@@ -270,7 +270,15 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;bac
 #fadeov{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:12;transition:opacity .25s}
 /* touch controls */
 #touch{position:fixed;inset:0;z-index:9;display:none;pointer-events:none}
-#joy,.tb{pointer-events:auto;touch-action:none}
+#joy,.tb,#joyZone{pointer-events:auto;touch-action:none}
+#joyZone{position:absolute;left:0;top:20%;bottom:0;width:46%}
+#joy.on{opacity:1}#joy{opacity:.75;transition:opacity .15s}
+body.tplay #cross{width:10px;height:10px;margin:-5px 0 0 -5px;border-width:2px;opacity:.85}
+#rotate{position:fixed;inset:0;z-index:60;display:none;place-items:center;background:#14202a;color:#fff;text-align:center;padding:24px}
+#rotate .gpanel{padding:26px 22px;display:grid;justify-items:center;gap:14px;max-width:320px}
+#rotate svg{width:96px;height:96px;animation:rot 1.8s ease-in-out infinite}
+@keyframes rot{0%,20%{transform:rotate(0)}50%,80%{transform:rotate(-90deg)}100%{transform:rotate(0)}}
+@media (orientation:portrait){body.tplay #rotate{display:grid}}
 #touch.on{display:block}
 #joy{position:absolute;left:max(24px,env(safe-area-inset-left));bottom:max(28px,env(safe-area-inset-bottom));width:140px;height:140px;border-radius:50%;background:rgba(20,28,36,.55);border:4px solid var(--ink);box-shadow:inset 0 0 0 3px rgba(255,255,255,.12)}
 #knob{position:absolute;left:39px;top:39px;width:54px;height:54px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff3a8,var(--banana) 55%,#c98a0c);border:3px solid var(--ink);box-shadow:0 4px 0 var(--ink)}
@@ -311,7 +319,8 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;bac
   <div id="lockmsg" hidden>Click to look around</div>
   <div id="abil" hidden><i id="abK">F</i><div><b id="abN">Pounce</b><span id="abS">Ready</span></div></div>
 </div>
-<div id="touch"><div id="joy"><div id="knob"></div></div><div class="tb gbtn" id="tUse">USE</div><div class="tb gbtn" id="tPow" hidden>POWER</div><div class="tb gbtn" id="tJump">JUMP</div></div>
+<div id="touch"><div id="joyZone"></div><div id="joy"><div id="knob"></div></div><div class="tb gbtn" id="tUse">USE</div><div class="tb gbtn" id="tPow" hidden>POWER</div><div class="tb gbtn" id="tJump">JUMP</div></div>
+<div id="rotate"><div class="gpanel"><div class="tape" style="position:absolute;left:0;right:0;top:0"></div><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="18" y="6" width="28" height="52" rx="6" fill="#3ab4ff" stroke="#1a1310" stroke-width="4"/><rect x="23" y="12" width="18" height="36" rx="2" fill="#bfeaff" stroke="#1a1310" stroke-width="2"/><circle cx="32" cy="53" r="2.5" fill="#1a1310"/></svg><div class="ttl" style="font-size:28px">TURN YOUR PHONE</div><div style="font:800 14px var(--body);color:#b9c5d1">Monke Labs plays sideways. Rotate your phone to keep swinging.</div></div></div>
 <div id="kill"><b id="killT">CAUGHT!</b></div><div id="flash"></div><div id="fadeov"></div>
 <div id="err" hidden><b>Something went wrong.</b> <span id="errmsg"></span></div>
 <script type="module">
@@ -727,6 +736,15 @@ function makePanel(w, h, pw, ph, draw, opt = {}) {
   const p = { mesh, c, g, tex, pw, ph, draw, redraw() { if (p.draw) { g.clearRect(0, 0, pw, ph); p.draw(g, pw, ph); tex.needsUpdate = true; } } };
   p.redraw(); PANELS.push(p); return p;
 }
+// chunky game-UI box for canvases: hard ink shadow, flat fill, thick ink outline
+const INK = '#1a1310';
+function gBox(g, x, y, w, h, r, fill, sh = 6, lw = 0) {
+  if (sh) { g.fillStyle = INK; rrect(g, x, y + sh, w, h, r); g.fill(); }
+  g.fillStyle = fill; rrect(g, x, y, w, h, r); g.fill();
+  g.lineWidth = lw || Math.max(3, Math.min(8, r * 0.18)); g.strokeStyle = INK; rrect(g, x, y, w, h, r); g.stroke();
+}
+function fitD(g, text, maxW, size) { let s = size; g.font = `400 ${s}px ${FONT_D}`; while (g.measureText(text).width > maxW && s > 10) { s -= 2; g.font = `400 ${s}px ${FONT_D}`; } return s; }
+function inkText(g, text, x, y, col, off = 3) { const f = g.fillStyle; g.fillStyle = INK; g.fillText(text, x, y + off); g.fillStyle = col; g.fillText(text, x, y); }
 function rrect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
 function fitText(g, text, maxW, size, weight = 800) {
   let s = size; g.font = `${weight} ${s}px ${FONT}`;
@@ -2790,7 +2808,9 @@ function readFingers() {
     }
   }
 }
-function haptic(i, k = 0.4, ms = 30) { try { const a = vr.src[i] && vr.src[i].gamepad && vr.src[i].gamepad.hapticActuators; if (a && a[0] && a[0].pulse) a[0].pulse(k, ms); } catch (e) {} }
+function vib(ms) { if (!vr.on && isTouch && navigator.vibrate) { try { navigator.vibrate(Math.max(5, Math.round(ms))); } catch (e) {} } }
+function haptic(i, k = 0.4, ms = 30) {
+  if (!vr.on) { vib(ms * k); return; } try { const a = vr.src[i] && vr.src[i].gamepad && vr.src[i].gamepad.hapticActuators; if (a && a[0] && a[0].pulse) a[0].pulse(k, ms); } catch (e) {} }
 
 // GorillaLocomotion port (hand-stick movement)
 function vrStep(dt) {
@@ -2973,10 +2993,11 @@ PANELS.splice(PANELS.indexOf(vrToast), 1);
 function toast(title, sub = '', ico = '!') {
   $('tT').textContent = title; $('tS').textContent = sub; $('tIco').textContent = ico; $('toast').classList.add('on'); toastT = 3.2;
   const g = vrToast.g; g.clearRect(0, 0, 720, 170);
-  g.fillStyle = 'rgba(24,26,31,.9)'; rrect(g, 6, 6, 708, 158, 40); g.fill();
-  g.fillStyle = '#58d0ff'; g.beginPath(); g.arc(78, 85, 40, 0, TAU); g.fill(); g.fillStyle = '#06131a'; g.font = `800 40px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ico, 78, 87);
-  g.textAlign = 'left'; g.fillStyle = '#fff'; fitText(g, title, 570, 44, 800); g.fillText(title, 140, sub ? 64 : 85);
-  if (sub) { g.fillStyle = '#b8bfcc'; fitText(g, sub, 570, 30, 600); g.fillText(sub, 140, 114); }
+  gBox(g, 8, 6, 704, 148, 34, '#1f2a35', 10, 7);
+  gBox(g, 24, 24, 106, 106, 26, '#ffd23a', 5, 5);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = INK; g.font = `400 58px ${FONT_D}`; g.fillText(ico, 77, 80);
+  g.textAlign = 'left'; fitD(g, title, 545, 48); inkText(g, title, 150, sub ? 58 : 80, '#ffffff');
+  if (sub) { g.fillStyle = '#c3cfda'; fitText(g, sub, 545, 30, 800); g.fillText(sub, 150, 110); }
   vrToast.tex.needsUpdate = true; vrToast.mesh.visible = vr.on;
 }
 function toastOnce(title, sub, ico) { const t = now(); if (toastSeen[title] && t - toastSeen[title] < 7) return; toastSeen[title] = t; toast(title, sub, ico); }
@@ -3066,7 +3087,7 @@ addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (e.code === 'Space') { jumpQ = true; e.preventDefault(); }
   if (e.code === 'KeyE') useQ = true;
-  if (e.code === 'KeyG') { setGfx(!GFX.hi); toast(GFX.hi ? 'Realistic graphics' : 'Fast graphics', 'Press G to switch', '◐'); }
+  if (e.code === 'KeyG') { save.gfxPick = 'manual'; setGfx(!GFX.hi); toast(GFX.hi ? 'Realistic graphics' : 'Fast graphics', 'Press G to switch', '◐'); }
   if (e.code === 'KeyM') { if (save.vol > 0) { save.volPrev = save.vol; save.vol = 0; } else save.vol = save.volPrev || 0.8; setVolumes(); markSave(); toast(save.vol ? 'Sound on' : 'Sound off', 'Press M to toggle', save.vol ? '♪' : '×'); }
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
@@ -3097,20 +3118,38 @@ document.addEventListener('pointerlockchange', () => {
 function updLockMsg() { $('lockmsg').hidden = isTouch || vr.on || state !== 'play' || !!document.pointerLockElement || dragLook || !$('pauseSheet').hidden; }
 // touch
 (function () {
-  const joy = $('joy'), knob = $('knob'); let jid = null, jc = null, lid = null, ll = null, lmove = 0;
-  joy.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; jid = t.identifier; const r = joy.getBoundingClientRect(); jc = [r.left + r.width / 2, r.top + r.height / 2]; e.preventDefault(); }, { passive: false });
-  $('tJump').addEventListener('touchstart', (e) => { jumpQ = true; e.preventDefault(); }, { passive: false });
-  $('tUse').addEventListener('touchstart', (e) => { useQ = true; e.preventDefault(); }, { passive: false });
+  // floating joystick: put your thumb down anywhere on the left side and it appears under it
+  const joy = $('joy'), knob = $('knob'), zone = $('joyZone'); let jid = null, jc = null, js = null, jt = 0, jm = 0, lid = null, ll = null, lmove = 0;
+  const startJoy = (t) => {
+    jid = t.identifier; jc = [t.clientX, t.clientY]; js = [t.clientX, t.clientY]; jt = now(); jm = 0;
+    joy.style.left = (t.clientX - 70) + 'px'; joy.style.top = (t.clientY - 70) + 'px'; joy.style.bottom = 'auto'; joy.classList.add('on');
+  };
+  zone.addEventListener('touchstart', (e) => { if (jid === null) startJoy(e.changedTouches[0]); e.preventDefault(); }, { passive: false });
+  joy.addEventListener('touchstart', (e) => { if (jid === null) startJoy(e.changedTouches[0]); e.preventDefault(); }, { passive: false });
+  const press = (id, fn) => {
+    const b = $(id);
+    b.addEventListener('touchstart', (e) => { b.classList.add('down'); vib(8); fn(); e.preventDefault(); }, { passive: false });
+    for (const ev of ['touchend', 'touchcancel']) b.addEventListener(ev, () => b.classList.remove('down'));
+  };
+  press('tJump', () => { jumpQ = true; }); press('tUse', () => { useQ = true; });
   cvs.addEventListener('touchstart', (e) => { if (state !== 'play') return; const t = e.changedTouches[0]; lid = t.identifier; ll = [t.clientX, t.clientY]; lmove = 0; }, { passive: true });
   addEventListener('touchmove', (e) => {
     for (const t of e.changedTouches) {
-      if (t.identifier === jid) { let dx = t.clientX - jc[0], dy = t.clientY - jc[1]; const d = Math.hypot(dx, dy); if (d > 50) { dx *= 50 / d; dy *= 50 / d; } touchMove.x = dx / 50; touchMove.y = dy / 50; knob.style.transform = `translate(${dx}px,${dy}px)`; }
+      if (t.identifier === jid) {
+        let dx = t.clientX - jc[0], dy = t.clientY - jc[1]; const d = Math.hypot(dx, dy); jm = Math.max(jm, Math.hypot(t.clientX - js[0], t.clientY - js[1]));
+        if (d > 56) { jc[0] += (dx / d) * (d - 56); jc[1] += (dy / d) * (d - 56); dx *= 56 / d; dy *= 56 / d; joy.style.left = (jc[0] - 70) + 'px'; joy.style.top = (jc[1] - 70) + 'px'; }
+        const m = Math.min(1, d / 56); touchMove.x = (dx / 56) * (m > 0.12 ? 1 : 0); touchMove.y = (dy / 56) * (m > 0.12 ? 1 : 0);
+        knob.style.transform = `translate(${dx}px,${dy}px)`;
+      }
       else if (t.identifier === lid) { const dx = t.clientX - ll[0], dy = t.clientY - ll[1]; ll = [t.clientX, t.clientY]; lmove += Math.abs(dx) + Math.abs(dy); const k = 0.005 * (save.sens || 1); P.yaw -= dx * k; P.pitch = clamp(P.pitch - dy * k, -1.45, 1.45); }
     }
   }, { passive: true });
   addEventListener('touchend', (e) => {
     for (const t of e.changedTouches) {
-      if (t.identifier === jid) { jid = null; touchMove.x = touchMove.y = 0; knob.style.transform = ''; }
+      if (t.identifier === jid) {
+        jid = null; touchMove.x = touchMove.y = 0; knob.style.transform = ''; joy.classList.remove('on'); joy.style.left = joy.style.top = joy.style.bottom = '';
+        if (jm < 10 && now() - jt < 0.35 && state === 'play') { const h = aimAt((t.clientX / innerWidth) * 2 - 1, -(t.clientY / innerHeight) * 2 + 1); if (h) useTarget(h); }
+      }
       else if (t.identifier === lid) { lid = null; if (lmove < 10 && state === 'play') { const h = aimAt((t.clientX / innerWidth) * 2 - 1, -(t.clientY / innerHeight) * 2 + 1); if (h) useTarget(h); } }
     }
   });
@@ -3128,14 +3167,16 @@ for (let i = 0; i < 2; i++) {
 let WRIST = null;
 function makeWrist() {
   WRIST = makePanel(0.16, 0.1, 384, 240, (g, w, h) => {
-    g.fillStyle = 'rgba(18,20,24,.88)'; rrect(g, 4, 4, w - 8, h - 8, 28); g.fill();
+    gBox(g, 6, 4, w - 12, h - 16, 30, '#1f2a35', 8, 6);
     g.textBaseline = 'middle'; g.textAlign = 'left';
     const L = levelOf(save.xp), a = xpFor(L), b = xpFor(L + 1);
-    g.fillStyle = '#ffd23a'; g.font = `800 44px ${FONT}`; g.fillText(save.coins + ' coins', 24, 48);
-    g.fillStyle = '#fff'; g.font = `700 28px ${FONT}`; g.fillText('Bag ' + save.bag + '/' + bagCap() + '   Lv ' + L, 24, 100);
-    g.fillStyle = 'rgba(255,255,255,.15)'; g.fillRect(24, 124, w - 48, 8); g.fillStyle = '#58d0ff'; g.fillRect(24, 124, (w - 48) * clamp((save.xp - a) / (b - a), 0, 1), 8);
-    g.fillStyle = '#9aa3b2'; g.font = `600 24px ${FONT}`; fitText(g, net.rc.toUpperCase(), w - 48, 24, 700); g.fillText(net.rc.toUpperCase() + ' · ' + roomPlayers().length + ' here', 24, 166);
-    g.fillStyle = '#7d8594'; g.font = `600 20px ${FONT}`; g.fillText(P.zone.name, 24, 204);
+    g.fillStyle = '#ffd23a'; g.beginPath(); g.arc(44, 46, 18, 0, TAU); g.fill(); g.lineWidth = 4; g.strokeStyle = INK; g.stroke();
+    fitD(g, String(save.coins), 200, 46); inkText(g, String(save.coins), 74, 46, '#ffd23a');
+    gBox(g, w - 96, 22, 70, 50, 14, '#3ab4ff', 4, 4); g.textAlign = 'center'; fitD(g, String(L), 60, 34); inkText(g, String(L), w - 61, 46, '#ffffff', 2); g.textAlign = 'left';
+    g.fillStyle = INK; rrect(g, 24, 86, w - 48, 16, 8); g.fill(); g.fillStyle = '#3ab4ff'; rrect(g, 27, 89, Math.max(10, (w - 54) * clamp((save.xp - a) / (b - a), 0, 1)), 10, 5); g.fill();
+    g.fillStyle = '#e8eef4'; g.font = `800 26px ${FONT}`; g.fillText('Scrap ' + save.bag + '/' + bagCap(), 24, 132);
+    g.fillStyle = '#9fb0bf'; fitText(g, net.rc.toUpperCase() + ' · ' + roomPlayers().length + ' online', w - 48, 22, 800); g.fillText(net.rc.toUpperCase() + ' · ' + roomPlayers().length + ' online', 24, 168);
+    g.fillStyle = '#7d8a96'; g.font = `800 20px ${FONT}`; g.fillText(P.zone.name, 24, 200);
   }, { transparent: true });
   WRIST.mesh.position.set(0, 0.035, 0.1); WRIST.mesh.rotation.set(-1.05, 0, 0);
   if (vr.grips[0]) vr.grips[0].add(WRIST.mesh);
@@ -4279,7 +4320,8 @@ function botPower(b, B, tgt) {
 // input: F / right click on screen, trigger in VR, POWER button on phones
 addEventListener('keydown', (e) => { if (e.code === 'KeyF' && state === 'play' && !vr.on && !lookComp) useAbility(); });
 cvs.addEventListener('contextmenu', (e) => { e.preventDefault(); if (state === 'play' && !vr.on) useAbility(); });
-$('tPow').addEventListener('touchstart', (e) => { useAbility(); e.preventDefault(); }, { passive: false });
+$('tPow').addEventListener('touchstart', (e) => { $('tPow').classList.add('down'); vib(14); useAbility(); e.preventDefault(); }, { passive: false });
+for (const ev of ['touchend', 'touchcancel']) $('tPow').addEventListener(ev, () => $('tPow').classList.remove('down'));
 for (let i = 0; i < 2; i++) { const c = renderer.xr.getController(i); rig.add(c); c.addEventListener('selectstart', () => { if (state === 'play' && vr.on && !M3.open) useAbility(); }); }
 function updAbility(dt) {
   AB.cd = Math.max(0, AB.cd - dt); AB.inv = Math.max(0, AB.inv - dt); AB.pounce = Math.max(0, AB.pounce - dt);
@@ -4366,70 +4408,78 @@ function m3Icon(g, kind, cx, cy, s, col) {
 function m3Btn(g, id, x, y, w, h, o = {}) {
   M3.btns.push({ id, x, y, w, h });
   const hov = M3.hov === id, pr = M3.press === id && M3.pressT > 0, kind = o.kind || 'def';
-  const base = { pri: ['#34d27f', '#1c9c5a'], def: ['#3a3f4c', '#2a2e38'], dim: ['#2c2f38', '#22252c'], sel: ['#58d0ff', '#2a8fc0'] }[kind];
-  const gr = g.createLinearGradient(0, y, 0, y + h); gr.addColorStop(0, base[0]); gr.addColorStop(1, base[1]);
+  const C = { pri: ['#4fd468', '#1f8a3f'], def: ['#3a4a59', '#222d38'], dim: ['#2c3640', '#1b232b'], sel: ['#3ab4ff', '#1a6fb8'], yel: ['#ffd23a', '#c98a0c'] }[kind];
+  const r = Math.min(34, h * 0.28), lift = pr ? 9 : hov ? -4 : 0, yy = y + lift;
   g.save();
-  const sc = pr ? 0.97 : hov ? 1.025 : 1;
-  if (sc !== 1) { g.translate(x + w / 2, y + h / 2); g.scale(sc, sc); g.translate(-x - w / 2, -y - h / 2); }
-  if (hov && !pr) { g.shadowColor = kind === 'pri' ? 'rgba(62,224,143,0.55)' : 'rgba(88,208,255,0.45)'; g.shadowBlur = 36; }
-  g.fillStyle = gr; rrect(g, x, y, w, h, Math.min(40, h * 0.3)); g.fill(); g.shadowBlur = 0;
-  if (kind === 'pri') { const sh = g.createLinearGradient(0, y, 0, y + h * 0.5); sh.addColorStop(0, 'rgba(255,255,255,0.22)'); sh.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = sh; g.fill(); }
-  if (hov) { g.fillStyle = 'rgba(255,255,255,0.12)'; g.fill(); g.strokeStyle = '#ffffff'; g.lineWidth = 5; g.stroke(); }
-  else { g.strokeStyle = 'rgba(255,255,255,0.08)'; g.lineWidth = 2; g.stroke(); }
-  const fg = kind === 'pri' || kind === 'sel' ? '#06150d' : '#ffffff';
-  g.textBaseline = 'middle'; g.fillStyle = fg;
+  g.fillStyle = INK; rrect(g, x, y + 11, w, h, r); g.fill();
+  g.fillStyle = C[0]; rrect(g, x, yy, w, h, r); g.fill();
+  g.save(); rrect(g, x, yy, w, h, r); g.clip();
+  g.fillStyle = C[1]; g.fillRect(x, yy + h * 0.84, w, h * 0.16);
+  g.fillStyle = 'rgba(255,255,255,0.3)'; g.fillRect(x, yy, w, Math.max(6, h * 0.09));
+  if (hov) { g.fillStyle = 'rgba(255,255,255,0.14)'; g.fillRect(x, yy, w, h); }
+  g.restore();
+  g.lineWidth = 7; g.strokeStyle = hov ? '#fff4d6' : INK; rrect(g, x, yy, w, h, r); g.stroke();
+  if (hov) { g.lineWidth = 3; g.strokeStyle = INK; rrect(g, x - 4, yy - 4, w + 8, h + 8, r + 4); g.stroke(); }
+  const fg = kind === 'yel' ? INK : '#ffffff', sh = kind === 'yel' ? 'rgba(255,255,255,0.4)' : INK;
+  const txt = (t, tx, ty) => { g.fillStyle = sh; g.fillText(t, tx, ty + 3); g.fillStyle = fg; g.fillText(t, tx, ty); };
+  g.textBaseline = 'middle';
   if (o.big) {
-    m3Icon(g, o.icon, x + w / 2, y + h * 0.36, h * 0.3, fg);
-    g.textAlign = 'center'; g.font = `400 ${Math.round(h * 0.22)}px ${FONT_D}`; g.fillText(o.label, x + w / 2, y + h * 0.68);
-    if (o.sub) { g.globalAlpha = 0.75; g.font = `700 ${Math.round(h * 0.065)}px ${FONT}`; g.fillText(o.sub, x + w / 2, y + h * 0.84); g.globalAlpha = 1; }
+    m3Icon(g, o.icon, x + w / 2, yy + h * 0.36 + 4, h * 0.3, INK); m3Icon(g, o.icon, x + w / 2, yy + h * 0.36, h * 0.3, fg);
+    g.textAlign = 'center'; fitD(g, o.label, w - 40, Math.round(h * 0.23)); txt(o.label, x + w / 2, yy + h * 0.66);
+    if (o.sub) { g.globalAlpha = 0.85; g.font = `800 ${Math.round(h * 0.06)}px ${FONT}`; g.fillStyle = fg; g.fillText(o.sub, x + w / 2, yy + h * 0.83); g.globalAlpha = 1; }
   } else if (o.icon && !o.label) {
-    m3Icon(g, o.icon, x + w / 2, y + h / 2, h * 0.42, fg);
+    m3Icon(g, o.icon, x + w / 2, yy + h / 2, h * 0.42, fg);
   } else {
     let tx = x + 36;
-    if (o.icon) { m3Icon(g, o.icon, x + 36 + h * 0.2, y + h / 2, h * 0.36, fg); tx = x + 60 + h * 0.4; }
+    if (o.icon) { m3Icon(g, o.icon, x + 36 + h * 0.2, yy + h / 2, h * 0.36, fg); tx = x + 60 + h * 0.4; }
     g.textAlign = o.center ? 'center' : 'left'; if (o.center) tx = x + w / 2;
-    const fs = o.size || Math.round(Math.min(56, h * 0.34));
-    fitText(g, o.label, w - (tx - x) - 24, fs, 800);
-    if (o.sub) { g.fillText(o.label, tx, y + h * 0.4); g.globalAlpha = 0.65; g.font = `600 ${Math.round(fs * 0.55)}px ${FONT}`; g.fillText(o.sub, tx, y + h * 0.7); g.globalAlpha = 1; }
-    else g.fillText(o.label, tx, y + h / 2 + 2);
+    const fs = o.size || Math.round(Math.min(54, h * 0.36));
+    fitD(g, o.label, w - (tx - x) - 24 + (o.center ? (tx - x) - 24 : 0), fs);
+    if (o.sub) { txt(o.label, tx, yy + h * 0.4); g.globalAlpha = 0.75; g.font = `800 ${Math.round(fs * 0.5)}px ${FONT}`; g.fillStyle = fg; g.fillText(o.sub, tx, yy + h * 0.72); g.globalAlpha = 1; }
+    else txt(o.label, tx, yy + h / 2 + 2);
   }
   g.restore();
 }
 function m3Bar(g, x, y, w, h, v) {
-  g.fillStyle = 'rgba(255,255,255,0.12)'; rrect(g, x, y, w, h, h / 2); g.fill();
-  if (v > 0.001) { g.fillStyle = '#58d0ff'; rrect(g, x, y, Math.max(h, w * v), h, h / 2); g.fill(); }
+  g.fillStyle = INK; rrect(g, x - 5, y - 5, w + 10, h + 10, (h + 10) / 2); g.fill();
+  g.fillStyle = '#0f171e'; rrect(g, x, y, w, h, h / 2); g.fill();
+  if (v > 0.001) { g.fillStyle = '#4fd468'; rrect(g, x, y, Math.max(h, w * v), h, h / 2); g.fill(); }
 }
 function drawM3(g, pw, ph) {
   M3.btns = [];
   g.save(); g.scale(pw / LW, ph / LH);
-  const bg = g.createLinearGradient(0, 0, 0, LH); bg.addColorStop(0, '#262a35'); bg.addColorStop(1, '#12141a');
-  g.fillStyle = bg; rrect(g, 6, 6, LW - 12, LH - 12, 60); g.fill();
-  g.strokeStyle = 'rgba(255,255,255,0.16)'; g.lineWidth = 3; g.stroke();
+  g.fillStyle = INK; rrect(g, 4, 4, LW - 8, LH - 8, 62); g.fill();
+  g.fillStyle = '#1f2a35'; rrect(g, 14, 14, LW - 28, LH - 28, 52); g.fill();
+  g.save(); rrect(g, 14, 14, LW - 28, LH - 28, 52); g.clip();
+  for (let i = -2; i < 64; i++) { g.fillStyle = i % 2 ? INK : '#ffd23a'; const x0 = i * 28; g.beginPath(); g.moveTo(x0, 14); g.lineTo(x0 + 28, 14); g.lineTo(x0 + 4, 40); g.lineTo(x0 - 24, 40); g.fill(); }
+  g.fillStyle = INK; g.fillRect(14, 40, LW, 6); g.restore();
+  g.save(); g.translate(0, 10);
   drawMonkeIcon(g, 56, 44, 104);
   const start = M3.mode === 'start', title = start ? 'HEY, ' + cleanName(save.name) + '!' : 'PAUSED';
-  g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillStyle = '#fff'; let ts = 62; g.font = `400 ${ts}px ${FONT_D}`; while (g.measureText(title).width > 760 && ts > 30) { ts -= 2; g.font = `400 ${ts}px ${FONT_D}`; } g.fillText(title, 186, 98);
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic'; fitD(g, title, 760, 62); inkText(g, title, 186, 98, '#fff4d6', 4);
   g.fillStyle = '#9aa3b2'; g.font = `600 28px ${FONT}`;
   g.fillText(start ? 'Ready to swing? Pick an option below.' : 'The game keeps running for everyone else', 188, 138);
-  const [ok, st] = m3Status(); g.font = `700 28px ${FONT}`; const tw = g.measureText(st).width;
-  g.fillStyle = 'rgba(255,255,255,0.08)'; rrect(g, LW - 70 - tw - 60, 58, tw + 76, 60, 30); g.fill();
-  g.fillStyle = ok === true ? '#3ee08f' : ok === false ? '#ff5a5a' : '#ffd23a'; g.beginPath(); g.arc(LW - 70 - tw - 26, 88, 9, 0, TAU); g.fill();
-  g.fillStyle = '#e8ecf2'; g.textBaseline = 'middle'; g.fillText(st, LW - 70 - tw, 89);
+  const [ok, st] = m3Status(); g.font = `800 28px ${FONT}`; const tw = g.measureText(st).width;
+  gBox(g, LW - 70 - tw - 64, 56, tw + 84, 62, 31, '#17212a', 5, 5); g.font = `800 28px ${FONT}`;
+  g.fillStyle = ok === true ? '#4fd468' : ok === false ? '#ff5848' : '#ffd23a'; g.beginPath(); g.arc(LW - 70 - tw - 28, 87, 11, 0, TAU); g.fill(); g.lineWidth = 4; g.strokeStyle = INK; g.stroke();
+  g.fillStyle = '#e8ecf2'; g.textBaseline = 'middle'; g.fillText(st, LW - 70 - tw, 88);
+  g.restore();
   const rc = net.rc.toUpperCase();
   if (M3.page === 'home') {
     if (M3.mode === 'start') {
       m3Btn(g, 'play', 56, 186, 920, 580, { kind: 'pri', big: true, icon: 'play', label: 'PLAY', sub: 'Join room ' + rc });
-      m3Btn(g, 'settings', 1006, 186, 538, 176, { icon: 'gear', label: 'Settings', sub: 'Sound · turning' });
-      m3Btn(g, 'help', 1006, 388, 538, 176, { icon: 'help', label: 'How to play', sub: 'Controls' });
-      m3Btn(g, 'exit', 1006, 590, 538, 176, { kind: 'dim', icon: 'exit', label: 'Exit VR', sub: 'Back to the page' });
+      m3Btn(g, 'settings', 1006, 186, 538, 176, { kind: 'yel', icon: 'gear', label: 'SETTINGS', sub: 'Sound · turning · graphics' });
+      m3Btn(g, 'help', 1006, 388, 538, 176, { icon: 'help', label: 'HOW TO PLAY', sub: 'Controls' });
+      m3Btn(g, 'exit', 1006, 590, 538, 176, { kind: 'dim', icon: 'exit', label: 'EXIT VR', sub: 'Back to the page' });
     } else {
       m3Btn(g, 'resume', 56, 186, 920, 580, { kind: 'pri', big: true, icon: 'play', label: 'RESUME', sub: 'Room ' + rc + ' · ' + P.zone.name });
-      m3Btn(g, 'settings', 1006, 186, 538, 128, { icon: 'gear', label: 'Settings' });
-      m3Btn(g, 'help', 1006, 336, 538, 128, { icon: 'help', label: 'How to play' });
-      m3Btn(g, 'start', 1006, 486, 538, 128, { icon: 'home', label: 'Start menu' });
-      m3Btn(g, 'exit', 1006, 636, 538, 128, { kind: 'dim', icon: 'exit', label: 'Exit VR' });
+      m3Btn(g, 'settings', 1006, 186, 538, 124, { kind: 'yel', icon: 'gear', label: 'SETTINGS' });
+      m3Btn(g, 'help', 1006, 334, 538, 124, { icon: 'help', label: 'HOW TO PLAY' });
+      m3Btn(g, 'start', 1006, 482, 538, 124, { icon: 'home', label: 'START MENU' });
+      m3Btn(g, 'exit', 1006, 630, 538, 124, { kind: 'dim', icon: 'exit', label: 'EXIT VR' });
     }
     const L = levelOf(save.xp);
-    g.fillStyle = 'rgba(255,255,255,0.06)'; rrect(g, 56, 800, LW - 112, 110, 30); g.fill();
+    gBox(g, 56, 790, LW - 112, 106, 28, '#17212a', 6, 5);
     g.fillStyle = '#' + colorOf(save.col).getHexString(); g.beginPath(); g.arc(116, 855, 30, 0, TAU); g.fill();
     g.textAlign = 'left'; g.fillStyle = '#fff'; g.font = `800 38px ${FONT}`; g.fillText(cleanName(save.name), 166, 842);
     g.fillStyle = '#9aa3b2'; g.font = `600 26px ${FONT}`; g.fillText('Level ' + L + ' · ' + save.coins + ' coins', 166, 880);
@@ -4452,7 +4502,7 @@ function drawM3(g, pw, ph) {
     g.fillStyle = '#e8ecf2'; g.textAlign = 'left'; g.font = `700 40px ${FONT}`; g.fillText('Graphics', 60, 645);
     m3Btn(g, 'gfxreal', 400, 595, 540, 100, { kind: GFX.hi ? 'sel' : 'def', label: 'Realistic', center: true, size: 40 });
     m3Btn(g, 'gfxfast', 960, 595, 540, 100, { kind: GFX.hi ? 'def' : 'sel', label: 'Fast (smoother on older headsets)', center: true, size: 34 });
-    m3Btn(g, 'back', 56, 790, 330, 120, { icon: 'back', label: 'Back' });
+    m3Btn(g, 'back', 56, 780, 330, 110, { icon: 'back', label: 'BACK' });
     g.textAlign = 'right'; g.fillStyle = '#7d8594'; g.font = `600 26px ${FONT}`; g.fillText('Turn with the right thumbstick', LW - 90, 852);
   } else if (M3.page === 'help') {
     g.textAlign = 'left'; g.fillStyle = '#ffd23a'; g.font = `400 52px ${FONT_D}`; g.fillText('HOW TO PLAY', 60, 232);
@@ -4470,7 +4520,7 @@ function drawM3(g, pw, ph) {
       g.fillStyle = '#58d0ff'; g.font = `800 34px ${FONT}`; g.fillText(a, 60, y);
       g.fillStyle = '#d7dce5'; fitText(g, b, LW - 360 - 60, 34, 600); g.fillText(b, 330, y);
     });
-    m3Btn(g, 'back', 56, 790, 330, 120, { icon: 'back', label: 'Back' });
+    m3Btn(g, 'back', 56, 780, 330, 110, { icon: 'back', label: 'BACK' });
   }
   g.restore();
 }
@@ -4621,8 +4671,8 @@ function m3Act(id) {
     case 'vol+': save.vol = step(save.vol, 0.1); setVolumes(); markSave(); break;
     case 'mus-': save.mus = step(save.mus, -0.1); setVolumes(); markSave(); break;
     case 'mus+': save.mus = step(save.mus, 0.1); setVolumes(); markSave(); break;
-    case 'gfxreal': if (!GFX.hi) setGfx(true); break;
-    case 'gfxfast': if (GFX.hi) setGfx(false); break;
+    case 'gfxreal': save.gfxPick = 'manual'; if (!GFX.hi) setGfx(true); break;
+    case 'gfxfast': save.gfxPick = 'manual'; if (GFX.hi) setGfx(false); break;
     default: if (id.startsWith('turn')) { save.turn = +id.slice(4); markSave(); }
   }
 }
@@ -4846,7 +4896,7 @@ function refreshHome() {
   $('mSw').style.background = '#' + colorOf(save.col).getHexString();
 }
 function openHome() {
-  state = 'menu'; $('menu').hidden = false; $('hud').hidden = true; $('touch').classList.remove('on');
+  state = 'menu'; $('menu').hidden = false; $('hud').hidden = true; $('touch').classList.remove('on'); document.body.classList.remove('tplay');
   for (const id of ['setSheet', 'howSheet', 'pauseSheet']) $(id).hidden = true;
   m3Show(false); M3.island.visible = true; M3.sun.visible = true; if (M3.logo) M3.logo.visible = false; refreshPreview();
   refreshHome(); checkXR(); updMenuStatus(); updLockMsg();
@@ -4867,12 +4917,27 @@ function showMenu() {
 }
 function enterPlay() {
   $('menu').hidden = true; state = 'play'; teleport(PT.spawn, PT.spawnYaw);
-  net.pubT = 0;
+  net.pubT = 0; perfReset();
+  document.body.classList.toggle('tplay', isTouch && !vr.on);
+}
+// watches the frame rate after you start playing; if it's choppy, switches to Fast graphics (unless you picked one yourself), then lowers resolution on phones
+const PERF = { acc: 0, n: 0, wait: 3, done: false };
+function perfReset() { PERF.acc = 0; PERF.n = 0; PERF.wait = 3; PERF.done = false; }
+function perfTick(raw) {
+  if (PERF.done || raw <= 0 || raw > 0.5) return;
+  if (PERF.wait > 0) { PERF.wait -= raw; return; }
+  PERF.acc += raw; PERF.n++;
+  if (PERF.acc < 4) return;
+  const fps = PERF.n / PERF.acc; PERF.acc = 0; PERF.n = 0; PERF.wait = 2;
+  if (fps >= (vr.on ? 60 : 42)) { PERF.done = true; return; }
+  if (GFX.hi && save.gfxPick !== 'manual') { setGfx(false); toast('Switched to Fast graphics', 'For smoother play · you can change it in Settings', '◐'); return; }
+  if (!vr.on && renderer.getPixelRatio() > 0.8) { renderer.setPixelRatio(Math.max(0.75, renderer.getPixelRatio() * 0.8)); renderer.setSize(innerWidth, innerHeight); return; }
+  PERF.done = true;
 }
 $('bFlat').addEventListener('click', () => {
   audioInit(); setMusic(false); hideMenuWorld(); enterPlay(); $('hud').hidden = false;
   if (isTouch) {
-    $('touch').classList.add('on'); $('help').hidden = true; $('cross').style.display = 'none'; $('pauseBtn').hidden = false;
+    $('touch').classList.add('on'); $('help').hidden = true; $('pauseBtn').hidden = false;
     // phones: go fullscreen and sideways like a real mobile game
     const el = document.documentElement;
     try { if (el.requestFullscreen && !document.fullscreenElement) el.requestFullscreen({ navigationUI: 'hide' }).then(() => { try { screen.orientation.lock('landscape').catch(() => {}); } catch (e) {} }).catch(() => {}); } catch (e) {}
@@ -4892,8 +4957,8 @@ function openSettings() { syncSettingsUI(); $('setSheet').hidden = false; }
 $('sVol').addEventListener('input', (e) => { save.vol = e.target.value / 100; audioInit(); setVolumes(); markSave(); setR('sVol', e.target.value); });
 $('sMus').addEventListener('input', (e) => { save.mus = e.target.value / 100; audioInit(); setVolumes(); markSave(); setR('sMus', e.target.value); });
 $('sSens').addEventListener('input', (e) => { save.sens = e.target.value / 100; markSave(); setR('sSens', e.target.value); });
-$('gReal').addEventListener('click', () => { if (!GFX.hi) setGfx(true); syncSettingsUI(); });
-$('gFast').addEventListener('click', () => { if (GFX.hi) setGfx(false); syncSettingsUI(); });
+$('gReal').addEventListener('click', () => { save.gfxPick = 'manual'; if (!GFX.hi) setGfx(true); syncSettingsUI(); });
+$('gFast').addEventListener('click', () => { save.gfxPick = 'manual'; if (GFX.hi) setGfx(false); syncSettingsUI(); });
 $('bSet').addEventListener('click', () => { audioInit(); sfx('click'); openSettings(); });
 $('bHow').addEventListener('click', () => { audioInit(); sfx('click'); $('howSheet').hidden = false; });
 function pauseFlat(on) {
@@ -4944,7 +5009,7 @@ function vrInput(dt) {
 const clock = new THREE.Clock();
 let menuT = 0, saveT = 0, boardT = 0, errShown = false;
 function loop() {
-  const dt = Math.min(0.05, clock.getDelta()), t = now();
+  const raw = clock.getDelta(), dt = Math.min(0.05, raw), t = now();
   try {
     waterMat.uniforms.t.value = t; lavaMat.uniforms.t.value = t;
     me.root.visible = state === 'play' || state === 'vrmenu';
@@ -4988,6 +5053,7 @@ function loop() {
       netUpdate(dt, t);
       updAbility(dt); updParts(dt); updPops(dt); updHUD(dt);
       if (M3.open) updM3(dt, t);
+      perfTick(raw);
       audioUpdate(dt, P.zone.env || 'day', P.vel.length());
       if (MIRROR) MIRROR.visible = head.z > MIRROR.position.z && head.distanceTo(MIRROR.position) < 13 && head.y > -2;
       saveT -= dt; if (saveT <= 0) { saveT = 3; flushSave(); }
