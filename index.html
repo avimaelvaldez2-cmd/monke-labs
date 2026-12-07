@@ -250,29 +250,171 @@ const skyMat = new THREE.ShaderMaterial({
 const sky = new THREE.Mesh(new THREE.SphereGeometry(260, 24, 12), skyMat);
 sky.renderOrder = -10; scene.add(sky);
 
-// ---------- audio (synthesized) ----------
-let actx = null, master = null, noiseBuf = null, ambG = null, ambF = null;
+// ---------- audio: sound pack (sounds/*.mp3) + 3D mixer ----------
+// Every effect is a rendered file with variations. Positional sounds go through HRTF panners,
+// distance air-absorption and a convolution reverb that changes with the area you're in.
+if (typeof save.vol !== 'number') save.vol = 0.8;
+if (typeof save.mus !== 'number') save.mus = 0.6;
+if (![0, 30, 45, 90].includes(save.turn)) save.turn = 45;
+const SND_VAR = { tap_wood: 4, tap_metal: 4, tap_rock: 4, tap_grass: 4, tap_tile: 4, splash: 3, splash_small: 3, coin: 2, pickup: 2, buy: 1, error: 1, click: 2, grind: 1, hit: 3, break: 2, growl: 3, scare: 2, portal: 1, win: 1, tag: 1, whoosh: 2, alarm: 1, drip: 2, land: 2 };
+const SND_GAIN = { tap_wood: 0.5, tap_metal: 0.42, tap_rock: 0.5, tap_grass: 0.55, tap_tile: 0.5, splash: 0.95, splash_small: 0.8, coin: 0.5, pickup: 0.5, buy: 0.6, error: 0.45, click: 0.5, grind: 0.55, hit: 0.75, break: 0.85, growl: 0.85, scare: 0.75, portal: 0.6, win: 0.6, tag: 0.6, whoosh: 0.5, alarm: 0.4, drip: 0.5, land: 0.6 };
+const SND_PITCH = { coin: 0.015, buy: 0.01, win: 0, tag: 0.01, alarm: 0, error: 0, click: 0.03, growl: 0.08, tap_metal: 0.05 };
+const BEDS = ['amb_forest', 'amb_lab', 'amb_cave', 'amb_pool', 'amb_backrooms', 'amb_arena'];
+const AMB_OF = { day: ['amb_forest', 0.55], lab: ['amb_lab', 0.6], arena: ['amb_arena', 0.55], backrooms: ['amb_backrooms', 0.42], school: ['amb_lab', 0.25], sel: ['amb_arena', 0.28], dead: ['amb_pool', 0.5], pool: ['amb_pool', 0.6], mine: ['amb_cave', 0.8], menu: ['amb_forest', 0.3] };
+const VERB = { out: [0.9, 0.22, 4500, 0.07], room: [1.1, 0.32, 6000, 0.16], hall: [2.4, 0.85, 5000, 0.26], tile: [3.2, 1.25, 7000, 0.36], cave: [3.4, 1.3, 3800, 0.34], carpet: [1.3, 0.4, 3200, 0.2], school: [1.8, 0.6, 5500, 0.22] };
+const VERB_OF = { day: 'out', lab: 'hall', arena: 'hall', backrooms: 'carpet', school: 'school', sel: 'room', dead: 'tile', pool: 'tile', mine: 'cave', menu: 'out' };
+const AU = { ctx: null, master: null, sfx: null, mus: null, amb: null, send: null, cv: [null, null], cvG: [null, null], cvA: 0, verbKey: '', irs: {}, buf: {}, loading: false, files: 0, failed: 0, last: {}, voices: [], beds: {}, music: null, musicOn: false, wind: null, lpos: new V3(), lf: new V3(), lu: new V3(), dripT: 3 };
+let actx = null, master = null;
 function audioInit() {
-  if (actx) { if (actx.state === 'suspended') actx.resume().catch(() => {}); return; }
+  if (AU.ctx) { if (AU.ctx.state === 'suspended') AU.ctx.resume().catch(() => {}); return; }
   try {
-    actx = new (window.AudioContext || window.webkitAudioContext)();
-    master = actx.createGain(); master.gain.value = 0.55; master.connect(actx.destination);
-    noiseBuf = actx.createBuffer(1, actx.sampleRate, actx.sampleRate);
-    const d = noiseBuf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    const s = actx.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
-    ambF = actx.createBiquadFilter(); ambF.type = 'lowpass'; ambF.frequency.value = 400;
-    ambG = actx.createGain(); ambG.gain.value = 0.0;
-    s.connect(ambF); ambF.connect(ambG); ambG.connect(master); s.start();
-  } catch (e) { actx = null; }
+    const C = window.AudioContext || window.webkitAudioContext;
+    const ctx = AU.ctx = actx = new C({ latencyHint: 'interactive' });
+    const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -6; lim.knee.value = 4; lim.ratio.value = 12; lim.attack.value = 0.003; lim.release.value = 0.2;
+    lim.connect(ctx.destination);
+    AU.master = master = ctx.createGain(); master.gain.value = save.vol; master.connect(lim);
+    AU.sfx = ctx.createGain(); AU.sfx.connect(master);
+    AU.amb = ctx.createGain(); AU.amb.connect(master);
+    AU.mus = ctx.createGain(); AU.mus.gain.value = 0; AU.mus.connect(master);
+    AU.send = ctx.createGain(); AU.send.gain.value = 0.1;
+    for (let i = 0; i < 2; i++) {
+      const c = AU.cv[i] = ctx.createConvolver(); const g = AU.cvG[i] = ctx.createGain(); g.gain.value = 0;
+      AU.send.connect(c); c.connect(g); g.connect(master);
+    }
+    setReverb('out');
+    // wind rushing past your ears when you swing fast (noise is the right source for wind)
+    const n = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = n.getChannelData(0);
+    let b0 = 0, b1 = 0; for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; b0 = 0.99 * b0 + w * 0.06; b1 = 0.6 * b1 + w * 0.4; d[i] = b0 + b1 * 0.25; }
+    const ws = ctx.createBufferSource(); ws.buffer = n; ws.loop = true;
+    const wf = ctx.createBiquadFilter(); wf.type = 'bandpass'; wf.frequency.value = 500; wf.Q.value = 0.5;
+    const wg = ctx.createGain(); wg.gain.value = 0;
+    ws.connect(wf); wf.connect(wg); wg.connect(AU.amb); ws.start();
+    AU.wind = { f: wf, g: wg };
+    loadSounds();
+  } catch (e) { AU.ctx = actx = null; }
 }
-const _ap = new V3();
-const SURF_SND = { grass: ['lowpass', 520, 1], wood: ['bandpass', 950, 2.2], metal: ['bandpass', 2600, 7], rock: ['bandpass', 520, 1.6], tile: ['bandpass', 1900, 3.5] };
+function loadSounds() {
+  if (AU.loading || !AU.ctx) return; AU.loading = true;
+  const get = (name) => fetch('sounds/' + name + '.mp3').then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+    .then((ab) => new Promise((res, rej) => AU.ctx.decodeAudioData(ab, res, rej))).then((b) => { AU.files++; return b; }).catch(() => { AU.failed++; return null; });
+  // short effects first, then the long loops
+  const jobs = [];
+  for (const k in SND_VAR) { AU.buf[k] = []; for (let i = 0; i < SND_VAR[k]; i++) jobs.push(get(k + '_' + i).then((b) => { if (b) AU.buf[k].push(b); })); }
+  Promise.all(jobs).then(() => {
+    const longs = [...BEDS, 'music_menu'];
+    return longs.reduce((p, name) => p.then(() => get(name).then((b) => { if (b) AU.buf[name] = b; if (name === 'music_menu' && b && AU.musicOn) startMusic(); })), Promise.resolve());
+  });
+}
+function makeIR(dur, decay, bright) {
+  const ctx = AU.ctx, sr = ctx.sampleRate, n = Math.floor(sr * dur), b = ctx.createBuffer(2, n, sr);
+  const er = [[0.007, 0.5], [0.013, -0.42], [0.019, 0.35], [0.027, -0.3], [0.037, 0.24], [0.051, -0.2], [0.066, 0.15]];
+  for (let c = 0; c < 2; c++) {
+    const d = b.getChannelData(c); let lp = 0, e = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / sr, fc = 250 + bright * Math.exp(-t / (decay * 1.4)), a = 1 - Math.exp(-6.283 * fc / sr);
+      lp += a * ((Math.random() * 2 - 1) - lp);
+      d[i] = lp * Math.exp(-t / decay) * Math.min(1, t / 0.012);
+    }
+    for (const [tt, g] of er) { const i = Math.floor((tt * (c ? 1.07 : 0.94)) * sr); if (i < n) d[i] += g * 0.6; }
+    for (let i = 0; i < n; i++) e += d[i] * d[i];
+    const k = 1 / Math.sqrt(e + 1e-9) * 0.9; for (let i = 0; i < n; i++) d[i] *= k;
+  }
+  return b;
+}
+function setReverb(key) {
+  if (!AU.ctx || key === AU.verbKey || !VERB[key]) return; AU.verbKey = key;
+  const [dur, decay, bright, wet] = VERB[key], ctx = AU.ctx, t = ctx.currentTime;
+  if (!AU.irs[key]) AU.irs[key] = makeIR(dur, decay, bright);
+  const nx = 1 - AU.cvA; AU.cv[nx].buffer = AU.irs[key];
+  AU.cvG[AU.cvA].gain.setTargetAtTime(0, t, 0.25); AU.cvG[nx].gain.setTargetAtTime(1, t, 0.25); AU.cvA = nx;
+  AU.send.gain.setTargetAtTime(wet, t, 0.3);
+}
+function setPos(p, x, y, z) { if (p.positionX) { p.positionX.value = x; p.positionY.value = y; p.positionZ.value = z; } else p.setPosition(x, y, z); }
 function sfx(kind, pos, vol = 1) {
-  if (!actx || actx.state !== 'running') return;
-  if (pos) { camera.getWorldPosition(_ap); const d = _ap.distanceTo(pos); if (d > 28) return; vol *= 1 / (1 + d * 0.32); }
+  const ctx = AU.ctx; if (!ctx || ctx.state !== 'running') return;
+  let key = kind.startsWith('tap:') ? 'tap_' + kind.slice(4) : kind;
+  if (!SND_VAR[key]) key = kind.startsWith('tap:') ? 'tap_rock' : kind;
+  const list = AU.buf[key];
+  if (!list || !list.length) return sfxSynth(kind, pos, vol);
+  let d = 0;
+  if (pos) { d = AU.lpos.distanceTo(pos); if (d > 48) return; }
+  let i = (Math.random() * list.length) | 0; if (list.length > 1 && i === AU.last[key]) i = (i + 1) % list.length; AU.last[key] = i;
+  const src = ctx.createBufferSource(); src.buffer = list[i];
+  src.playbackRate.value = 1 + (Math.random() * 2 - 1) * (SND_PITCH[key] ?? 0.045);
+  const g = ctx.createGain(); g.gain.value = vol * (SND_GAIN[key] ?? 0.6) * (0.88 + Math.random() * 0.24);
+  src.connect(g); let out = g; const nodes = [src, g];
+  if (pos) {
+    if (d > 5) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = Math.max(900, 20000 * Math.exp(-(d - 5) / 11)); out.connect(f); out = f; nodes.push(f); }
+    const p = ctx.createPanner(); p.panningModel = d > 1.0 ? 'HRTF' : 'equalpower'; p.distanceModel = 'inverse'; p.refDistance = 1.4; p.rolloffFactor = 1.15; p.maxDistance = 60;
+    setPos(p, pos.x, pos.y, pos.z); out.connect(p); out = p; nodes.push(p);
+  }
+  out.connect(AU.sfx);
+  const sg = ctx.createGain(); sg.gain.value = pos ? Math.min(1.6, 0.8 + d * 0.06) : 0.35; out.connect(sg); sg.connect(AU.send); nodes.push(sg);
+  const v = { src, nodes, t: ctx.currentTime }; AU.voices.push(v);
+  src.onended = () => { for (const n of nodes) { try { n.disconnect(); } catch (e) {} } const k = AU.voices.indexOf(v); if (k >= 0) AU.voices.splice(k, 1); };
+  if (AU.voices.length > 26) { const old = AU.voices.shift(); try { old.src.stop(); } catch (e) {} }
+  src.start();
+}
+function startMusic() {
+  const ctx = AU.ctx; if (!ctx || AU.music || !AU.buf.music_menu) return;
+  const s = ctx.createBufferSource(); s.buffer = AU.buf.music_menu; s.loop = true; s.connect(AU.mus); s.start(); AU.music = s;
+}
+function setMusic(on) {
+  AU.musicOn = on; if (!AU.ctx) return;
+  if (on) startMusic();
+  AU.mus.gain.setTargetAtTime(on ? 0.55 * save.mus : 0, AU.ctx.currentTime, on ? 0.6 : 0.8);
+}
+function setVolumes() {
+  if (!AU.ctx) return; const t = AU.ctx.currentTime;
+  AU.master.gain.setTargetAtTime(save.vol, t, 0.05);
+  if (AU.musicOn) AU.mus.gain.setTargetAtTime(0.55 * save.mus, t, 0.05);
+}
+const _af = new V3(), _au = new V3(), _aq = new THREE.Quaternion();
+function audioUpdate(dt, envKey, speed) {
+  const ctx = AU.ctx; if (!ctx || ctx.state !== 'running') return;
+  camera.getWorldPosition(AU.lpos); camera.getWorldQuaternion(_aq);
+  _af.set(0, 0, -1).applyQuaternion(_aq); _au.set(0, 1, 0).applyQuaternion(_aq);
+  const L = ctx.listener;
+  if (L.positionX) {
+    L.positionX.value = AU.lpos.x; L.positionY.value = AU.lpos.y; L.positionZ.value = AU.lpos.z;
+    L.forwardX.value = _af.x; L.forwardY.value = _af.y; L.forwardZ.value = _af.z; L.upX.value = _au.x; L.upY.value = _au.y; L.upZ.value = _au.z;
+  } else { L.setPosition(AU.lpos.x, AU.lpos.y, AU.lpos.z); L.setOrientation(_af.x, _af.y, _af.z, _au.x, _au.y, _au.z); }
+  setReverb(VERB_OF[envKey] || 'out');
+  // ambience beds crossfade by area
+  const [want, lvl] = AMB_OF[envKey] || AMB_OF.day, t = ctx.currentTime;
+  for (const name of BEDS) {
+    const b = AU.buf[name]; if (!b) continue;
+    let bed = AU.beds[name];
+    const target = name === want ? lvl : 0;
+    if (!bed && target > 0) {
+      const s = ctx.createBufferSource(); s.buffer = b; s.loop = true; s.loopStart = 0; s.loopEnd = b.duration;
+      const g = ctx.createGain(); g.gain.value = 0; s.connect(g); g.connect(AU.amb); s.start(t, Math.random() * b.duration * 0.9);
+      bed = AU.beds[name] = { s, g, cur: 0, off: 0 };
+    }
+    if (!bed) continue;
+    if (bed.cur !== target) { bed.cur = target; bed.g.gain.setTargetAtTime(target, t, 0.9); }
+    // stop beds that have been silent a while to save the headset's CPU
+    if (target === 0) { bed.off += dt; if (bed.off > 6) { try { bed.s.stop(); bed.s.disconnect(); bed.g.disconnect(); } catch (e) {} delete AU.beds[name]; } } else bed.off = 0;
+  }
+  if (AU.wind) {
+    const k = clamp((speed - 2.5) / 9, 0, 1);
+    AU.wind.g.gain.setTargetAtTime(k * k * 0.5, t, 0.12); AU.wind.f.frequency.setTargetAtTime(380 + k * 1100, t, 0.15);
+  }
+  // water drips echoing around the mine
+  if (envKey === 'mine' && AU.buf.drip && AU.buf.drip.length) {
+    AU.dripT -= dt;
+    if (AU.dripT <= 0) { AU.dripT = 1.5 + Math.random() * 4; const a = Math.random() * 6.283, r = 3 + Math.random() * 9; _af.set(AU.lpos.x + Math.cos(a) * r, AU.lpos.y + 1 + Math.random() * 2, AU.lpos.z + Math.sin(a) * r); sfx('drip', _af, 0.6 + Math.random() * 0.5); }
+  }
+}
+// fallback if the sound files can't be loaded (e.g. the page was opened without its sounds folder)
+let noiseBuf = null;
+const SURF_SND = { grass: ['lowpass', 520, 1], wood: ['bandpass', 950, 2.2], metal: ['bandpass', 2600, 7], rock: ['bandpass', 520, 1.6], tile: ['bandpass', 1900, 3.5] };
+function sfxSynth(kind, pos, vol = 1) {
+  const actx = AU.ctx; if (!actx) return;
+  if (!noiseBuf) { noiseBuf = actx.createBuffer(1, actx.sampleRate, actx.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  if (pos) { const d = AU.lpos.distanceTo(pos); if (d > 28) return; vol *= 1 / (1 + d * 0.32); }
   const t = actx.currentTime;
-  const g = actx.createGain(); g.connect(master);
+  const g = actx.createGain(); g.connect(AU.sfx);
   const env = (a, peak, dur) => { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak * vol), t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); };
   const noise = (dur, type, f, q, f2) => {
     const s = actx.createBufferSource(); s.buffer = noiseBuf;
@@ -285,30 +427,19 @@ function sfx(kind, pos, vol = 1) {
     if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + at + dur);
     o.connect(g); o.start(t + at); o.stop(t + at + dur + 0.02);
   };
-  if (kind.startsWith('tap')) {
-    const s = SURF_SND[kind.slice(4)] || SURF_SND.rock;
-    env(0.002, 0.45, 0.09); noise(0.09, s[0], s[1], s[2]);
-    if (kind === 'tap:metal') osc('sine', 1750 + Math.random() * 300, 0.08);
-    return;
-  }
+  if (kind.startsWith('tap')) { const s = SURF_SND[kind.slice(4)] || SURF_SND.rock; env(0.002, 0.45, 0.09); noise(0.09, s[0], s[1], s[2]); return; }
   switch (kind) {
-    case 'splash': env(0.01, 0.75, 0.55); noise(0.55, 'bandpass', 2400, 0.8, 280); break;
-    case 'coin': env(0.004, 0.32, 0.38); osc('sine', 988, 0.12); osc('sine', 1318, 0.22, null, 0.08); break;
+    case 'splash': case 'splash_small': env(0.01, 0.75, 0.55); noise(0.55, 'bandpass', 2400, 0.8, 280); break;
+    case 'coin': case 'pickup': env(0.004, 0.32, 0.38); osc('sine', 988, 0.12); osc('sine', 1318, 0.22, null, 0.08); break;
     case 'grind': env(0.05, 0.5, 1.15); osc('sawtooth', 62, 1.15, 44); noise(1.15, 'lowpass', 900, 1); break;
-    case 'hit': env(0.002, 0.5, 0.16); osc('square', 230, 0.08, 120); noise(0.12, 'highpass', 2500, 1); break;
-    case 'break': env(0.005, 0.7, 0.55); noise(0.5, 'lowpass', 800, 1, 120); osc('sine', 95, 0.3, 40); break;
+    case 'hit': case 'land': env(0.002, 0.5, 0.16); noise(0.12, 'lowpass', 600, 1); break;
+    case 'break': env(0.005, 0.7, 0.55); noise(0.5, 'lowpass', 800, 1, 120); break;
     case 'click': env(0.001, 0.22, 0.05); osc('sine', 1900, 0.04); break;
-    case 'pickup': env(0.005, 0.3, 0.2); osc('sine', 660, 0.16, 1320); break;
-    case 'growl': env(0.12, 0.6, 1.4); osc('sawtooth', 58, 1.35, 42); osc('square', 61, 1.25, 47); noise(1.35, 'lowpass', 380, 2); break;
-    case 'scare': env(0.004, 0.9, 0.9); noise(0.85, 'bandpass', 1300, 0.7, 200); osc('sawtooth', 150, 0.75, 55); break;
-    case 'portal': env(0.05, 0.4, 0.75); osc('sine', 300, 0.7, 900); osc('triangle', 450, 0.7, 1350); break;
-    case 'buy': env(0.01, 0.35, 0.55); osc('triangle', 523, 0.12); osc('triangle', 659, 0.12, null, 0.1); osc('triangle', 784, 0.25, null, 0.2); break;
+    case 'growl': case 'scare': env(0.12, 0.6, 1.2); osc('sawtooth', 58, 1.15, 42); noise(1.15, 'lowpass', 380, 2); break;
     case 'error': env(0.005, 0.3, 0.38); osc('square', 180, 0.12); osc('square', 140, 0.15, null, 0.17); break;
-    case 'win': env(0.01, 0.4, 1.1); osc('triangle', 523, 0.16); osc('triangle', 659, 0.16, null, 0.15); osc('triangle', 784, 0.16, null, 0.3); osc('triangle', 1046, 0.5, null, 0.45); break;
-    case 'tag': env(0.004, 0.5, 0.45); osc('sine', 1250, 0.35, 620); osc('triangle', 940, 0.3, 470); break;
+    case 'buy': case 'win': case 'tag': case 'portal': env(0.01, 0.35, 0.55); osc('triangle', 523, 0.12); osc('triangle', 784, 0.25, null, 0.12); break;
     case 'whoosh': env(0.05, 0.3, 0.5); noise(0.5, 'bandpass', 500, 1, 2600); break;
-    case 'drip': env(0.002, 0.25, 0.12); osc('sine', 1400, 0.1, 500); break;
-    case 'alarm': env(0.02, 0.18, 0.9); osc('square', 620, 0.4, 480); osc('square', 620, 0.4, 480, 0.45); break;
+    case 'alarm': env(0.02, 0.18, 0.9); osc('square', 620, 0.4, 480); break;
   }
 }
 
@@ -2094,11 +2225,17 @@ function flatStep(dt) {
   }
   jumpQ = false;
   camera.rotation.set(P.pitch, P.yaw, 0, 'YXZ');
+  const vy = P.vel.y;
   bodyStep(dt);
+  if (!grounded && vy < -5 && now() - P.groundT < 0.05) { _T.set(head.x, head.y - 0.6, head.z); sfx('land', _T, clamp(-vy / 11, 0.35, 1)); sfx('tap:' + groundSurf(), _T, 0.5); }
   flatHands(dt, l, grounded);
 }
+const _gs = new V3();
+function groundSurf() { _gs.set(head.x, head.y - 0.62, head.z); const c = resolveSphere(_gs, 0.12, 1); return c ? (c.s || 'rock') : P.hand[0].surf || 'rock'; }
 function flatHands(dt, moving, grounded) {
+  const ph0 = walkPh;
   walkPh += dt * (moving > 0.1 && grounded ? 9 : 2);
+  if (moving > 0.3 && grounded && !P.inWater && Math.floor(walkPh / Math.PI) !== Math.floor(ph0 / Math.PI)) { const sf = groundSurf(); P.hand[0].surf = sf; sfx('tap:' + sf, P.hand[Math.floor(walkPh / Math.PI) & 1].vis, 0.3); }
   punchT -= dt;
   const s = Math.sin(P.yaw), c = Math.cos(P.yaw);
   for (let i = 0; i < 2; i++) {
@@ -2132,6 +2269,11 @@ const fadeMesh = new THREE.Mesh(new THREE.SphereGeometry(0.25, 16, 12), new THRE
 fadeMesh.renderOrder = 1000; fadeMesh.visible = false; camera.add(fadeMesh);
 function teleportFade(pos, yaw, cb) { fadeTarget = 1; setTimeout(() => { teleport(pos, yaw); if (cb) cb(); fadeTarget = 0; }, 230); }
 function redFlash() { flashV = 1; }
+function smoothTurn(a) {
+  syncRig(); _O.copy(head); rig.rotation.y += a; syncRig(); rig.position.add(_O.sub(head)); syncRig(); P.lastHead.copy(head);
+  const c = Math.cos(a), s = Math.sin(a);
+  for (const h of P.hand) for (const v of [h.last, h.vis, h.cur, h.prev]) { const dx = v.x - head.x, dz = v.z - head.z; v.x = head.x + dx * c + dz * s; v.z = head.z - dx * s + dz * c; }
+}
 function snapTurn(a) {
   syncRig(); _O.copy(head); rig.rotation.y += a; syncRig(); rig.position.add(_O.sub(head)); syncRig(); P.lastHead.copy(head);
   for (let i = 0; i < 2; i++) { curHand(i, _C); P.hand[i].last.copy(_C); P.hand[i].was = P.hand[i].col = false; }
@@ -2282,6 +2424,7 @@ addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (e.code === 'Space') { jumpQ = true; e.preventDefault(); }
   if (e.code === 'KeyE') useQ = true;
+  if (e.code === 'KeyM') { if (save.vol > 0) { save.volPrev = save.vol; save.vol = 0; } else save.vol = save.volPrev || 0.8; setVolumes(); markSave(); toast(save.vol ? 'Sound on' : 'Sound off', 'Press M to toggle', save.vol ? '♪' : '×'); }
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
@@ -2375,7 +2518,6 @@ function updEnv(dt, t) {
   if (z.env === 'lab') { hi *= 0.88 + 0.12 * Math.sin(t * 13) * Math.sin(t * 3.7); hemi.color.lerp(_ec.set(0xff3a30), 0.18 + 0.18 * Math.sin(t * 2.6)); }
   if (z.env === 'arena') hi *= 0.9 + 0.1 * Math.sin(t * 2);
   hemi.intensity = hi;
-  if (ambG) { ambG.gain.value = envCur.ag; ambF.frequency.value = envCur.af; }
 }
 
 // ---------- per-frame interactions ----------
@@ -2561,7 +2703,7 @@ function equippedList() { return Object.values(save.eq).filter((id) => id && COS
 let MYST = null;
 function myState() {
   const st = {
-    v: 1, rc: net.rc, n: cleanName(save.name), c: save.col.slice(0, 3),
+    v: 1, rc: state === 'play' ? net.rc : '~menu', n: cleanName(save.name), c: save.col.slice(0, 3),
     h: [r2(head.x), r2(head.y), r2(head.z), r3(headQ.x), r3(headQ.y), r3(headQ.z), r3(headQ.w)],
     l: [r2(HP[0].x), r2(HP[0].y), r2(HP[0].z)], r: [r2(HP[1].x), r2(HP[1].y), r2(HP[1].z)],
     cs: equippedList().join(','), m: MODE.myMon || '', lv: levelOf(save.xp), ms: save.ms, wm: save.wm ? 1 : 0,
@@ -2586,7 +2728,7 @@ function roomPlayers() {
 }
 function roomCounts() {
   const m = new Map([[net.rc, 1]]);
-  if (net.mode === 'claude') for (const rc of net.lobby) m.set(rc, (m.get(rc) || 0) + 1);
+  if (net.mode === 'claude') for (const rc of net.lobby) if (rc[0] !== '~') m.set(rc, (m.get(rc) || 0) + 1);
   else m.set(net.rc, 1 + net.peers.size);
   return [...m.entries()].sort((a, b) => b[1] - a[1]);
 }
@@ -2653,7 +2795,7 @@ function netUpdate(dt, t) {
   for (const id of [...AV.keys()]) if (!net.peers.has(id)) removeAv(id);
   MYST = myState();
   net.pubT -= dt;
-  if (net.pubT <= 0 && state === 'play') { net.pubT = net.mode === 'p2p' ? 0.066 : 0.05; publish(); }
+  if (net.pubT <= 0 && (state === 'play' || state === 'vrmenu')) { net.pubT = net.mode === 'p2p' ? 0.066 : 0.05; publish(); }
 }
 
 // ---------- game modes: host-run monsters, rounds, voting; every client reacts ----------
@@ -3382,7 +3524,7 @@ function botPower(b, B, tgt) {
 addEventListener('keydown', (e) => { if (e.code === 'KeyF' && state === 'play' && !vr.on && !lookComp) useAbility(); });
 cvs.addEventListener('contextmenu', (e) => { e.preventDefault(); if (state === 'play' && !vr.on) useAbility(); });
 $('tPow').addEventListener('touchstart', (e) => { useAbility(); e.preventDefault(); }, { passive: false });
-for (let i = 0; i < 2; i++) { const c = renderer.xr.getController(i); rig.add(c); c.addEventListener('selectstart', () => { if (state === 'play' && vr.on) useAbility(); }); }
+for (let i = 0; i < 2; i++) { const c = renderer.xr.getController(i); rig.add(c); c.addEventListener('selectstart', () => { if (state === 'play' && vr.on && !M3.open) useAbility(); }); }
 function updAbility(dt) {
   AB.cd = Math.max(0, AB.cd - dt); AB.inv = Math.max(0, AB.inv - dt); AB.pounce = Math.max(0, AB.pounce - dt);
   updFx(dt);
@@ -3396,6 +3538,358 @@ function updAbility(dt) {
   $('abil').classList.toggle('cd', !ready);
   if (ready && AB.wasReady === false && vr.on) toast(A.n + ' ready', 'Pull the trigger to use it', 'M');
   AB.wasReady = ready;
+}
+
+// ---------- VR start menu (floating island) + in-game pause menu (Y button) ----------
+const MENU_SPOT = new V3(0, 30, 44);
+const M3 = {
+  open: false, mode: 'start', page: 'home', btns: [], hov: null, press: null, pressT: 0, going: false,
+  ctl: [null, null], ctlHand: [0, 1], lasers: [], dots: [], lastHand: 1, latch: [false, false], pz: [1, 1],
+  needPlace: false, island: null, root: null, panel: null, statT: 0, stat: '', yLatch: false, floaters: [], dust: null,
+};
+const M3W = 1.2, M3H = 0.72, LW = 1600, LH = 960;
+
+function m3Status() {
+  if (net.mode === 'offline') return [false, 'Offline'];
+  if (net.mode === 'claude') return net.connected ? [true, 'Online · ' + (net.lobby.length + 1) + ' playing'] : [null, 'Connecting…'];
+  if (net.mode === 'p2p') return [true, 'Online · room ' + net.rc.toUpperCase()];
+  return [null, 'Connecting…'];
+}
+function drawMonkeIcon(g, x, y, s) {
+  const k = s / 100; g.save(); g.translate(x, y); g.scale(k, k);
+  const gr = g.createLinearGradient(0, 0, 100, 100); gr.addColorStop(0, '#2b3242'); gr.addColorStop(1, '#0c0e13');
+  g.fillStyle = gr; rrect(g, 0, 0, 100, 100, 24); g.fill();
+  g.fillStyle = '#3a2c24'; g.beginPath(); g.ellipse(50, 50, 32, 34, 0, 0, TAU); g.fill();
+  g.beginPath(); g.arc(20, 46, 10, 0, TAU); g.arc(80, 46, 10, 0, TAU); g.fill();
+  g.fillStyle = '#d6ad80'; g.beginPath(); g.ellipse(50, 58, 25, 22, 0, 0, TAU); g.fill();
+  g.fillStyle = '#2a1f19'; rrect(g, 27, 36, 46, 8, 4); g.fill();
+  g.fillStyle = '#141010'; g.beginPath(); g.arc(39, 52, 5, 0, TAU); g.arc(61, 52, 5, 0, TAU); g.fill();
+  g.strokeStyle = '#2a1f19'; g.lineWidth = 2.6; g.lineCap = 'round'; g.beginPath(); g.moveTo(42, 69); g.quadraticCurveTo(50, 74, 58, 69); g.stroke();
+  g.restore();
+}
+function m3Icon(g, kind, cx, cy, s, col) {
+  g.save(); g.translate(cx, cy); g.fillStyle = col; g.strokeStyle = col; g.lineWidth = s * 0.11; g.lineCap = 'round'; g.lineJoin = 'round';
+  if (kind === 'play') { g.beginPath(); g.moveTo(-s * 0.3, -s * 0.42); g.lineTo(s * 0.45, 0); g.lineTo(-s * 0.3, s * 0.42); g.closePath(); g.fill(); }
+  else if (kind === 'gear') {
+    for (let k = 0; k < 8; k++) { g.save(); g.rotate(k * TAU / 8); g.fillRect(-s * 0.09, -s * 0.5, s * 0.18, s * 0.24); g.restore(); }
+    g.beginPath(); g.arc(0, 0, s * 0.33, 0, TAU); g.fill();
+    g.fillStyle = 'rgba(20,22,28,0.85)'; g.beginPath(); g.arc(0, 0, s * 0.14, 0, TAU); g.fill();
+  } else if (kind === 'help') {
+    g.beginPath(); g.arc(0, 0, s * 0.44, 0, TAU); g.stroke();
+    g.font = `800 ${Math.round(s * 0.62)}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', 0, s * 0.03);
+  } else if (kind === 'exit') {
+    g.beginPath(); g.moveTo(s * 0.05, -s * 0.42); g.lineTo(-s * 0.4, -s * 0.42); g.lineTo(-s * 0.4, s * 0.42); g.lineTo(s * 0.05, s * 0.42); g.stroke();
+    g.beginPath(); g.moveTo(-s * 0.12, 0); g.lineTo(s * 0.45, 0); g.moveTo(s * 0.25, -s * 0.2); g.lineTo(s * 0.45, 0); g.lineTo(s * 0.25, s * 0.2); g.stroke();
+  } else if (kind === 'back') {
+    g.beginPath(); g.moveTo(s * 0.4, 0); g.lineTo(-s * 0.38, 0); g.moveTo(-s * 0.1, -s * 0.3); g.lineTo(-s * 0.4, 0); g.lineTo(-s * 0.1, s * 0.3); g.stroke();
+  } else if (kind === 'home') {
+    g.beginPath(); g.moveTo(-s * 0.45, -s * 0.02); g.lineTo(0, -s * 0.44); g.lineTo(s * 0.45, -s * 0.02); g.stroke();
+    g.beginPath(); g.moveTo(-s * 0.3, -s * 0.12); g.lineTo(-s * 0.3, s * 0.4); g.lineTo(s * 0.3, s * 0.4); g.lineTo(s * 0.3, -s * 0.12); g.stroke();
+  }
+  g.restore();
+}
+function m3Btn(g, id, x, y, w, h, o = {}) {
+  M3.btns.push({ id, x, y, w, h });
+  const hov = M3.hov === id, pr = M3.press === id && M3.pressT > 0, kind = o.kind || 'def';
+  const base = { pri: ['#34d27f', '#1c9c5a'], def: ['#3a3f4c', '#2a2e38'], dim: ['#2c2f38', '#22252c'], sel: ['#58d0ff', '#2a8fc0'] }[kind];
+  const gr = g.createLinearGradient(0, y, 0, y + h); gr.addColorStop(0, base[0]); gr.addColorStop(1, base[1]);
+  g.save();
+  if (pr) { g.translate(x + w / 2, y + h / 2); g.scale(0.97, 0.97); g.translate(-x - w / 2, -y - h / 2); }
+  g.fillStyle = gr; rrect(g, x, y, w, h, Math.min(40, h * 0.3)); g.fill();
+  if (hov) { g.fillStyle = 'rgba(255,255,255,0.12)'; g.fill(); g.strokeStyle = '#ffffff'; g.lineWidth = 5; g.stroke(); }
+  else { g.strokeStyle = 'rgba(255,255,255,0.08)'; g.lineWidth = 2; g.stroke(); }
+  const fg = kind === 'pri' || kind === 'sel' ? '#06150d' : '#ffffff';
+  g.textBaseline = 'middle'; g.fillStyle = fg;
+  if (o.big) {
+    m3Icon(g, o.icon, x + w / 2, y + h * 0.36, h * 0.3, fg);
+    g.textAlign = 'center'; g.font = `900 ${Math.round(h * 0.2)}px ${FONT}`; g.fillText(o.label, x + w / 2, y + h * 0.68);
+    if (o.sub) { g.globalAlpha = 0.75; g.font = `700 ${Math.round(h * 0.065)}px ${FONT}`; g.fillText(o.sub, x + w / 2, y + h * 0.84); g.globalAlpha = 1; }
+  } else if (o.icon && !o.label) {
+    m3Icon(g, o.icon, x + w / 2, y + h / 2, h * 0.42, fg);
+  } else {
+    let tx = x + 36;
+    if (o.icon) { m3Icon(g, o.icon, x + 36 + h * 0.2, y + h / 2, h * 0.36, fg); tx = x + 60 + h * 0.4; }
+    g.textAlign = o.center ? 'center' : 'left'; if (o.center) tx = x + w / 2;
+    const fs = o.size || Math.round(Math.min(56, h * 0.34));
+    fitText(g, o.label, w - (tx - x) - 24, fs, 800);
+    if (o.sub) { g.fillText(o.label, tx, y + h * 0.4); g.globalAlpha = 0.65; g.font = `600 ${Math.round(fs * 0.55)}px ${FONT}`; g.fillText(o.sub, tx, y + h * 0.7); g.globalAlpha = 1; }
+    else g.fillText(o.label, tx, y + h / 2 + 2);
+  }
+  g.restore();
+}
+function m3Bar(g, x, y, w, h, v) {
+  g.fillStyle = 'rgba(255,255,255,0.12)'; rrect(g, x, y, w, h, h / 2); g.fill();
+  if (v > 0.001) { g.fillStyle = '#58d0ff'; rrect(g, x, y, Math.max(h, w * v), h, h / 2); g.fill(); }
+}
+function drawM3(g, pw, ph) {
+  M3.btns = [];
+  g.save(); g.scale(pw / LW, ph / LH);
+  const bg = g.createLinearGradient(0, 0, 0, LH); bg.addColorStop(0, 'rgba(36,40,50,0.97)'); bg.addColorStop(1, 'rgba(16,18,24,0.97)');
+  g.fillStyle = bg; rrect(g, 6, 6, LW - 12, LH - 12, 60); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,0.16)'; g.lineWidth = 3; g.stroke();
+  drawMonkeIcon(g, 56, 44, 104);
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillStyle = '#fff'; g.font = `800 60px ${FONT}`; g.fillText('Monke Labs', 186, 98);
+  g.fillStyle = '#9aa3b2'; g.font = `600 28px ${FONT}`;
+  g.fillText(M3.mode === 'pause' ? 'Paused · the game keeps running for everyone else' : 'Online multiplayer · gorilla movement', 188, 138);
+  const [ok, st] = m3Status(); g.font = `700 28px ${FONT}`; const tw = g.measureText(st).width;
+  g.fillStyle = 'rgba(255,255,255,0.08)'; rrect(g, LW - 70 - tw - 60, 58, tw + 76, 60, 30); g.fill();
+  g.fillStyle = ok === true ? '#3ee08f' : ok === false ? '#ff5a5a' : '#ffd23a'; g.beginPath(); g.arc(LW - 70 - tw - 26, 88, 9, 0, TAU); g.fill();
+  g.fillStyle = '#e8ecf2'; g.textBaseline = 'middle'; g.fillText(st, LW - 70 - tw, 89);
+  const rc = net.rc.toUpperCase();
+  if (M3.page === 'home') {
+    if (M3.mode === 'start') {
+      m3Btn(g, 'play', 56, 186, 920, 580, { kind: 'pri', big: true, icon: 'play', label: 'PLAY', sub: 'Join room ' + rc });
+      m3Btn(g, 'settings', 1006, 186, 538, 176, { icon: 'gear', label: 'Settings', sub: 'Sound · turning' });
+      m3Btn(g, 'help', 1006, 388, 538, 176, { icon: 'help', label: 'How to play', sub: 'Controls' });
+      m3Btn(g, 'exit', 1006, 590, 538, 176, { kind: 'dim', icon: 'exit', label: 'Exit VR', sub: 'Back to the page' });
+    } else {
+      m3Btn(g, 'resume', 56, 186, 920, 580, { kind: 'pri', big: true, icon: 'play', label: 'RESUME', sub: 'Room ' + rc + ' · ' + P.zone.name });
+      m3Btn(g, 'settings', 1006, 186, 538, 128, { icon: 'gear', label: 'Settings' });
+      m3Btn(g, 'help', 1006, 336, 538, 128, { icon: 'help', label: 'How to play' });
+      m3Btn(g, 'start', 1006, 486, 538, 128, { icon: 'home', label: 'Start menu' });
+      m3Btn(g, 'exit', 1006, 636, 538, 128, { kind: 'dim', icon: 'exit', label: 'Exit VR' });
+    }
+    const L = levelOf(save.xp);
+    g.fillStyle = 'rgba(255,255,255,0.06)'; rrect(g, 56, 800, LW - 112, 110, 30); g.fill();
+    g.fillStyle = '#' + colorOf(save.col).getHexString(); g.beginPath(); g.arc(116, 855, 30, 0, TAU); g.fill();
+    g.textAlign = 'left'; g.fillStyle = '#fff'; g.font = `800 38px ${FONT}`; g.fillText(cleanName(save.name), 166, 842);
+    g.fillStyle = '#9aa3b2'; g.font = `600 26px ${FONT}`; g.fillText('Level ' + L + ' · ' + save.coins + ' coins', 166, 880);
+    g.textAlign = 'right'; g.fillStyle = '#7d8594'; g.font = `600 26px ${FONT}`;
+    g.fillText('Point and pull the trigger, or tap a button with your hand', LW - 90, 842);
+    g.fillText(M3.mode === 'pause' ? 'Y button closes this menu' : 'Y button opens the menu during the game', LW - 90, 880);
+  } else if (M3.page === 'settings') {
+    g.textAlign = 'left'; g.fillStyle = '#fff'; g.font = `800 50px ${FONT}`; g.fillText('Settings', 60, 232);
+    const row = (label, y, v, idm, idp) => {
+      g.textAlign = 'left'; g.fillStyle = '#e8ecf2'; g.font = `700 40px ${FONT}`; g.fillText(label, 60, y + 55);
+      m3Btn(g, idm, 400, y, 120, 110, { label: '–', center: true, size: 64 });
+      m3Bar(g, 550, y + 42, 700, 26, v);
+      m3Btn(g, idp, 1280, y, 120, 110, { label: '+', center: true, size: 64 });
+      g.textAlign = 'left'; g.fillStyle = '#9aa3b2'; g.font = `700 36px ${FONT}`; g.fillText(Math.round(v * 100) + '%', 1428, y + 55);
+    };
+    row('Volume', 290, save.vol, 'vol-', 'vol+');
+    row('Music', 430, save.mus, 'mus-', 'mus+');
+    g.textAlign = 'left'; g.fillStyle = '#e8ecf2'; g.font = `700 40px ${FONT}`; g.fillText('Turning', 60, 625);
+    [[30, '30°'], [45, '45°'], [90, '90°'], [0, 'Smooth']].forEach(([v, l], k) => m3Btn(g, 'turn' + v, 400 + k * 280, 570, 260, 110, { kind: save.turn === v ? 'sel' : 'def', label: l, center: true, size: 40 }));
+    m3Btn(g, 'back', 56, 790, 330, 120, { icon: 'back', label: 'Back' });
+    g.textAlign = 'right'; g.fillStyle = '#7d8594'; g.font = `600 26px ${FONT}`; g.fillText('Turn with the right thumbstick', LW - 90, 852);
+  } else if (M3.page === 'help') {
+    g.textAlign = 'left'; g.fillStyle = '#fff'; g.font = `800 50px ${FONT}`; g.fillText('How to play', 60, 232);
+    const lines = [
+      ['Move', 'Push off the ground and walls with your hands. Swing your arms to jump.'],
+      ['Turn', 'Right thumbstick. Pick snap or smooth turning in Settings.'],
+      ['Menu', 'The Y button opens this menu during the game.'],
+      ['Computers', 'Tap the keys with your finger to set your name, color and room code.'],
+      ['Money', 'Grab scraps, mine ores and feed the grinder. Spend coins in the shop.'],
+      ['Monsters', 'In Be the Monster, pull the trigger to use your monster’s power.'],
+    ];
+    lines.forEach(([a, b], k) => {
+      const y = 300 + k * 78;
+      g.fillStyle = '#58d0ff'; g.font = `800 34px ${FONT}`; g.fillText(a, 60, y);
+      g.fillStyle = '#d7dce5'; fitText(g, b, LW - 360 - 60, 34, 600); g.fillText(b, 330, y);
+    });
+    m3Btn(g, 'back', 56, 790, 330, 120, { icon: 'back', label: 'Back' });
+  }
+  g.restore();
+}
+function m3Redraw() { if (M3.panel) M3.panel.redraw(); }
+
+function buildMenu3() {
+  // panel + lasers
+  M3.root = new THREE.Group(); M3.root.visible = false; scene.add(M3.root);
+  M3.panel = makePanel(M3W, M3H, 1280, 768, drawM3, { transparent: true, fog: false });
+  M3.root.add(M3.panel.mesh);
+  const LG = new THREE.CylinderGeometry(0.0011, 0.0028, 1, 6, 1, true); LG.rotateX(-Math.PI / 2); LG.translate(0, 0, -0.5);
+  const DG = new THREE.SphereGeometry(0.008, 10, 8);
+  for (let i = 0; i < 2; i++) {
+    const c = renderer.xr.getController(i); rig.add(c); M3.ctl[i] = c;
+    c.addEventListener('connected', (e) => { M3.ctlHand[i] = e.data && e.data.handedness === 'left' ? 0 : 1; });
+    c.addEventListener('selectstart', () => { if (M3.open) m3Trigger(i); });
+    const las = new THREE.Mesh(LG, new THREE.MeshBasicMaterial({ color: 0xaeeaff, transparent: true, opacity: 0.55, depthWrite: false, fog: false }));
+    las.visible = false; las.renderOrder = 5; c.add(las); M3.lasers.push(las);
+    const dot = new THREE.Mesh(DG, new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }));
+    dot.visible = false; dot.renderOrder = 6; scene.add(dot); M3.dots.push(dot);
+  }
+  buildMenuIsland();
+}
+
+function lowpoly(geo, colorFn) {
+  geo = geo.toNonIndexed(); geo.computeVertexNormals();
+  const p = geo.attributes.position, n = geo.attributes.normal, c = new Float32Array(p.count * 3), tmp = new THREE.Color();
+  for (let i = 0; i < p.count; i += 3) {
+    const cx = (p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3, cy = (p.getY(i) + p.getY(i + 1) + p.getY(i + 2)) / 3, cz = (p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2)) / 3;
+    colorFn(tmp, cx, cy, cz, n.getY(i));
+    for (let k = 0; k < 3; k++) { c[(i + k) * 3] = tmp.r; c[(i + k) * 3 + 1] = tmp.g; c[(i + k) * 3 + 2] = tmp.b; }
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  return geo;
+}
+function bumpy(geo, fn) {
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) { const v = fn(p.getX(i), p.getY(i), p.getZ(i)); p.setXYZ(i, v[0], v[1], v[2]); }
+  return geo;
+}
+function islandPiece(R, rad, depth, grassCols) {
+  const G = new THREE.Group(), mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 });
+  const ph = R() * 10, wob = (x, z) => { const a = Math.atan2(z, x); return 1 + 0.07 * Math.sin(3 * a + ph) + 0.05 * Math.sin(7 * a + ph * 2) + 0.03 * Math.sin(13 * a); };
+  const top = bumpy(new THREE.CylinderGeometry(rad, rad * 0.9, 0.5, 30, 1), (x, y, z) => { const w = wob(x, z); return [x * w, y + (y > 0 ? 0.03 * Math.sin(x * 2.1 + z * 1.7) : 0), z * w]; });
+  const gc = grassCols.map((h) => new THREE.Color(h)), dc = [new THREE.Color('#7a5a3a'), new THREE.Color('#6b4e33'), new THREE.Color('#5c432c')];
+  const tm = new THREE.Mesh(lowpoly(top, (o, x, y, z, ny) => o.copy(ny > 0.5 ? gc[(R() * gc.length) | 0] : dc[(R() * dc.length) | 0])), mat);
+  tm.position.y = -0.25; G.add(tm);
+  const cone = new THREE.ConeGeometry(rad * 0.92, depth, 26, 6, true); cone.rotateX(Math.PI);
+  bumpy(cone, (x, y, z) => { const w = wob(x, z) * (1 + 0.12 * Math.sin(y * 3.1 + x)), k = (y + depth / 2) / depth; return [x * w, y + (k > 0.05 && k < 0.95 ? Math.sin(x * 4 + z * 3) * 0.12 : 0), z * w]; });
+  const rc = ['#6f6a64', '#5e5953', '#7d766d', '#4f4b47', '#6a5442'].map((h) => new THREE.Color(h)), ore = new THREE.Color('#e0b24a'), gem = new THREE.Color('#5fe0ff');
+  const cm = new THREE.Mesh(lowpoly(cone, (o, x, y) => { const r = R(); o.copy(r < 0.03 ? ore : r < 0.05 ? gem : rc[(R() * rc.length) | 0]); if (y > depth / 2 - 0.35) o.lerp(dc[0], 0.6); }), mat);
+  cm.position.y = -0.5 - depth / 2; G.add(cm);
+  return G;
+}
+function buildMenuIsland() {
+  const R = mulberry(4242), I = new THREE.Group(); I.position.copy(MENU_SPOT); I.visible = false; scene.add(I); M3.island = I;
+  const grass = ['#5fae3e', '#69b845', '#57a03a', '#73c24c', '#62b241'];
+  I.add(islandPiece(R, 3.6, 5.5, grass));
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9 });
+  // tree
+  const bark = new THREE.Color('#5a3d26'), leafs = ['#3f8f3a', '#4ea544', '#367d33', '#5bb04d'].map((h) => new THREE.Color(h));
+  const trunk = new THREE.Mesh(lowpoly(new THREE.CylinderGeometry(0.11, 0.2, 1.9, 7), (o) => o.copy(bark).multiplyScalar(0.85 + R() * 0.3)), mat);
+  trunk.position.set(2.0, 0.95, 0.9); trunk.rotation.z = -0.08; I.add(trunk);
+  for (const [x, y, z, s] of [[2.05, 2.15, 0.9, 0.9], [1.55, 1.85, 1.15, 0.6], [2.5, 1.9, 0.6, 0.62], [2.1, 2.7, 0.85, 0.55]]) {
+    const b = new THREE.Mesh(lowpoly(bumpy(new THREE.IcosahedronGeometry(s, 1), (a, b2, c) => { const k = 1 + 0.08 * Math.sin(a * 7 + c * 5); return [a * k, b2 * k * 0.85, c * k]; }), (o) => o.copy(leafs[(R() * leafs.length) | 0])), mat);
+    b.position.set(x, y, z); I.add(b);
+  }
+  // rocks, mushrooms, a little crate of scraps
+  const rk = ['#8a847b', '#77716a', '#9a948a'].map((h) => new THREE.Color(h));
+  for (const [x, z, s] of [[-2.6, 0.4, 0.35], [-2.2, 1.6, 0.22], [2.7, -1.4, 0.28], [-1.2, 2.6, 0.18], [0.9, 2.8, 0.25]]) {
+    const r = new THREE.Mesh(lowpoly(new THREE.DodecahedronGeometry(s, 0), (o) => o.copy(rk[(R() * 3) | 0])), mat);
+    r.position.set(x, s * 0.45, z); r.rotation.set(R() * 3, R() * 3, R() * 3); I.add(r);
+  }
+  const capC = new THREE.Color('#d8452e'), stemC = new THREE.Color('#efe3c8');
+  for (const [x, z, s] of [[-1.8, -1.2, 1], [-1.6, -1.0, 0.7], [1.3, -2.2, 0.85]]) {
+    const st = new THREE.Mesh(lowpoly(new THREE.CylinderGeometry(0.035 * s, 0.05 * s, 0.22 * s, 6), (o) => o.copy(stemC)), mat); st.position.set(x, 0.11 * s, z); I.add(st);
+    const cp = new THREE.Mesh(lowpoly(new THREE.SphereGeometry(0.13 * s, 8, 4, 0, TAU, 0, Math.PI / 2), (o) => o.copy(capC)), mat); cp.position.set(x, 0.2 * s, z); I.add(cp);
+  }
+  // little floating islands drifting around
+  for (const [x, y, z, r] of [[-9, -1.5, -4, 1.3], [8.5, 1.2, -6, 1.0], [-7, 2.5, 7, 0.8], [10, -3.5, 5, 1.6], [0, -5, -11, 1.1]]) {
+    const f = islandPiece(R, r, r * 1.7, grass); f.position.set(x, y, z); I.add(f); M3.floaters.push({ m: f, y, ph: R() * 6, sp: 0.3 + R() * 0.3 });
+  }
+  // clouds below
+  const cloudM = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 1, emissive: 0x9fb8c8, emissiveIntensity: 0.25 });
+  for (let k = 0; k < 9; k++) {
+    const cl = new THREE.Group(), a = k / 9 * TAU + R(), d = 9 + R() * 12;
+    for (let j = 0; j < 4; j++) { const b = new THREE.Mesh(new THREE.IcosahedronGeometry(1 + R() * 1.4, 0), cloudM); b.position.set(j * 1.5 - 2.2, R() * 0.6, R() * 1.2); b.scale.y = 0.6; cl.add(b); }
+    cl.position.set(Math.cos(a) * d, -7 - R() * 6, Math.sin(a) * d); cl.rotation.y = R() * 3; I.add(cl); M3.floaters.push({ m: cl, y: cl.position.y, ph: R() * 6, sp: 0.15 });
+  }
+  // glowing dust
+  const N = 70, pos = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) { pos[i * 3] = (R() - 0.5) * 9; pos[i * 3 + 1] = R() * 3.2; pos[i * 3 + 2] = (R() - 0.5) * 9; }
+  const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  M3.dust = new THREE.Points(dg, new THREE.PointsMaterial({ color: 0xfff2b0, size: 0.035, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending }));
+  I.add(M3.dust);
+}
+
+// ---------- open / close ----------
+function m3Show(on) {
+  M3.open = on; M3.root.visible = on;
+  if (!on) { for (const l of M3.lasers) l.visible = false; for (const d of M3.dots) d.visible = false; M3.hov = null; }
+}
+function openStartMenu() {
+  state = 'vrmenu'; $('menu').hidden = true;
+  M3.mode = 'start'; M3.page = 'home'; M3.going = false;
+  scene.add(M3.root); M3.root.position.set(MENU_SPOT.x, MENU_SPOT.y + 0.6, MENU_SPOT.z - 1.15); M3.root.rotation.set(0, 0, 0); M3.root.scale.setScalar(1);
+  M3.island.visible = true; M3.needPlace = true; m3Show(true); m3Redraw(); setMusic(true);
+}
+function placeStartMenu() { teleport(MENU_SPOT, 0); P.vel.set(0, 0, 0); }
+const _mq = new THREE.Quaternion(), _mq2 = new THREE.Quaternion();
+function openPause() {
+  if (state !== 'play' || !vr.on || M3.open) return;
+  M3.mode = 'pause'; M3.page = 'home';
+  syncRig(); const yaw = yawOf(headQ);
+  _O.set(head.x - Math.sin(yaw) * 0.95, head.y - 0.08, head.z - Math.cos(yaw) * 0.95);
+  rig.add(M3.root); rig.worldToLocal(_O); M3.root.position.copy(_O);
+  _mq.setFromAxisAngle(UP, yaw); rig.getWorldQuaternion(_mq2); M3.root.quaternion.copy(_mq2.invert().multiply(_mq)); M3.root.scale.setScalar(0.85);
+  m3Show(true); m3Redraw(); sfx('click');
+}
+function closePause() { if (M3.mode === 'pause') m3Show(false); }
+function m3Play() {
+  if (M3.going) return; M3.going = true; fadeTarget = 1; setMusic(false);
+  setTimeout(() => {
+    M3.going = false; m3Show(false); M3.island.visible = false;
+    state = 'play'; vr.needSpawn = true; enterPlay(); fadeTarget = 0;
+    toast('Welcome to Monke Labs', 'Room ' + net.rc.toUpperCase() + ' · push the ground with your hands · Y = menu', '✓');
+  }, 420);
+}
+function backToStart() {
+  if (M3.going) return; M3.going = true; fadeTarget = 1;
+  setTimeout(() => { m3Show(false); openStartMenu(); fadeTarget = 0; }, 420);
+}
+function endVR() { const s = renderer.xr.getSession(); if (s) s.end().catch(() => {}); }
+
+function m3Act(id) {
+  const step = (v, d) => clamp(Math.round((v + d) * 10) / 10, 0, 1);
+  switch (id) {
+    case 'play': m3Play(); break;
+    case 'resume': closePause(); break;
+    case 'settings': M3.page = 'settings'; break;
+    case 'help': M3.page = 'help'; break;
+    case 'back': M3.page = 'home'; break;
+    case 'start': backToStart(); break;
+    case 'exit': endVR(); break;
+    case 'vol-': save.vol = step(save.vol, -0.1); setVolumes(); markSave(); break;
+    case 'vol+': save.vol = step(save.vol, 0.1); setVolumes(); markSave(); break;
+    case 'mus-': save.mus = step(save.mus, -0.1); setVolumes(); markSave(); break;
+    case 'mus+': save.mus = step(save.mus, 0.1); setVolumes(); markSave(); break;
+    default: if (id.startsWith('turn')) { save.turn = +id.slice(4); markSave(); }
+  }
+}
+function m3Click(id, hand) {
+  if (!id) return;
+  sfx('click'); haptic(hand, 0.55, 30); M3.press = id; M3.pressT = 0.14;
+  m3Act(id); m3Redraw();
+}
+function m3Trigger(i) { M3.lastHand = M3.ctlHand[i]; const id = M3.rayHit[i]; if (id) m3Click(id, M3.ctlHand[i]); }
+M3.rayHit = [null, null];
+function btnAt(x, y) { for (const b of M3.btns) if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return b.id; return null; }
+
+const _rc = new THREE.Raycaster(), _ro = new V3(), _rd = new V3(), _rq = new THREE.Quaternion();
+function updM3(dt, t) {
+  if (M3.island.visible) {
+    for (const f of M3.floaters) { f.m.position.y = f.y + Math.sin(t * f.sp + f.ph) * 0.35; f.m.rotation.y += dt * 0.02; }
+    if (M3.dust) { const p = M3.dust.geometry.attributes.position; for (let i = 0; i < p.count; i++) { let y = p.getY(i) + dt * 0.12; if (y > 3.3) y = 0.1; p.setY(i, y); p.setX(i, p.getX(i) + Math.sin(t * 0.7 + i) * dt * 0.05); } p.needsUpdate = true; }
+  }
+  if (!M3.open) return;
+  if (M3.pressT > 0) { M3.pressT -= dt; if (M3.pressT <= 0) { M3.press = null; m3Redraw(); } }
+  M3.statT -= dt; if (M3.statT <= 0) { M3.statT = 1; const s = m3Status()[1] + save.coins; if (s !== M3.stat) { M3.stat = s; m3Redraw(); } }
+  M3.root.updateMatrixWorld(true);
+  const mesh = M3.panel.mesh; let hov = null;
+  for (let i = 0; i < 2; i++) {
+    const c = M3.ctl[i], las = M3.lasers[i], dot = M3.dots[i];
+    M3.rayHit[i] = null;
+    if (!c || !vr.on || !vr.src[M3.ctlHand[i]]) { las.visible = dot.visible = false; continue; }
+    c.getWorldPosition(_ro); c.getWorldQuaternion(_rq); _rd.set(0, 0, -1).applyQuaternion(_rq);
+    _rc.set(_ro, _rd); _rc.far = 8;
+    const hit = _rc.intersectObject(mesh, false)[0];
+    las.visible = true;
+    if (hit && hit.uv) {
+      las.scale.set(1, 1, hit.distance); las.material.opacity = 0.7; dot.visible = true; dot.position.copy(hit.point);
+      const id = btnAt(hit.uv.x * LW, (1 - hit.uv.y) * LH); M3.rayHit[i] = id;
+      if (id && (!hov || M3.ctlHand[i] === M3.lastHand)) hov = id;
+    } else { las.scale.set(1, 1, 0.35); las.material.opacity = 0.25; dot.visible = false; }
+  }
+  // poke buttons with your hands
+  for (let i = 0; i < 2; i++) {
+    _O.copy(HP[i]); mesh.worldToLocal(_O);
+    const inside = Math.abs(_O.x) < M3W / 2 && Math.abs(_O.y) < M3H / 2;
+    const id = inside ? btnAt((_O.x / M3W + 0.5) * LW, (0.5 - _O.y / M3H) * LH) : null;
+    if (id && _O.z < 0.08 && _O.z > -0.1) hov = id;
+    if (inside && _O.z < 0.012 && _O.z > -0.1 && M3.pz[i] >= 0.012 && !M3.latch[i]) { M3.latch[i] = true; M3.lastHand = i; m3Click(id, i); }
+    if (!inside || _O.z > 0.04) M3.latch[i] = false;
+    M3.pz[i] = inside ? _O.z : -1;
+  }
+  if (hov !== M3.hov) { M3.hov = hov; if (hov) haptic(M3.lastHand, 0.15, 12); m3Redraw(); }
+}
+function menuHands() {
+  for (let i = 0; i < 2; i++) {
+    const h = P.hand[i]; curHand(i, _C); h.vis.copy(_C); h.last.copy(_C); h.cur.copy(_C); h.prev.copy(_C); h.was = h.col = false;
+    if (vr.grips[i]) { vr.grips[i].getWorldQuaternion(h.q); h.hasQ = true; } else h.hasQ = false;
+  }
 }
 
 // ---------- boot, menu, VR session, main loop ----------
@@ -3422,7 +3916,7 @@ function drawLogo(dots) {
 function vrIntro() {
   fadeV = 1; fadeTarget = 1; vrLogo.mesh.visible = true; let k = 0; drawLogo(0);
   const iv = setInterval(() => { drawLogo(++k); }, 280);
-  setTimeout(() => { clearInterval(iv); vrLogo.mesh.visible = false; fadeTarget = 0; toast('Welcome to Monke Labs', 'Room ' + net.rc.toUpperCase() + ' · push the ground with your hands to move', '✓'); }, 2200);
+  setTimeout(() => { clearInterval(iv); vrLogo.mesh.visible = false; fadeTarget = 0; }, 2200);
 }
 let vrOK = false;
 async function checkXR() {
@@ -3435,39 +3929,52 @@ function showMenu() {
   $('boot').classList.add('out'); setTimeout(() => { const b = $('boot'); if (b) b.remove(); }, 900);
   $('menu').hidden = false; state = 'menu'; checkXR(); updMenuStatus();
   setTimeout(() => $(vrOK ? 'bVR' : 'bFlat').focus(), 50);
+  // menu music starts with the first tap or key (browsers need a gesture before playing sound)
+  const wake = () => { removeEventListener('pointerdown', wake, true); removeEventListener('keydown', wake, true); audioInit(); if (state === 'menu' || state === 'vrmenu') setMusic(true); };
+  addEventListener('pointerdown', wake, true); addEventListener('keydown', wake, true);
 }
 function enterPlay() {
   $('menu').hidden = true; state = 'play'; teleport(PT.spawn, PT.spawnYaw);
   net.pubT = 0;
 }
 $('bFlat').addEventListener('click', () => {
-  audioInit(); enterPlay(); $('hud').hidden = false;
+  audioInit(); setMusic(false); enterPlay(); $('hud').hidden = false;
   if (isTouch) { $('touch').classList.add('on'); $('help').hidden = true; $('cross').style.display = 'none'; }
   else { try { const p = cvs.requestPointerLock(); if (p && p.catch) p.catch(() => { dragLook = true; updLockMsg(); }); } catch (e) { dragLook = true; } }
   updLockMsg();
   toast('Welcome to Monke Labs', 'Room ' + net.rc.toUpperCase() + ' · the computer changes your name and color', '✓');
 });
 $('bVR').addEventListener('click', async () => {
-  audioInit();
+  audioInit(); setMusic(true);
   try {
     const s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] });
     s.addEventListener('end', () => {
-      vr.on = false; vrToast.mesh.visible = false; fadeMesh.visible = false; fadeV = fadeTarget = 0;
+      vr.on = false; vrToast.mesh.visible = false; fadeMesh.visible = false; fadeV = fadeTarget = 0; vrLogo.mesh.visible = false;
+      m3Show(false); M3.island.visible = false; M3.going = false;
       rig.rotation.set(0, 0, 0); camera.position.set(0, 1.6, 0); camera.rotation.set(0, P.yaw, 0, 'YXZ');
       camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight);
-      $('hud').hidden = false; teleport(PT.spawn, PT.spawnYaw); updLockMsg();
+      if (state === 'vrmenu') { state = 'menu'; $('menu').hidden = false; $('hud').hidden = true; setMusic(true); updMenuStatus(); }
+      else { $('hud').hidden = false; teleport(PT.spawn, PT.spawnYaw); updLockMsg(); }
     });
     await renderer.xr.setSession(s);
     try { renderer.xr.setFoveation(1); } catch (e) {}
-    vr.on = true; vr.needSpawn = true; enterPlay(); vrIntro();
+    vr.on = true; openStartMenu(); vrIntro();
   } catch (e) {
     $('mfoot').textContent = "The headset was blocked by this page (" + ((e && e.name) || 'error') + "). Claude's viewer doesn't allow VR, so open the game from its own web page to play in VR. You can still play on this screen.";
   }
 });
-function vrInput() {
+function vrInput(dt) {
+  const gl = vr.src[0] && vr.src[0].gamepad;
+  if (gl && gl.buttons) {
+    const y = !!(gl.buttons[5] && gl.buttons[5].pressed);
+    if (y && !M3.yLatch && state === 'play') { if (M3.open) closePause(); else openPause(); }
+    M3.yLatch = y;
+  }
   const s = vr.src[1], gp = s && s.gamepad; if (!gp || !gp.axes) return;
   const ax = gp.axes.length >= 4 ? gp.axes[2] : gp.axes[0] || 0;
-  if (Math.abs(ax) > 0.7) { if (!vr.turnLatch) { vr.turnLatch = true; snapTurn(ax > 0 ? -Math.PI / 4 : Math.PI / 4); } }
+  if (save.turn === 0) { if (Math.abs(ax) > 0.15) smoothTurn(-Math.sign(ax) * (Math.abs(ax) - 0.15) / 0.85 * 2.6 * dt); return; }
+  const a = (save.turn || 45) * Math.PI / 180;
+  if (Math.abs(ax) > 0.7) { if (!vr.turnLatch) { vr.turnLatch = true; snapTurn(ax > 0 ? -a : a); } }
   else if (Math.abs(ax) < 0.3) vr.turnLatch = false;
 }
 
@@ -3477,19 +3984,30 @@ function loop() {
   const dt = Math.min(0.05, clock.getDelta()), t = now();
   try {
     waterMat.uniforms.t.value = t; lavaMat.uniforms.t.value = t;
-    me.root.visible = state === 'play';
-    if (state !== 'play') {
+    me.root.visible = state === 'play' || state === 'vrmenu';
+    if (state === 'vrmenu') {
+      if (renderer.xr.isPresenting) {
+        rig.updateMatrixWorld(true); renderer.xr.updateCamera(camera);
+        if (M3.needPlace) { M3.needPlace = false; syncRig(); placeStartMenu(); }
+      }
+      syncRig(); vrInput(dt); syncRig(); menuHands();
+      poseGorilla(me, head, headQ, HP[0], HP[1], t, P.hand[0].hasQ ? P.hand[0].q : null, P.hand[1].hasQ ? P.hand[1].q : null);
+      updEnv(dt, t); updM3(dt, t); netUpdate(dt, t); updParts(dt); updHUD(dt);
+      if (MIRROR) MIRROR.visible = false;
+      audioUpdate(dt, 'menu', 3.5);
+    } else if (state !== 'play') {
       menuT += dt * 0.07;
       rig.rotation.set(0, 0, 0); camera.position.set(0, 0, 0);
       rig.position.set(Math.sin(menuT) * 9.5, 3.4, Math.cos(menuT) * 9.5 - 1);
       camera.rotation.set(-0.16, menuT, 0, 'YXZ'); syncRig(); updEnv(dt, t);
       GRINDER.blades.rotation.y += dt * 2; for (const it of SHOP) it.holder.rotation.y += dt * 0.8;
       if (MIRROR) MIRROR.visible = false;
+      audioUpdate(dt, 'menu', 0);
     } else {
       if (vr.on && renderer.xr.isPresenting) {
         rig.updateMatrixWorld(true); renderer.xr.updateCamera(camera);
         if (vr.needSpawn) { vr.needSpawn = false; syncRig(); teleport(PT.spawn, PT.spawnYaw); }
-        vrInput(); vrStep(dt);
+        vrInput(dt); vrStep(dt);
       } else flatStep(dt);
       syncRig();
       poseGorilla(me, head, headQ, HP[0], HP[1], t, P.hand[0].hasQ ? P.hand[0].q : null, P.hand[1].hasQ ? P.hand[1].q : null);
@@ -3498,6 +4016,8 @@ function loop() {
       modesUpdate(dt, t);
       netUpdate(dt, t);
       updAbility(dt); updParts(dt); updPops(dt); updHUD(dt);
+      if (M3.open) updM3(dt, t);
+      audioUpdate(dt, P.zone.env || 'day', P.vel.length());
       if (MIRROR) MIRROR.visible = head.z > MIRROR.position.z && head.distanceTo(MIRROR.position) < 13 && head.y > -2;
       saveT -= dt; if (saveT <= 0) { saveT = 3; flushSave(); }
       boardT -= dt; if (boardT <= 0) { boardT = 1; if (BOARD && Math.hypot(head.x + 9.6, head.z + 4.3) < 16) BOARD.redraw(); refreshModeUI(); }
@@ -3525,7 +4045,7 @@ async function main() {
   makePad(PT.padTop, PT.mineBottom, 0, 'Down to the mines');
   makePad(PT.padBottom, PT.mineTop, 0, 'Up to spawn');
   buildNPCs(); buildNav(); initHubBots();
-  me = makeGorilla(true); onLookChanged(); makeWrist();
+  me = makeGorilla(true); onLookChanged(); makeWrist(); buildMenu3();
   boot(0.86, 'Merging the world'); await nextFrame();
   flushBatches();
   boot(0.94, 'Connecting to servers');
