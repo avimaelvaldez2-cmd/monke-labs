@@ -2857,7 +2857,7 @@ function buildModeUI() {
   DS_UI.play = makePlayButton(-26.5, 0, Math.PI / 2, 0x1fb5c1, 'listener', 0.75, "Play Don't Splash", 'Vote a course · bots join', dsRequestStart);
   DS_UI.screen = makePanel(3.4, 1.4, 1024, 421, drawDSScreen); placeObj(DS_UI.screen.mesh, -29.98, 2.75, 0.5, Math.PI / 2);
   for (const V of POOL.vars) for (const r of V.rooms) placeObj(new THREE.Mesh(DS_UI.screen.mesh.geometry, DS_UI.screen.mesh.material), r.x0 - 0.02, 2.7, r.zc - 6, -Math.PI / 2);
-  placeObj(new THREE.Mesh(DS_UI.screen.mesh.geometry, DS_UI.screen.mesh.material), -52, 2.3, 35.99, Math.PI);
+  placeObj(new THREE.Mesh(DS_UI.screen.mesh.geometry, DS_UI.screen.mesh.material), -58.4, 2.3, 35.99, Math.PI);
   DSSEL.pads.forEach((p, i) => { const V = POOL.vars[i]; VOTE_UI.push(makeVoteSign('ds', i, V.name, V.sub, V.color, -71.99, 2.4, p.zc, Math.PI / 2)); });
   DS_UI.timer = makePanel(7, 1.1, 1024, 161, (g, w, h) => drawTimer(g, w, h, 'ds')); placeObj(DS_UI.timer.mesh, -71.99, 4.25, 0, Math.PI / 2);
 }
@@ -3981,7 +3981,7 @@ function dsClient(dt, t, g) {
   const mo = D && Array.isArray(D.mo) ? D.mo : null;
   DS_NPC.forEach((n, k) => {
     const a = mo && Array.isArray(mo[k]) ? mo[k] : null;
-    n.root.visible = !!a && D.ph === 'run' && P.zone.key === 'pool' && Math.hypot(num(a[0]) - head.x, num(a[1]) - head.z) < 60;
+    n.root.visible = !!a && D.ph === 'run' && ((P.zone.key === 'pool' && Math.hypot(num(a[0]) - head.x, num(a[1]) - head.z) < 60) || specNear(num(a[0]), 0, num(a[1]), 60));
     if (!a) return;
     n.pos.set(num(a[0]), -0.9, num(a[1])); n.state = a[2] ? 1 : 0; n.yaw = num(a[3]);
     if (n.root.visible) poseNPC(n, t, dt);
@@ -4279,7 +4279,7 @@ function updBotAvatars(dt, t, g) {
       a = { g: makeGorilla(false), tag: makeTag(), x, y, z, yaw, ph: Math.random() * 6, m: null, init: true, bot: true, hp: new V3(), hq: new THREE.Quaternion(), lp: new V3(), rp: new V3(), vy: 0, li };
       setColor(a.g, colorOf(BOT_COLS[li])); applyCos(a.g, BOT_COS[li]); BOTAV.set(id, a);
     }
-    const far = Math.hypot(x - head.x, z - head.z) > 45 || Math.abs(y - head.y) > 10;
+    const far = (Math.hypot(x - head.x, z - head.z) > 45 || Math.abs(y - head.y) > 10) && !specNear(x, y, z, 45);
     a.g.root.visible = !far; a.tag.sp.visible = !far;
     if (far) { a.x = x; a.y = y; a.z = z; continue; }
     const k = 1 - Math.exp(-dt * 12), moved = Math.hypot(x - a.x, z - a.z), py = a.y;
@@ -4345,7 +4345,7 @@ function useAbility() {
 }
 function caughtBy(type, rid) {
   MODE.ca = rid; sfx('tag'); killFx(type);
-  teleportFade(PT.arenaSpec, Math.PI / 2);
+  teleportFade(PT.arenaSpec, 2.05);
   setTimeout(() => toast(KILL_WORD(type), 'Watch from the lobby balcony until the round ends', '×'), 900);
 }
 function killFx(type) {
@@ -4969,6 +4969,161 @@ function buildDecor() {
   // solid ground for shadows and hand slaps
   const w = I.position; colAdd({ t: 2, x: w.x, z: w.z, r: 3.45, y0: w.y - 0.5, y1: w.y, s: 'grass' });
 }
+// ---------- live camera screens: someone's point of view on a big screen ----------
+// Be the Monster: the Monster Lobby shows the monster's view for the whole round (cage, hunt and the result).
+// Don't Splash: the Splashed room watches the players still running, switching to the next one every 30 seconds.
+const SPEC_W = 512, SPEC_H = 288, SPEC_SWITCH = 30;
+const SPECS = [];
+const _spV = new V3(), _spF = new V3(), _spQ = new THREE.Quaternion();
+function specScreenMat(tex) {
+  return new THREE.ShaderMaterial({
+    uniforms: { map: { value: tex }, on: { value: 0 }, t: { value: 0 } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform sampler2D map; uniform float on; uniform float t; varying vec2 vUv;
+      float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      void main(){
+        vec3 feed = texture2D(map, vUv).rgb * (0.95 + 0.05 * sin(vUv.y * 905.0));
+        float n = h(floor(vUv * vec2(240.0, 135.0)) + floor(t * 15.0) * 1.37);
+        vec3 stat = vec3(0.03 + n * 0.2) * vec3(0.86, 0.92, 1.0) * (0.9 + 0.1 * sin(vUv.y * 40.0 + t * 20.0));
+        vec2 q = vUv - 0.5;
+        gl_FragColor = vec4(mix(stat, feed, on) * (1.0 - dot(q, q) * 0.85), 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+// a framed screen with a label bar on top; x,y,z is the screen center, ry turns it to face the room
+function makeSpecScreen(o) {
+  const hdr = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
+  const rt = new THREE.WebGLRenderTarget(SPEC_W, SPEC_H, { type: hdr ? THREE.HalfFloatType : THREE.UnsignedByteType });
+  const cam = new THREE.PerspectiveCamera(80, SPEC_W / SPEC_H, 0.05, 320);
+  const S = { ...o, rt, cam, on: 0, flick: 1, acc: 1, labelT: 0, live: false, id: '', focus: null, left: SPEC_SWITCH, info: ['', ''], center: new V3(o.x, o.y, o.z) };
+  const g = new THREE.Group(), frame = pm(0x16181d);
+  g.add(mk(GEO.box, frame, 0, 0.23, -0.05, o.w + 0.22, o.h + 0.68, 0.08));
+  S.mat = specScreenMat(rt.texture);
+  S.mesh = new THREE.Mesh(new THREE.PlaneGeometry(o.w, o.h), S.mat); g.add(S.mesh);
+  S.label = makePanel(o.w, 0.44, 1024, Math.round(1024 * 0.44 / o.w), (c, w, h) => drawSpecLabel(S, c, w, h));
+  S.label.mesh.position.set(0, o.h / 2 + 0.25, 0.001); g.add(S.label.mesh);
+  placeObj(g, o.x, o.y, o.z, o.ry);
+  SPECS.push(S); return S;
+}
+function drawSpecLabel(S, g, w, h) {
+  g.fillStyle = '#121418'; g.fillRect(0, 0, w, h);
+  g.fillStyle = S.color; g.fillRect(0, h - 6, w, 6);
+  const live = S.on > 0.5, blink = (now() % 1.2) < 0.8;
+  gBox(g, 18, 16, 128, h - 38, 14, live ? (blink ? '#ff3a30' : '#a82018') : '#3a3f4a', 0, 4);
+  g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.textAlign = 'center'; g.font = `400 34px ${FONT_D}`; g.fillText(live ? 'LIVE' : 'OFF', 82, h / 2 - 3);
+  g.textAlign = 'left'; fitD(g, S.title, 330, 44); g.fillText(S.title, 166, h / 2 - 2);
+  g.textAlign = 'right'; g.fillStyle = '#fff'; g.font = `800 32px ${FONT}`; fitText(g, S.info[0], w - 560, 32, 800); g.fillText(S.info[0], w - 24, h * 0.34);
+  g.fillStyle = '#9aa3b2'; g.font = `700 22px ${FONT}`; fitText(g, S.info[1], w - 560, 22, 700); g.fillText(S.info[1], w - 24, h * 0.72);
+}
+// where a player's head is and which way it looks; a = their avatar (null for you)
+function specPoseOf(id, P_, Q_) {
+  if (id === (net.myId || 'me')) { P_.copy(head); Q_.copy(headQ); return { self: true, a: null, x: head.x, y: head.y, z: head.z }; }
+  const a = AV.get(id) || BOTAV.get(id);
+  if (!a || a.init === false) return null;
+  P_.copy(a.hp); Q_.copy(a.hq);
+  return a.bot ? { self: false, a, x: a.x, y: a.y + 0.63, z: a.z } : { self: false, a, x: a.hp.x, y: a.hp.y, z: a.hp.z };
+}
+// keeps far-away bots and pool monsters moving when a screen is watching near them
+function specNear(x, y, z, r) {
+  for (const S of SPECS) if (S.focus && Math.abs(S.focus.y - y) < 10 && Math.hypot(S.focus.x - x, S.focus.z - z) < r) return true;
+  return false;
+}
+// what the screens should show right now
+function bmSpecTarget(S) {
+  const gs = curGs(), B = gs && gs.bm;
+  if (!net.rc.startsWith('bm-') || !B || !B.mon || !(B.ph === 'pre' || B.ph === 'run' || B.ph === 'end')) { S.info = ['No round right now', 'Press PLAY to start one · the monster is shown here']; return ''; }
+  const mt = MONSTERS[B.mt] || MONSTERS.crawler, tl = num(B.tl);
+  S.info = [nameOf(B.mon) + ' · ' + mt.name,
+    B.ph === 'pre' ? 'In the cage · gets out in ' + Math.ceil(tl) : B.ph === 'run' ? mmss(tl) + ' left · ' + (B.al | 0) + ' still hiding' : B.win === 'm' ? 'The monster wins!' : 'Survivors win!'];
+  return B.mon;
+}
+function dsSpecAlive(gs, D) {
+  const rid = num(D.rid) | 0, out = [];
+  for (const [id, p] of net.peers) { const st = p.st; if (st && st.ir === rid && st.df !== rid && st.dd !== rid) out.push(id); }
+  if (Array.isArray(gs.bt)) for (const e of gs.bt) {
+    if (!Array.isArray(e) || e.length < 6) continue;
+    const f = num(e[5]) | 0; if (CTX[(f >> 4) & 3] === 'ds' && !(f & 4) && !(f & 128)) out.push('#b' + (num(e[0]) | 0));
+  }
+  return out.sort();
+}
+function dsSpecTarget(S, dt) {
+  const gs = curGs(), D = gs && gs.ds;
+  if (!net.rc.startsWith('ds-') || !D || D.ph !== 'run') { S.id = ''; S.info = ['Nobody is running', 'Splashed players watch the run here']; return ''; }
+  const alive = dsSpecAlive(gs, D);
+  if (!alive.length) { S.id = ''; S.info = ['Everyone is out', 'Waiting for the run to end']; return ''; }
+  S.left -= dt;
+  if (!alive.includes(S.id) || (S.left <= 0 && alive.length > 1)) {
+    const i = S.id ? alive.findIndex((id) => id > S.id) : 0;
+    S.id = alive[i < 0 ? 0 : i]; S.left = SPEC_SWITCH;
+  }
+  if (S.left <= 0) S.left = SPEC_SWITCH;
+  const V = POOL.vars[clamp(num(D.v) | 0, 0, 2)], f = S.focus;
+  const k = V && f ? V.rooms.findIndex((r) => f.x <= r.x0 && f.x >= r.x1) : -1;
+  S.info = ['Watching ' + nameOf(S.id) + (k >= 0 ? ' · Room ' + (k + 1) + ' of 3' : ''),
+    alive.length > 1 ? 'Next player in ' + Math.ceil(S.left) + 's · ' + alive.length + ' still running' : 'Last one standing!'];
+  return S.id;
+}
+// draw the scene from someone's eyes into the screen, with the light and fog of where they are
+const _envKeep = { fog: new THREE.Color(), hs: new THREE.Color(), hg: new THREE.Color(), sc: new THREE.Color(), st: new THREE.Color(), sb: new THREE.Color(), scu: new THREE.Color(), lp: new V3() };
+function specRender(S, who) {
+  const r = renderer, K = _envKeep, U = skyMat.uniforms, E = ENV[zoneAt(S.cam.position).env] || ENV.day;
+  const prevRT = r.getRenderTarget(), xrOn = r.xr.enabled, shAuto = r.shadowMap.autoUpdate, shNeed = r.shadowMap.needsUpdate;
+  K.fog.copy(scene.fog.color); K.near = scene.fog.near; K.far = scene.fog.far; K.hs.copy(hemi.color); K.hg.copy(hemi.groundColor); K.hi = hemi.intensity;
+  K.sc.copy(sun.color); K.si = sun.intensity; K.li = lamp.intensity; K.lp.copy(lamp.position); K.st.copy(U.top.value); K.sb.copy(U.bot.value); K.scu.copy(U.sunCol.value); K.cl = U.clouds.value; K.ei = GFX.envI;
+  scene.fog.color.set(E.fog); scene.fog.near = E.near; scene.fog.far = E.far;
+  hemi.color.set(E.hs); hemi.groundColor.set(E.hg); hemi.intensity = E.hi * (GFX.hi ? 0.5 : 1);
+  sun.color.set(E.sc ?? SKY_DEF.sc); sun.intensity = E.si; U.top.value.set(E.st ?? SKY_DEF.st); U.bot.value.set(E.sb ?? SKY_DEF.sb); U.sunCol.value.copy(sun.color); U.clouds.value = E.cl ?? 0.6;
+  lamp.intensity = E.li; camera.updateMatrixWorld(); lamp.position.copy(camera.worldToLocal(_spV.copy(S.cam.position)));
+  setEnvIntensity(E.ei ?? 1);
+  const hid = [];
+  const hide = (o) => { if (o && o.visible) { o.visible = false; hid.push(o); } };
+  for (const s of SPECS) hide(s.mesh);
+  if (who && who.a) { hide(who.a.g.headG); hide(who.a.tag && who.a.tag.sp); }
+  if (who && who.self) S.cam.layers.disable(OWN_LAYER); else S.cam.layers.enable(OWN_LAYER);
+  r.xr.enabled = false; r.shadowMap.autoUpdate = false; r.shadowMap.needsUpdate = false;
+  try { r.setRenderTarget(S.rt); r.render(scene, S.cam); }
+  finally {
+    r.setRenderTarget(prevRT); r.xr.enabled = xrOn; r.shadowMap.autoUpdate = shAuto; r.shadowMap.needsUpdate = shNeed;
+    for (const o of hid) o.visible = true;
+    scene.fog.color.copy(K.fog); scene.fog.near = K.near; scene.fog.far = K.far; hemi.color.copy(K.hs); hemi.groundColor.copy(K.hg); hemi.intensity = K.hi;
+    sun.color.copy(K.sc); sun.intensity = K.si; lamp.intensity = K.li; lamp.position.copy(K.lp); U.top.value.copy(K.st); U.bot.value.copy(K.sb); U.sunCol.value.copy(K.scu); U.clouds.value = K.cl;
+    setEnvIntensity(K.ei);
+  }
+}
+function updSpecs(dt, t) {
+  for (const S of SPECS) {
+    const here = P.zone.key === S.zone;
+    const id = S.kind === 'bm' ? bmSpecTarget(S) : dsSpecTarget(S, dt);
+    const who = id ? specPoseOf(id, _spV, _spQ) : null;
+    if (id !== S.lastId) { S.lastId = id; S.flick = 1; S.snap = true; }
+    S.focus = who ? (S.focus || new V3()).set(who.x, who.y, who.z) : null;
+    S.live = !!who;
+    if (who) {
+      if (S.snap) { S.cam.position.copy(_spV); S.cam.quaternion.copy(_spQ); S.snap = false; }
+      else { const k = 1 - Math.exp(-dt * 14); S.cam.position.lerp(_spV, k); S.cam.quaternion.slerp(_spQ, k); }
+    }
+    S.flick = Math.max(0, S.flick - dt * 2.5);
+    S.on += ((who && S.flick < 0.6 ? 1 : 0) - S.on) * (1 - Math.exp(-dt * 8));
+    S.mat.uniforms.on.value = S.on; S.mat.uniforms.t.value = t;
+    if (!here) continue;
+    S.labelT -= dt; if (S.labelT <= 0) { S.labelT = 0.25; S.label.redraw(); }
+    if (!who) continue;
+    // only draw while the screen is near and roughly in front of you
+    const d = S.center.distanceTo(head);
+    if (d > 28 || (d > 4 && _spF.copy(S.center).sub(head).normalize().dot(_spV.set(0, 0, -1).applyQuaternion(headQ)) < 0.2)) continue;
+    S.acc += dt; if (S.acc < (vr.on ? 1 / 24 : 1 / 30)) continue; S.acc = 0;
+    S.cam.updateMatrixWorld();
+    specRender(S, who);
+  }
+}
+function buildSpecScreens() {
+  // Monster Lobby: west wall, facing the balcony where caught players watch
+  makeSpecScreen({ kind: 'bm', zone: 'arena', title: 'MONSTER CAM', color: '#ff3a30', x: 20.53, y: 2.2, z: 6.2, ry: Math.PI / 2, w: 4.8, h: 2.7 });
+  // Splashed room: the wall you face when you arrive
+  makeSpecScreen({ kind: 'ds', zone: 'dsdead', title: 'PLAYER CAM', color: '#3fd3d6', x: -52, y: 1.95, z: 35.95, ry: Math.PI, w: 5.0, h: 2.8125 });
+}
 
 // ---------- boot, menu, VR session, main loop ----------
 function onLookChanged() {
@@ -5166,6 +5321,7 @@ function loop() {
       updEnv(dt, t);
       modesUpdate(dt, t);
       netUpdate(dt, t);
+      updSpecs(dt, t);
       updAbility(dt); updParts(dt); updPops(dt); updHUD(dt);
       if (M3.open) updM3(dt, t);
       perfTick(raw);
@@ -5196,7 +5352,7 @@ async function main() {
   boot(0.66, 'Digging the mines'); await nextFrame(); buildMine();
   boot(0.76, 'Stocking the shop'); await nextFrame();
   makeComputer(-6.5, 3.5, Math.PI / 2, 'hub'); makeComputer(23.2, 9.35, Math.PI, 'bm'); makeComputer(-25, -7.35, 0, 'ds');
-  makeBoard(); buildShop(); buildGrinder(); buildMirror(); buildScraps(); buildOres(); buildPortals(); buildPedestals(); buildModeUI();
+  makeBoard(); buildShop(); buildGrinder(); buildMirror(); buildScraps(); buildOres(); buildPortals(); buildPedestals(); buildModeUI(); buildSpecScreens();
   makePad(PT.padTop, PT.mineBottom, 0, 'Down to the mines');
   makePad(PT.padBottom, PT.mineTop, 0, 'Up to spawn');
   buildNPCs(); buildNav(); initHubBots();
