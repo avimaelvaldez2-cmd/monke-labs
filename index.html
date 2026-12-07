@@ -1673,15 +1673,12 @@ const MONSTERS = {
 };
 const MON_ORDER = ['crawler', 'stalker', 'brute', 'wraith', 'titan'];
 
-// ---------- player monke: materials (fur and skin are per player, the rest is shared) ----------
-const EYE_W = regStd(new THREE.MeshStandardMaterial({ color: 0xf6f3ec, roughness: 0.25 }));
-const EYE_M = regStd(new THREE.MeshStandardMaterial({ color: 0x1a0f0a, roughness: 0.08 }));
-const DARK_M = regStd(new THREE.MeshStandardMaterial({ color: 0x2a1510, roughness: 0.6 }));
+// ---------- player monke: materials (fur is per player, the rest is shared) ----------
+// dark gorilla skin (face, inner ears, tummy, hands): shading is baked into vertex colors
+const SKIN_M = regStd(new THREE.MeshStandardMaterial({ color: 0x6a6561, vertexColors: true, flatShading: true, roughness: 0.6 }));
+const EYE_M = regStd(new THREE.MeshStandardMaterial({ color: 0x2a160c, roughness: 0.06 }));
+const DARK_M = regStd(new THREE.MeshStandardMaterial({ color: 0x0c0908, roughness: 0.6 }));
 const furMaterial = () => regStd(new THREE.MeshStandardMaterial({ color: 0x7a4a2a, vertexColors: true, flatShading: true, roughness: 0.88 }));
-const skinMaterial = () => regStd(new THREE.MeshStandardMaterial({ color: 0xf0cfa2, vertexColors: true, flatShading: true, roughness: 0.62 }));
-// pale skin on dark fur, a warmer tan on light fur so the face always stands out
-const SKIN_PALE = new THREE.Color(0xf0cfa2), SKIN_TAN = new THREE.Color(0xc09468);
-const skinTone = (out, fur) => out.copy(SKIN_PALE).lerp(SKIN_TAN, clamp((0.2126 * fur.r + 0.7152 * fur.g + 0.0722 * fur.b - 0.5) / 0.35, 0, 1));
 function geoAt(geo, x, y, z, sx = 1, sy = sx, sz = sx, rx = 0, ry = 0, rz = 0) {
   const m = new THREE.Matrix4().compose(new V3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new V3(sx, sy, sz));
   const g = (geo.index ? geo.toNonIndexed() : geo.clone()); g.applyMatrix4(m);
@@ -1700,8 +1697,9 @@ const merge = (list) => { const g = mergeGeometries(list, false); g.computeBound
 const SPH = new THREE.SphereGeometry(1, 28, 20);
 // ---------- player monke: an original cartoon monkey made for Monke Labs ----------
 // Sculpted from soft shapes, shrink-wrapped into flat low-poly facets with soft baked shading.
-// Fur takes the player's color; the face, inner ears, tummy, toes and hands are pale skin.
+// Fur takes the player's color; the gorilla face, inner ears and hands are dark skin, the tummy a lighter patch.
 const MONKE = (() => {
+  const HEAD_DETAIL = 9;
   const V = V3;
   const smin = (a, b, k) => { const h = clamp(0.5 + 0.5 * (b - a) / k, 0, 1); return b + (a - b) * h - k * h * (1 - h); };
   const smax = (a, b, k) => -smin(-a, -b, k);
@@ -1780,67 +1778,61 @@ const MONKE = (() => {
   };
   const LO = new THREE.SphereGeometry(1, 10, 8), MID = new THREE.SphereGeometry(1, 16, 12);
 
-  // ---- head (face looks down -z) ----
+  // ---- head (face looks down -z): round skull with the sculpted gorilla face ----
+  const cap = (p, ax, ay, az, bx, by, bz, r) => {
+    const pax = p.x - ax, pay = p.y - ay, paz = p.z - az, bax = bx - ax, bay = by - ay, baz = bz - az;
+    const h = clamp((pax * bax + pay * bay + paz * baz) / (bax * bax + bay * bay + baz * baz), 0, 1);
+    const dx = pax - bax * h, dy = pay - bay * h, dz = paz - baz * h; return Math.sqrt(dx * dx + dy * dy + dz * dz) - r;
+  };
+  const se = (x, y, a, b, e) => 1 - Math.pow(Math.pow(Math.abs(x / a), e) + Math.pow(Math.abs(y / b), e), 1 / e);
   const headSDF = (p) => {
-    let d = ell(p, 0, 0.014, 0.012, 0.16, 0.148, 0.15);                  // round skull
-    d = smin(d, ell(p, 0, -0.045, -0.012, 0.146, 0.1, 0.128), 0.05);      // full cheeks
-    d = smin(d, ell(p, 0, -0.062, -0.104, 0.094, 0.066, 0.078), 0.04);    // snout
-    d = smin(d, ell(p, 0, 0.056, -0.104, 0.12, 0.032, 0.05), 0.04);       // soft brow
-    for (const s of [-1, 1]) d = smax(d, -ell(p, s * 0.052, 0.014, -0.176, 0.044, 0.042, 0.04), 0.022); // eye beds
+    let d = ell(p, 0, 0.014, 0.012, 0.16, 0.148, 0.15);                        // round skull
+    d = smin(d, ell(p, 0, -0.07, -0.02, 0.138, 0.092, 0.13), 0.06);            // jowls
+    d = smin(d, ell(p, 0, -0.055, -0.098, 0.098, 0.078, 0.085), 0.045);         // muzzle
+    d = smin(d, ell(p, 0, -0.028, -0.168, 0.05, 0.038, 0.034), 0.03);          // nose pad
+    d = smin(d, cap(p, -0.088, 0.04, -0.118, -0.02, 0.05, -0.142, 0.03), 0.03); // brow L
+    d = smin(d, cap(p, 0.088, 0.04, -0.118, 0.02, 0.05, -0.142, 0.03), 0.03);   // brow R
+    d = smax(d, -ell(p, -0.05, 0.003, -0.142, 0.034, 0.024, 0.03), 0.016);     // eye sockets
+    d = smax(d, -ell(p, 0.05, 0.003, -0.142, 0.034, 0.024, 0.03), 0.016);
+    d = smax(d, -ell(p, 0, -0.1, -0.17, 0.062, 0.007, 0.04), 0.01);           // mouth crease
     return d;
   };
-  const faceMask = (p) => {
-    const lobe = (s) => 1 - Math.hypot((p.x - s * 0.051) / 0.063, (p.y - 0.016) / 0.064);
-    const m = blob(blob(lobe(-1), lobe(1), 0.18), 1 - Math.hypot(p.x / 0.1, (p.y + 0.056) / 0.078), 0.2);
-    return Math.min(m, (-0.06 - p.z) * 14);
+  const faceMask = (p) => Math.min(se(p.x, p.y + 0.032 + 0.018 * (p.x / 0.12) ** 2, 0.116, 0.122, 2.5), (-0.045 - p.z) * 14);
+  // dark skin, relative to the face material: lighter on the muzzle, darker on the lip line and under the brow
+  const faceTone = (p) => {
+    const muz = clamp(1 - Math.hypot(p.x / 0.075, (p.y + 0.052) / 0.055), 0, 1);
+    return (0.654 + 0.346 * muz) * (Math.abs(p.y + 0.1) < 0.007 && p.z < -0.14 ? 0.55 : 1) * (p.y > 0.02 ? 0.85 : 1);
   };
-  const [hFur, hSkin] = wrap(headSDF, new V(0, -0.005, -0.01), 7, faceMask, () => 1);
+  const [hFur, hSkin] = wrap(headSDF, new V(0, 0, -0.01), HEAD_DETAIL, faceMask, (p, part) => (part ? faceTone(p) : 1));
   const front = (x, y) => { const p = new V(x, y, -0.4); for (let k = 0; k < 80; k++) { const s = headSDF(p); if (s < 1e-4) break; p.z += s * 0.9; } return p.z; };
-  // round ears with pale insides
+  // round ears with dark insides
   const earF = [], earS = [];
   for (const s of [-1, 1]) {
     const m = new THREE.Matrix4().compose(new V(s * 0.156, 0.022, 0.018), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, s * 0.42, -s * 0.1)), new V(1, 1, 1));
     earF.push(piece(at(LO, 0, 0, 0, 0.028, 0.062, 0.056).applyMatrix4(m), (q) => 0.8 + 0.2 * clamp((Math.abs(q.x) - 0.15) / 0.03, 0, 1)));
-    earS.push(piece(at(LO, s * 0.013, -0.003, -0.002, 0.017, 0.046, 0.041).applyMatrix4(m), () => 0.8));
+    earS.push(piece(at(LO, s * 0.013, -0.003, -0.002, 0.017, 0.046, 0.041).applyMatrix4(m), () => 0.6));
   }
   const head = twoTone([hFur, ...earF], [hSkin, ...earS]);
-  // a little curl of hair on top (hidden under hats)
-  const CP = [[0, 0.135, -0.02], [0, 0.175, -0.035], [0, 0.205, -0.065], [0, 0.205, -0.1], [0, 0.183, -0.112], [0, 0.168, -0.098], [0, 0.172, -0.08], [0, 0.186, -0.082]];
-  const cl = tube(CP, (u) => 0.021 * (1 - u) + 0.006 * u, 22, 6), ct = cl.curve.getPointAt(1);
-  const tuft = join([piece(cl.g, (q) => 0.8 + 0.2 * clamp((q.y - 0.14) / 0.05, 0, 1)), piece(at(LO, ct.x, ct.y, ct.z, 0.0065))]);
-  // big cartoon eyes: white, dark pupils looking slightly inward, a glint each
-  const eyeY = 0.016, eyesW = [], pupils = [], glints = [];
+  // deep-set glossy eyes with a glint each, and nostrils on the nose pad
+  const eyeY = 0.003, ES = new THREE.SphereGeometry(1, 14, 10), eyes = [], glints = [], nose = [];
   for (const s of [-1, 1]) {
-    const ex = s * 0.051, z = front(ex, eyeY);
-    const M = new THREE.Matrix4().compose(new V(ex, eyeY, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0.05, -s * 0.24, 0)), new V(1, 1, 1));
-    eyesW.push(at(MID, 0, 0, 0.013, 0.033, 0.039, 0.022).applyMatrix4(M));
-    pupils.push(at(LO, -s * 0.0045, -0.002, -0.004, 0.018, 0.0225, 0.0075).applyMatrix4(M));
-    glints.push(at(LO, -s * 0.004 + 0.0075, 0.008, -0.0112, 0.0055, 0.0055, 0.0025).applyMatrix4(M));
+    const z = front(s * 0.05, eyeY);
+    eyes.push(at(ES, s * 0.05, eyeY, z + 0.011, 0.021));
+    glints.push(at(ES, s * 0.05 + 0.007, 0.012, z - 0.006, 0.0055));
+    const zn = front(s * 0.018, -0.033);
+    nose.push(at(ES, s * 0.018, -0.035, zn + 0.003, 0.0135, 0.0085, 0.0085, 0, 0, s * 0.4));
   }
-  // nostrils and a smile
-  const dark = [];
-  for (const s of [-1, 1]) { const x = s * 0.017, y = -0.036; dark.push(at(LO, x, y, front(x, y) + 0.0035, 0.0095, 0.006, 0.006, 0, 0, s * 0.45)); }
-  const smile = []; for (let i = 0; i <= 8; i++) { const x = -0.04 + i * 0.01, y = -0.079 - 0.012 * (1 - (x / 0.04) ** 2); smile.push([x, y, front(x, y) + 0.0015]); }
-  dark.push(tube(smile, (u) => 0.0028 + 0.0016 * Math.sin(Math.PI * u), 14, 5).g);
-  for (const e of [smile[0], smile[8]]) dark.push(at(LO, e[0], e[1], e[2], 0.0032));
-  const face = { eyes: join(eyesW.map((g) => piece(g))), pupils: join(pupils.map((g) => piece(g))), glints: join(glints.map((g) => piece(g))), dark: join(dark.map((g) => piece(g))) };
+  const face = { eyes: join(eyes.map((g) => piece(g))), glints: join(glints.map((g) => piece(g))), nose: join(nose.map((g) => piece(g))) };
 
   // ---- body (front is -z) ----
   const bodySDF = (p) => {
     let d = ell(p, 0, -0.035, 0.018, 0.165, 0.205, 0.15);                // torso
     d = smin(d, ell(p, 0, -0.115, -0.004, 0.158, 0.13, 0.142), 0.06);     // round tummy and hips
     d = smin(d, ell(p, 0, 0.068, 0.016, 0.165, 0.08, 0.118), 0.06);      // shoulders
-    for (const s of [-1, 1]) {
-      d = smin(d, ell(p, s * 0.158, 0.055, 0.008, 0.062, 0.062, 0.062), 0.035);  // shoulder caps
-      d = smin(d, ell(p, s * 0.082, -0.262, -0.05, 0.056, 0.036, 0.08), 0.035); // stubby feet
-    }
+    for (const s of [-1, 1]) d = smin(d, ell(p, s * 0.158, 0.055, 0.008, 0.062, 0.062, 0.062), 0.035); // shoulder caps
     return d;
   };
-  const bodyMask = (p) => {
-    const tum = Math.min(1 - Math.hypot(p.x / 0.112, (p.y + 0.075) / 0.145), (-0.07 - p.z) * 14);
-    const toes = Math.min((-0.248 - p.y) * 40, (-0.08 - p.z) * 30);
-    return Math.max(tum, toes);
-  };
+  const bodyMask = (p) => Math.min(1 - Math.hypot(p.x / 0.112, (p.y + 0.075) / 0.145), (-0.07 - p.z) * 14);
   const [bFur, bSkin] = wrap(bodySDF, new V(0, -0.06, 0.01), 7, bodyMask, () => 1);
   const body = twoTone([bFur], [bSkin]);
   // curly tail from the lower back, root at the origin so it can sway
@@ -1859,7 +1851,7 @@ const MONKE = (() => {
   const fore = lathe([[0.001, 0], [0.052, 0], [0.064, 0.13], [0.063, 0.4], [0.054, 0.72], [0.047, 0.93], [0.043, 1], [0.001, 1]], 8);
   const elbow = piece(new THREE.IcosahedronGeometry(0.056, 1), () => 0.86);
   for (const g of [upper, fore, elbow]) { g.computeVertexNormals(); g.computeBoundingSphere(); }
-  return { head, tuft, face, eyeY, body, tail, tailRoot, upper, fore, elbow, front };
+  return { head, face, eyeY, body, tail, tailRoot, upper, fore, elbow, front };
 })();
 // plain tapered limb (monster legs and statues)
 const LIMB = (() => {
@@ -1906,7 +1898,7 @@ function handSkinGeo(s) {
   const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4); let o = 0;
   for (const [g, bone] of parts) { const c = g.attributes.position.count; for (let i = 0; i < c; i++) { si[(o + i) * 4] = bone; sw[(o + i) * 4] = 1; } o += c; }
   geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
-  { const c = new Float32Array(n * 3), P = geo.attributes.position; for (let i = 0; i < n; i++) { const v = 0.6 + 0.12 * clamp((P.getY(i) + 0.02) / 0.04, 0, 1); c[i * 3] = v; c[i * 3 + 1] = v * 0.94; c[i * 3 + 2] = v * 0.88; } geo.setAttribute('color', new THREE.BufferAttribute(c, 3)); }
+  { const c = new Float32Array(n * 3), P = geo.attributes.position; for (let i = 0; i < n; i++) { const v = 0.46 + 0.12 * clamp((P.getY(i) + 0.02) / 0.04, 0, 1); c[i * 3] = v * 1.06; c[i * 3 + 1] = v; c[i * 3 + 2] = v * 0.94; } geo.setAttribute('color', new THREE.BufferAttribute(c, 3)); }
   geo.computeBoundingSphere(); geo.boundingSphere.radius += 0.06;
   return (HAND_SKIN_GEO[s] = geo);
 }
@@ -1957,15 +1949,14 @@ function groundY(x, y, z) {
   return best > y - 4 ? best : null;
 }
 function makeGorilla(own = false) {
-  const mat = furMaterial(), skinMat = skinMaterial();
-  const g = { own, mat, skinMat, root: new THREE.Group(), headG: new THREE.Group(), bodyG: new THREE.Group(), handL: new THREE.Group(), handR: new THREE.Group(), anims: [], cosAnims: [], cosObjs: [], cosKey: '', skin: '', skinObj: null, scale: 1, thick: 1, legs: null, blinkT: 2 + Math.random() * 3, ph: Math.random() * TAU };
+  const mat = furMaterial();
+  const g = { own, mat, root: new THREE.Group(), headG: new THREE.Group(), bodyG: new THREE.Group(), handL: new THREE.Group(), handR: new THREE.Group(), anims: [], cosAnims: [], cosObjs: [], cosKey: '', skin: '', skinObj: null, scale: 1, thick: 1, legs: null, blinkT: 2 + Math.random() * 3, ph: Math.random() * TAU };
   const hd = new THREE.Group();
-  hd.add(new THREE.Mesh(MONKE.head, [mat, skinMat]), new THREE.Mesh(MONKE.face.dark, DARK_M));
-  g.tuft = new THREE.Mesh(MONKE.tuft, mat); hd.add(g.tuft);
+  hd.add(new THREE.Mesh(MONKE.head, [mat, SKIN_M]), new THREE.Mesh(MONKE.face.nose, DARK_M));
   const eyes = new THREE.Group(); eyes.position.y = MONKE.eyeY;
-  for (const [geo, m] of [[MONKE.face.eyes, EYE_W], [MONKE.face.pupils, EYE_M], [MONKE.face.glints, GL(0xffffff)]]) { const e = new THREE.Mesh(geo, m); e.position.y = -MONKE.eyeY; eyes.add(e); }
+  for (const [geo, m] of [[MONKE.face.eyes, EYE_M], [MONKE.face.glints, GL(0xffffff)]]) { const e = new THREE.Mesh(geo, m); e.position.y = -MONKE.eyeY; eyes.add(e); }
   hd.add(eyes); g.eyes = eyes;
-  const bd = new THREE.Group(); bd.add(new THREE.Mesh(MONKE.body, [mat, skinMat]));
+  const bd = new THREE.Group(); bd.add(new THREE.Mesh(MONKE.body, [mat, SKIN_M]));
   g.tail = new THREE.Mesh(MONKE.tail, mat); g.tail.position.copy(MONKE.tailRoot); bd.add(g.tail);
   g.headDef = hd; g.bodyDef = bd; g.headG.add(hd); g.bodyG.add(bd);
   g.arms = [0, 1].map(() => {
@@ -1973,11 +1964,11 @@ function makeGorilla(own = false) {
     g.root.add(a.up, a.fore, a.elbow); return a;
   });
   g.armL = g.arms[0].up; g.armR = g.arms[1].up;
-  g.hands = [buildHand(-1, mat, skinMat), buildHand(1, mat, skinMat)];
+  g.hands = [buildHand(-1, mat, SKIN_M), buildHand(1, mat, SKIN_M)];
   g.hmL = g.hands[0].root; g.hmR = g.hands[1].root; g.handL.add(g.hmL); g.handR.add(g.hmR);
   for (const h of g.hands) poseHand(h, FIST[0], FIST[1], FIST[2]);
   g.anc = { head: new THREE.Group(), face: new THREE.Group(), chest: new THREE.Group(), back: new THREE.Group() };
-  g.anc.head.position.set(0, 0.14, 0.01); g.anc.face.position.set(0, 0.006, -0.152); g.anc.chest.position.set(0, -0.03, -0.11); g.anc.back.position.set(0, 0.06, 0.16);
+  g.anc.head.position.set(0, 0.14, 0.01); g.anc.face.position.set(0, -0.005, -0.159); g.anc.chest.position.set(0, -0.03, -0.11); g.anc.back.position.set(0, 0.06, 0.16);
   g.headG.add(g.anc.head, g.anc.face); g.bodyG.add(g.anc.chest, g.anc.back);
   g.shadow = new THREE.Mesh(SHADOW_GEO, new THREE.MeshBasicMaterial({ map: SHADOW_TEX, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
   g.shadow.renderOrder = 1;
@@ -1987,7 +1978,7 @@ function makeGorilla(own = false) {
   scene.add(g.root);
   return g;
 }
-function setColor(g, col) { g.colHex = col.getHex(); if (!g.skin) { g.mat.color.copy(col); skinTone(g.skinMat.color, col); } }
+function setColor(g, col) { g.colHex = col.getHex(); if (!g.skin) g.mat.color.copy(col); }
 function setArmMat(g, m) { for (const a of g.arms) a.up.material = a.fore.material = a.elbow.material = m; }
 function setSkin(g, type) {
   type = type || '';
@@ -2145,7 +2136,6 @@ function applyCos(g, ids) {
       if (d.s === 'hands') { add(g.handL); add(g.handR); } else add(g.anc[d.s]);
     }
   }
-  if (g.tuft) g.tuft.visible = !ids.some((id) => COSMAP[id] && COSMAP[id].s === 'head');
   if (g.tail) g.tail.visible = !ids.some((id) => COSMAP[id] && COSMAP[id].s === 'back');
   if (g.own) { setLayer(g.headG, OWN_LAYER); setLayer(g.bodyG, OWN_LAYER); }
 }
