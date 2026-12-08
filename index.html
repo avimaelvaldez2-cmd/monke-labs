@@ -1234,7 +1234,7 @@ function buildHub() {
     deco(new THREE.ConeGeometry(rr(2.4, 3.4), h * 0.8, 8), i % 2 ? 'leaves' : 'leaves2', x, h * 0.75, z);
   }
   tree(-13, -13, 8, Math.PI / 4); tree(13, -13, 8.5, (3 * Math.PI) / 4); tree(-13, 13, 8, -Math.PI / 4); tree(13, 13, 8.2, (-3 * Math.PI) / 4);
-  for (let i = 0; i < 22; i++) { const x = rr(-15, 15), z = rr(-15, 15); if ((Math.abs(x) < 10 && Math.abs(z) < 10) || (x > 2 && x < 14 && z > -10.8 && z < -7.4) || (x < -9 && z > -7 && z < -1.5)) continue; rock(x, 0.1, z, rr(0.35, 0.7), i % 2 ? 'leaves' : 'leaves2', false, { rough: 0.3, sy: 0.7 }); }
+  for (let i = 0; i < 22; i++) { const x = rr(-15, 15), z = rr(-15, 15); if ((Math.abs(x) < 10 && Math.abs(z) < 10) || (x > 2 && x < 14 && z > -10.8 && z < -7.4) || (x < -9 && z > -7 && z < -1.5) || (x > 7.4 && x < 15.6 && z > 2 && z < 9.6)) continue; rock(x, 0.1, z, rr(0.35, 0.7), i % 2 ? 'leaves' : 'leaves2', false, { rough: 0.3, sy: 0.7 }); }
   // paths and center deck
   bx(-1.3, 0, -16.4, 1.3, 0.012, -5, 'dirt', { col: false });
   bx(-16.4, 0, -1.3, -3, 0.012, 1.3, 'dirt', { col: false });
@@ -3618,7 +3618,7 @@ function myState() {
     h: [r2(head.x), r2(head.y), r2(head.z), r3(headQ.x), r3(headQ.y), r3(headQ.z), r3(headQ.w)],
     l: [r2(HP[0].x), r2(HP[0].y), r2(HP[0].z)], r: [r2(HP[1].x), r2(HP[1].y), r2(HP[1].z)],
     cs: equippedList().join(','), m: MODE.myMon || '', lv: levelOf(save.xp), ms: save.ms, wm: save.wm ? 1 : 0,
-    vt: [MODE.voteRid, MODE.vote], ab: MODE.ab || 0, abt: MODE.abt || '', iv: AB.inv > 0 && MODE.myMon ? 1 : 0, dd: MODE.dead, ca: MODE.ca, df: MODE.df, lq: P.hand[0].hasQ ? [r3(P.hand[0].q.x), r3(P.hand[0].q.y), r3(P.hand[0].q.z), r3(P.hand[0].q.w)] : 0, rq2: P.hand[1].hasQ ? [r3(P.hand[1].q.x), r3(P.hand[1].q.y), r3(P.hand[1].q.z), r3(P.hand[1].q.w)] : 0, ir: MODE.inRound, rq: MODE.rq, fc: P.fc.map((v) => Math.round(clamp(v, 0, 1) * 9)), sp: [P.splashSeq, P.splashAt[0], P.splashAt[1]], z: P.zone.key || 'hub',
+    vt: [MODE.voteRid, MODE.vote], ab: MODE.ab || 0, abt: MODE.abt || '', iv: AB.inv > 0 && MODE.myMon ? 1 : 0, dd: MODE.dead, ca: MODE.ca, df: MODE.df, lq: P.hand[0].hasQ ? [r3(P.hand[0].q.x), r3(P.hand[0].q.y), r3(P.hand[0].q.z), r3(P.hand[0].q.w)] : 0, rq2: P.hand[1].hasQ ? [r3(P.hand[1].q.x), r3(P.hand[1].q.y), r3(P.hand[1].q.z), r3(P.hand[1].q.w)] : 0, ir: MODE.inRound, rq: MODE.rq, fc: P.fc.map((v) => Math.round(clamp(v, 0, 1) * 9)), sp: [P.splashSeq, P.splashAt[0], P.splashAt[1]], z: P.zone.key || 'hub', dr: STAFF.t > 0 ? 1 : 0,
   };
   st.gs = MODE.isHost && MODE.gs ? MODE.gs : null;
   return st;
@@ -5124,6 +5124,146 @@ function buildSpecScreens() {
   // Splashed room: the wall you face when you arrive
   makeSpecScreen({ kind: 'ds', zone: 'dsdead', title: 'PLAYER CAM', color: '#3fd3d6', x: -52, y: 1.95, z: 35.95, ry: Math.PI, w: 5.0, h: 2.8125 });
 }
+// ---------- staff room: a locked lounge at spawn; the keypad by the door takes the code 4286 ----------
+const STAFF = { code: '4286', entry: '', msg: '', msgT: 0, t: 0, slide: 0, door: null, col: null, disp: null, x: 8.5, z0: 5.0, z1: 6.4, dz: 5.7, pos: new V3(8.3, 1.2, 5.7) };
+function buildStaffRoom() {
+  const X0 = 8.5, X1 = 14.5, Z0 = 3.0, Z1 = 8.5, H = 3.0, T = 0.25;
+  const xi0 = X0 + T / 2, xi1 = X1 - T / 2, zi0 = Z0 + T / 2, zi1 = Z1 - T / 2, top = H - 0.06;
+  // shell: lab walls, a door gap facing spawn, flat roof
+  wall('x', X0, Z0, Z1, 0, H, T, 'labwall', [[STAFF.z0, STAFF.z1, 2.3]]);
+  wall('x', X1, Z0, Z1, 0, H, T, 'labwall');
+  wall('z', Z0, X0 - T / 2, X1 + T / 2, 0, H, T, 'labwall');
+  wall('z', Z1, X0 - T / 2, X1 + T / 2, 0, H, T, 'labwall');
+  bx(X0 - 0.3, H, Z0 - 0.3, X1 + 0.3, H + 0.18, Z1 + 0.3, 'dark');
+  bx(X0 - 0.32, H + 0.18, Z0 - 0.32, X1 + 0.32, H + 0.26, Z1 + 0.32, 'metal', { col: false });
+  bx(X0 - 1.0, 0, STAFF.z0, X0 - T / 2, 0.015, STAFF.z1, 'plain', { col: false, tint: new THREE.Color(0x2f5a3a) });
+  // inside: carpet, ceiling, wallpaper, a light
+  bx(xi0, 0, zi0, xi1, 0.025, zi1, 'carpet', { col: false });
+  bx(xi0, top, zi0, xi1, H - 0.01, zi1, 'ceiltile', { col: false });
+  const wp = (x0, y0, z0, x1, y1, z1) => bx(x0, y0, z0, x1, y1, z1, 'wallpaper', { col: false });
+  wp(xi0, 0, zi0, xi1, top, zi0 + 0.012); wp(xi0, 0, zi1 - 0.012, xi1, top, zi1); wp(xi1 - 0.012, 0, zi0, xi1, top, zi1);
+  wp(xi0, 0, zi0, xi0 + 0.012, top, STAFF.z0); wp(xi0, 0, STAFF.z1, xi0 + 0.012, top, zi1); wp(xi0, 2.3, STAFF.z0, xi0 + 0.012, top, STAFF.z1);
+  bx(10.4, top - 0.015, 4.9, 12.6, top, 6.6, 'glowW', { col: false });
+  // couch along the back wall, coffee table with mugs
+  const sofa = new THREE.Color(0x9a3d33), cush = new THREE.Color(0xc4574a);
+  bx(13.35, 0, 4.1, xi1, 0.4, 7.4, 'plain', { tint: sofa });
+  bx(13.95, 0.4, 4.1, xi1, 1.05, 7.4, 'plain', { tint: sofa });
+  bx(13.35, 0.4, 4.1, 13.95, 0.64, 4.38, 'plain', { tint: sofa }); bx(13.35, 0.4, 7.12, 13.95, 0.64, 7.4, 'plain', { tint: sofa });
+  for (let i = 0; i < 3; i++) bx(13.4, 0.4, 4.4 + i * 0.907, 13.93, 0.5, 4.4 + (i + 1) * 0.907 - 0.03, 'plain', { tint: cush, col: false });
+  bx(12.0, 0.34, 5.0, 12.8, 0.4, 6.5, 'wood');
+  for (const [x, z] of [[12.06, 5.06], [12.74, 5.06], [12.06, 6.44], [12.74, 6.44]]) bx(x - 0.03, 0, z - 0.03, x + 0.03, 0.34, z + 0.03, 'dark', { col: false });
+  for (const [x, z, c] of [[12.3, 5.4, 0xf0f2f2], [12.55, 6.05, 0x3fd3d6]]) deco(new THREE.CylinderGeometry(0.04, 0.034, 0.09, 10), 'plain', x, 0.445, z, 0, new THREE.Color(c));
+  // kitchen counter: coffee machine, microwave, bananas
+  bx(9.3, 0, zi0, 12.3, 0.85, 3.75, 'wood');
+  bx(9.25, 0.85, zi0, 12.35, 0.9, 3.8, 'white');
+  bx(9.6, 0.9, 3.2, 10.05, 1.38, 3.6, 'dark'); bx(9.74, 1.04, 3.6, 9.91, 1.1, 3.67, 'metal', { col: false }); bx(9.93, 1.26, 3.6, 9.98, 1.3, 3.61, 'glowG', { col: false });
+  deco(new THREE.CylinderGeometry(0.06, 0.06, 0.12, 10), 'glass', 9.82, 0.96, 3.5);
+  bx(11.3, 0.9, 3.2, 11.95, 1.26, 3.64, 'white'); bx(11.36, 0.96, 3.64, 11.72, 1.2, 3.65, 'dark', { col: false }); bx(11.78, 1.0, 3.64, 11.88, 1.16, 3.66, 'glowY', { col: false });
+  for (let i = 0; i < 3; i++) deco(new THREE.TorusGeometry(0.085, 0.022, 5, 10, 2.1).rotateX(Math.PI / 2).rotateY(0.3 + i * 0.25), 'plain', 10.7 + i * 0.035, 0.925 + i * 0.012, 3.5 + i * 0.02, 0, new THREE.Color(0xf2d23a));
+  // fridge, lockers, a plant
+  bx(13.3, 0, zi0, 14.3, 2.0, 3.85, 'white'); bx(13.38, 0.95, 3.85, 13.43, 1.6, 3.9, 'metal', { col: false }); bx(13.3, 1.36, 3.85, 14.3, 1.38, 3.86, 'dark', { col: false });
+  bx(9.3, 0, 7.85, 12.6, 2.05, zi1, 'locker');
+  cyl(8.98, 7.98, 0, 0.42, 0.2, 'red', true, 10); rock(8.98, 0.62, 7.98, 0.32, 'leaves', false, { sy: 1.2 }); rock(9.05, 0.92, 7.92, 0.2, 'leaves2', false);
+  // whiteboard and a poster
+  bx(9.55, 1.27, zi0, 12.05, 2.43, zi0 + 0.03, 'metal', { col: false });
+  const wb = makePanel(2.4, 1.06, 1024, 452, drawStaffBoard); placeObj(wb.mesh, 10.8, 1.85, zi0 + 0.035, 0);
+  const po = makePanel(0.8, 1.0, 400, 500, drawStaffPoster); placeObj(po.mesh, xi1 - 0.02, 1.75, 5.75, -Math.PI / 2);
+  setTimeout(() => po.redraw(), 3000);
+  ZONES.push({ name: 'Staff Room', env: 'day', key: 'staff', min: [xi0, -1, zi0], max: [xi1, H, zi1] });
+  // sign over the door
+  placeObj(makeSign('STAFF ONLY', 2.0, 0.5, '#1b1f26', '#ffd23a', 'Keypad entry', '#ff3a30').mesh, X0 - T / 2 - 0.01, 2.66, STAFF.dz, -Math.PI / 2);
+  // sliding door (slides into the wall when it opens)
+  const w = STAFF.z1 - STAFF.z0, dg = new THREE.Group();
+  dg.add(mk(GEO.box, pm(0x7a5230), 0, 1.15, 0, 0.1, 2.3, w));
+  dg.add(mk(GEO.box, pm(0x23262c), 0, 1.86, 0, 0.11, 0.36, w * 0.56));
+  for (const s of [-1, 1]) dg.add(mk(GEO.box, pm(0xc9ced6), s * 0.07, 1.0, -w / 2 + 0.16, 0.04, 0.05, 0.2));
+  const plate = makePanel(0.62, 0.2, 310, 100, (g, pw, ph) => { g.fillStyle = '#ffd23a'; rrect(g, 3, 3, pw - 6, ph - 6, 16); g.fill(); g.fillStyle = '#1a1310'; g.textAlign = 'center'; g.textBaseline = 'middle'; fitD(g, 'STAFF', pw - 40, 64); g.fillText('STAFF', pw / 2, ph / 2 + 2); });
+  plate.mesh.rotation.y = -Math.PI / 2; plate.mesh.position.set(-0.056, 1.45, 0); dg.add(plate.mesh);
+  dg.position.set(X0, 0, STAFF.dz); scene.add(dg); STAFF.door = dg;
+  STAFF.col = bx(X0 - 0.07, 0, STAFF.z0, X0 + 0.07, 2.3, STAFF.z1, null, { dyn: true });
+  // keypad on the wall right of the door
+  const KX = X0 - T / 2, KZ = 7.2, KY = 0.75;
+  placeObj(mk(GEO.box, pm(0x23262c), 0, 0, 0, 0.03, 0.66, 0.42), KX - 0.015, KY, KZ);
+  STAFF.disp = makePanel(0.34, 0.13, 340, 130, drawStaffDisplay); placeObj(STAFF.disp.mesh, KX - 0.032, KY + 0.235, KZ, -Math.PI / 2);
+  ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', 'OK'].forEach((k, i) => {
+    const r = Math.floor(i / 3), c = i % 3;
+    const p = makePanel(0.105, 0.092, 128, 112, (g, pw, ph) => drawStaffKey(g, pw, ph, k));
+    placeObj(p.mesh, KX - 0.034, KY + 0.08 - r * 0.115, KZ + (c - 1) * 0.125, -Math.PI / 2);
+    const b = addButton(p.mesh, () => staffKey(k, p.mesh), k === 'C' ? 'Clear' : k === 'OK' ? 'Enter' : 'Keypad ' + k, 0.012);
+    b.box.min.x -= 0.07; b.box.max.x += 0.01;
+  });
+  // way out from the inside
+  labelButton(0.46, 0.26, xi0 + 0.02, 0.85, 7.05, Math.PI / 2, (g, pw, ph) => {
+    g.fillStyle = '#2fbf62'; rrect(g, 3, 3, pw - 6, ph - 6, 22); g.fill(); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; fitD(g, 'OPEN DOOR', pw - 40, 60); g.fillText('OPEN DOOR', pw / 2, ph / 2 + 2);
+  }, () => staffOpen(), 'Open the door');
+}
+function drawStaffKey(g, w, h, k) {
+  const fill = k === 'OK' ? '#2fbf62' : k === 'C' ? '#e0483a' : '#e9ecf1';
+  gBox(g, 6, 4, w - 12, h - 16, 16, fill, 6, 4);
+  g.fillStyle = k === 'OK' || k === 'C' ? '#fff' : '#1a1310'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = `400 ${k === 'OK' ? 40 : 56}px ${FONT_D}`; g.fillText(k, w / 2, h / 2 - 4);
+}
+function drawStaffDisplay(g, w, h) {
+  g.fillStyle = '#0b1210'; g.fillRect(0, 0, w, h);
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  if (STAFF.msgT > 0 && STAFF.msg) {
+    const ok = STAFF.msg === 'ok';
+    g.fillStyle = ok ? '#5cff8a' : '#ff5a4a'; g.font = `400 54px ${FONT_D}`; g.fillText(ok ? 'OPEN' : 'WRONG CODE', w / 2, h / 2 + 2);
+    return;
+  }
+  g.fillStyle = '#5cff8a'; g.font = `800 22px ${FONT}`; g.fillText('ENTER CODE', w / 2, 24);
+  for (let i = 0; i < 4; i++) {
+    const x = w / 2 + (i - 1.5) * 62;
+    g.strokeStyle = '#2f6b45'; g.lineWidth = 4; rrect(g, x - 24, 46, 48, 66, 10); g.stroke();
+    if (i < STAFF.entry.length) { g.fillStyle = '#5cff8a'; g.beginPath(); g.arc(x, 79, 11, 0, TAU); g.fill(); }
+  }
+}
+function drawStaffBoard(g, w, h) {
+  g.fillStyle = '#f6f7f4'; g.fillRect(0, 0, w, h);
+  g.textAlign = 'left'; g.textBaseline = 'middle';
+  g.fillStyle = '#1f4fb8'; g.font = `400 64px ${FONT_D}`; g.fillText('STAFF NOTES', 40, 62);
+  const lines = [['Do NOT feed the monsters', '#1a1a1a'], ['Grinder jammed again. Ask Koko', '#1a1a1a'], ['Whoever ate my bananas: I KNOW', '#c0302a'], ['Meeting Friday · bring snacks', '#2a8a4a']];
+  lines.forEach(([t, c], i) => { g.fillStyle = c; g.font = `italic 800 40px ${FONT}`; g.fillText('• ' + t, 50, 150 + i * 72); });
+  g.strokeStyle = '#c0302a'; g.lineWidth = 5; g.beginPath(); g.ellipse(w - 170, 120, 120, 56, -0.08, 0, TAU); g.stroke();
+  g.fillStyle = '#c0302a'; g.font = `400 40px ${FONT_D}`; g.textAlign = 'center'; g.fillText('SECRET!', w - 170, 122);
+}
+function drawStaffPoster(g, w, h) {
+  g.fillStyle = '#ffd23a'; g.fillRect(0, 0, w, h); g.fillStyle = '#1a1310'; g.fillRect(14, 14, w - 28, h - 28); g.fillStyle = '#fff6d6'; g.fillRect(22, 22, w - 44, h - 44);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#1a1310';
+  g.font = `400 40px ${FONT_D}`; g.fillText('EMPLOYEE', w / 2, 66); g.fillText('OF THE MONTH', w / 2, 108);
+  if (artReady(ART.face)) g.drawImage(ART.face, w / 2 - 120, 140, 240, 240);
+  else { g.fillStyle = '#3a2a20'; g.beginPath(); g.arc(w / 2, 260, 110, 0, TAU); g.fill(); }
+  gBox(g, 70, 400, w - 140, 62, 14, '#ff3a30', 6, 4); g.fillStyle = '#fff'; g.font = `400 40px ${FONT_D}`; g.fillText('MONKE', w / 2, 432);
+}
+function staffKey(k, mesh) {
+  mesh.position.x += 0.012; setTimeout(() => { mesh.position.x -= 0.012; }, 130);
+  if (k === 'C') { STAFF.entry = ''; STAFF.msgT = 0; }
+  else if (k === 'OK') staffCheck();
+  else { if (STAFF.entry.length >= 4) STAFF.entry = ''; STAFF.msgT = 0; STAFF.entry += k; if (STAFF.entry.length === 4) staffCheck(); }
+  STAFF.disp.redraw();
+}
+function staffCheck() {
+  if (!STAFF.entry) return;
+  if (STAFF.entry === STAFF.code) { STAFF.msg = 'ok'; STAFF.msgT = 2; sfx('buy', STAFF.pos); staffOpen(); }
+  else { STAFF.msg = 'no'; STAFF.msgT = 1.4; sfx('error', STAFF.pos); }
+  STAFF.entry = '';
+}
+function staffOpen() { STAFF.t = 6; }
+// the door opens for you, and for everyone in your room when a friend opens it; it never shuts on someone in the doorway
+function updStaff(dt) {
+  if (!STAFF.door) return;
+  STAFF.t -= dt;
+  if (STAFF.msgT > 0) { STAFF.msgT -= dt; if (STAFF.msgT <= 0) STAFF.disp.redraw(); }
+  let open = STAFF.t > 0;
+  for (const [, p] of net.peers) if (p.st && p.st.dr) open = true;
+  const inWay = (x, z) => x > STAFF.x - 0.75 && x < STAFF.x + 0.75 && z > STAFF.z0 - 0.2 && z < STAFF.z1 + 0.2;
+  if (!open && STAFF.slide > 0.02) { if (inWay(head.x, head.z)) open = true; else for (const a of AV.values()) if (inWay(a.hp.x, a.hp.z)) { open = true; break; } }
+  const prev = STAFF.slide;
+  STAFF.slide = clamp(STAFF.slide + (open ? 1 : -1) * dt * 1.6, 0, 1);
+  if ((prev === 0 && STAFF.slide > 0) || (prev === 1 && STAFF.slide < 1)) sfx('whoosh', STAFF.pos, 0.55);
+  STAFF.door.position.z = STAFF.dz + STAFF.slide * (STAFF.z1 - STAFF.z0 + 0.05);
+  STAFF.col.active = STAFF.slide < 0.6;
+}
 
 // ---------- boot, menu, VR session, main loop ----------
 function onLookChanged() {
@@ -5318,6 +5458,7 @@ function loop() {
       readFingers();
       poseGorilla(me, head, headQ, HP[0], HP[1], t, P.hand[0].hasQ ? P.hand[0].q : null, P.hand[1].hasQ ? P.hand[1].q : null);
       interact(dt, t);
+      updStaff(dt);
       updEnv(dt, t);
       modesUpdate(dt, t);
       netUpdate(dt, t);
@@ -5346,7 +5487,7 @@ async function main() {
   boot(0.1, 'Loading fonts');
   if (document.fonts && document.fonts.load) await Promise.race([Promise.all([document.fonts.load('400 40px "Lilita One"'), document.fonts.load('800 40px "Nunito"'), document.fonts.load('900 40px "Nunito"')]).catch(() => {}), sleep(2500)]);
   boot(0.15, 'Painting textures'); await nextFrame(); initGfx();
-  boot(0.25, 'Building the spawn'); await nextFrame(); buildHub();
+  boot(0.25, 'Building the spawn'); await nextFrame(); buildHub(); buildStaffRoom();
   boot(0.4, 'Opening the lab'); await nextFrame(); buildLab(); buildArena();
   boot(0.55, 'Flooding the poolrooms'); await nextFrame(); buildPool();
   boot(0.66, 'Digging the mines'); await nextFrame(); buildMine();
