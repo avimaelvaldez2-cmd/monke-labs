@@ -714,7 +714,7 @@ const MAT = {
   tile: lam(TEX.tile), tileblue: lam(TEX.tile, 0xa8dde3), rock: lam(TEX.rock, 0xffffff, { flatShading: true }),
   crate: lam(TEX.crate), concrete: lam(TEX.concrete), grate: lam(TEX.grate),
   wallpaper: lam(TEX.wallpaper), carpet: lam(TEX.carpet), ceiltile: lam(TEX.ceiltile), schoolfloor: lam(TEX.schoolfloor), schoolwall: lam(TEX.schoolwall), locker: lam(TEX.locker),
-  dark: lam(null, 0x24272d), white: lam(null, 0xf0f2f2), red: lam(null, 0xa82a22), gold: lam(null, 0xe0b23a), plain: lam(null, 0xffffff),
+  dark: lam(null, 0x24272d), white: lam(null, 0xf0f2f2), flat: lam(null, 0xffffff, { flatShading: true }), flatm: lam(null, 0xffffff, { flatShading: true }), red: lam(null, 0xa82a22), gold: lam(null, 0xe0b23a), plain: lam(null, 0xffffff),
   glass: lam(null, 0xa5e2f0, { transparent: true, opacity: 0.2, depthWrite: false }),
   glowW: bas(0xf4fbff), glowG: bas(0x5cff8a), glowR: bas(0xff3a30), glowY: bas(0xffcf73), glowB: bas(0x5cd2ff), glowP: bas(0xc46bff), lava: bas(0xff5a1a),
   liquid: bas(0x39d77a, { transparent: true, opacity: 0.55, depthWrite: false }),
@@ -870,7 +870,7 @@ const PBR = {
   metal: [0.4, 0.7, 1.6], labwall: [0.5, 0.15, 1.2], labpanel: [0.42, 0.12, 0.9], labfloor: [0.4, 0.35, 0.7], hazard: [0.55, 0.2, 0.6], tile: [0.14, 0, 1.4], tileblue: [0.12, 0, 1.4],
   rock: [0.86, 0, 2.4], crate: [0.75, 0, 1.6], concrete: [0.82, 0, 2.2], grate: [0.42, 0.75, 2], wallpaper: [0.82, 0, 0.8], carpet: [1, 0, 2.4],
   ceiltile: [0.92, 0, 1.2], schoolfloor: [0.2, 0, 0.8], schoolwall: [0.7, 0, 0.6], locker: [0.36, 0.55, 1.2], dark: [0.48, 0.45], white: [0.42, 0],
-  red: [0.5, 0.1], gold: [0.26, 0.95], plain: [0.65, 0], glass: [0.04, 0],
+  red: [0.5, 0.1], gold: [0.26, 0.95], plain: [0.65, 0], glass: [0.04, 0], flat: [0.78, 0], flatm: [0.36, 0.55],
 };
 const MAT_HI = {};
 function buildHiMaterials() {
@@ -946,6 +946,179 @@ function initGfx() {
   if (GFX.hi) { GFX.texDone = true; upgradeTextures(); }
   buildHiMaterials(); buildEnvMap();
 }
+// ---------- low-poly model kit: flat-shaded parts with baked colors, merged into one mesh per model ----------
+const LP = (() => {
+  const M = regStd(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.78, metalness: 0 }));
+  const MM = regStd(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.34, metalness: 0.6 }));
+  const G = new THREE.MeshBasicMaterial({ vertexColors: true });
+  const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new V3(), _p = new V3(), _c = new THREE.Color(), _v = new V3();
+  const cache = {};
+  const prim = (k, fn) => cache[k] || (cache[k] = fn());
+  // shared unit shapes (low segment counts so the facets read)
+  const ico = (d = 1) => prim('ico' + d, () => new THREE.IcosahedronGeometry(1, d));
+  const sph = (w = 8, h = 6) => prim('sph' + w + '_' + h, () => new THREE.SphereGeometry(1, w, h));
+  const cyl = (n = 8, top = 1) => prim('cyl' + n + '_' + top, () => new THREE.CylinderGeometry(top, 1, 1, n));
+  const cone = (n = 6) => prim('cone' + n, () => new THREE.ConeGeometry(1, 1, n));
+  const box = () => prim('box', () => new THREE.BoxGeometry(1, 1, 1));
+  const tor = (r, t, rs = 6, ts = 16, arc = TAU) => new THREE.TorusGeometry(r, t, rs, ts, arc);
+  // a part: geometry placed, scaled, turned and painted one color (shade(p) can darken per vertex)
+  function part(geo, color, x = 0, y = 0, z = 0, sx = 1, sy = sx, sz = sx, rx = 0, ry = 0, rz = 0, shade) {
+    const g = geo.index ? geo.toNonIndexed() : geo.clone();
+    for (const k of Object.keys(g.attributes)) if (k !== 'position') g.deleteAttribute(k);
+    g.clearGroups();
+    g.applyMatrix4(_m4.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz, 'YXZ')), _s.set(sx, sy, sz)));
+    _c.set(color); const P = g.attributes.position, C = new Float32Array(P.count * 3);
+    for (let i = 0; i < P.count; i++) { const k = shade ? shade(_v.fromBufferAttribute(P, i)) : 1; C[i * 3] = _c.r * k; C[i * 3 + 1] = _c.g * k; C[i * 3 + 2] = _c.b * k; }
+    g.setAttribute('color', new THREE.BufferAttribute(C, 3)); return g;
+  }
+  // collects parts into up to three merged meshes: matte, metal, glow
+  function kit() {
+    const L = { m: [], mm: [], g: [] };
+    const K = {
+      add(...a) { L.m.push(part(...a)); return K; }, metal(...a) { L.mm.push(part(...a)); return K; }, glow(...a) { L.g.push(part(...a)); return K; },
+      geo(g, kind = 'm') { if (g) L[kind].push(g); return K; },
+      geos() { const o = {}; for (const k in L) if (L[k].length) { for (const q of L[k]) for (const n of Object.keys(q.attributes)) if (n !== 'position' && n !== 'color') q.deleteAttribute(n); const g = mergeGeometries(L[k], false); g.computeVertexNormals(); g.computeBoundingSphere(); o[k] = g; } return o; },
+      build(mats = {}) { const grp = new THREE.Group(), o = K.geos(); for (const k in o) grp.add(new THREE.Mesh(o[k], mats[k] || (k === 'm' ? M : k === 'mm' ? MM : G))); return grp; },
+    };
+    return K;
+  }
+  // chamfered box (beveled edges), centered
+  function cbox(w, h, d, c) {
+    const X = w / 2, Y = h / 2, Z = d / 2; c = Math.min(c, X * 0.9, Y * 0.9, Z * 0.9);
+    const x1 = X - c, y1 = Y - c, z1 = Z - c, S = [-1, 1], polys = [];
+    for (const s of S) {
+      polys.push([[s * X, -y1, -z1], [s * X, y1, -z1], [s * X, y1, z1], [s * X, -y1, z1]]);
+      polys.push([[-x1, s * Y, -z1], [x1, s * Y, -z1], [x1, s * Y, z1], [-x1, s * Y, z1]]);
+      polys.push([[-x1, -y1, s * Z], [x1, -y1, s * Z], [x1, y1, s * Z], [-x1, y1, s * Z]]);
+    }
+    for (const a of S) for (const b of S) {
+      polys.push([[a * X, b * y1, -z1], [a * X, b * y1, z1], [a * x1, b * Y, z1], [a * x1, b * Y, -z1]]);
+      polys.push([[-x1, a * Y, b * z1], [x1, a * Y, b * z1], [x1, a * y1, b * Z], [-x1, a * y1, b * Z]]);
+      polys.push([[a * X, -y1, b * z1], [a * X, y1, b * z1], [a * x1, y1, b * Z], [a * x1, -y1, b * Z]]);
+    }
+    for (const a of S) for (const b of S) for (const e of S) polys.push([[a * X, b * y1, e * z1], [a * x1, b * Y, e * z1], [a * x1, b * y1, e * Z]]);
+    const pos = [], A = new V3(), B = new V3(), Cc = new V3(), N = new V3(), M0 = new V3();
+    for (let P of polys) {
+      A.fromArray(P[0]); B.fromArray(P[1]); Cc.fromArray(P[2]); N.subVectors(B, A).cross(Cc.sub(A));
+      M0.set(0, 0, 0); for (const q of P) M0.x += q[0], M0.y += q[1], M0.z += q[2];
+      if (N.dot(M0) < 0) P = P.slice().reverse();
+      for (let i = 1; i < P.length - 1; i++) pos.push(...P[0], ...P[i], ...P[i + 1]);
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); return g;
+  }
+  // tube along points with radius r(u); open ends
+  function tube(pts, r, seg = 12, rad = 6) {
+    const curve = new THREE.CatmullRomCurve3(pts.map((a) => (a.isVector3 ? a : new V3(...a))));
+    const g = new THREE.TubeGeometry(curve, seg, 1, rad, false), P = g.attributes.position, c = new V3();
+    for (let i = 0; i <= seg; i++) { const u = i / seg, mid = curve.getPointAt(u), k = typeof r === 'function' ? r(u) : r; for (let j = 0; j <= rad; j++) { const vi = i * (rad + 1) + j; c.fromBufferAttribute(P, vi).sub(mid).multiplyScalar(k).add(mid); P.setXYZ(vi, c.x, c.y, c.z); } }
+    return g;
+  }
+  // curved claw/horn: base at origin, points along -z, bends down (bend<0 bends up)
+  function talon(len, r, bend = 1, seg = 5, rows = 5) {
+    const g = new THREE.ConeGeometry(r, len, seg, rows, false); g.translate(0, len / 2, 0);
+    const p = g.attributes.position, Rc = len / (Math.abs(bend) < 0.05 ? 0.05 : bend);
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), th = y / Rc; p.setXYZ(i, x, Rc * Math.sin(th) + z * Math.sin(th), -Rc * (1 - Math.cos(th)) + z * Math.cos(th)); }
+    g.rotateX(-Math.PI / 2); return g;
+  }
+  // bake a kit into the static world batches (merged with the map, one draw call per material)
+  function bake(K, x = 0, y = 0, z = 0, ry = 0) {
+    const o = K.geos(); _m4.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(0, ry, 0, 'YXZ')), _s.set(1, 1, 1));
+    for (const k in o) pushGeo(k === 'm' ? 'flat' : k === 'mm' ? 'flatm' : 'glowW', o[k].applyMatrix4(_m4));
+  }
+  // stamp one kit many times: list of [x, y, z, ry, tint]
+  function stamp(K, list) {
+    const o = K.geos();
+    for (const [x, y, z, ry = 0, t] of list) {
+      _m4.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(0, ry, 0, 'YXZ')), _s.set(1, 1, 1));
+      for (const k in o) pushGeo(k === 'm' ? 'flat' : k === 'mm' ? 'flatm' : 'glowW', o[k].clone().applyMatrix4(_m4), k === 'g' ? null : t || null);
+    }
+  }
+  return { M, MM, G, ico, sph, cyl, cone, box, tor, part, kit, cbox, tube, talon, bake, stamp };
+})();
+
+// ---------- signed-distance sculpting: soft shapes shrink-wrapped into low-poly facets ----------
+const SDF = (() => {
+  const smin = (a, b, k) => { const h = clamp(0.5 + 0.5 * (b - a) / k, 0, 1); return b + (a - b) * h - k * h * (1 - h); };
+  const smax = (a, b, k) => -smin(-a, -b, k);
+  const ell = (p, cx, cy, cz, rx, ry, rz) => {
+    const x = (p.x - cx) / rx, y = (p.y - cy) / ry, z = (p.z - cz) / rz;
+    const k0 = Math.sqrt(x * x + y * y + z * z), k1 = Math.sqrt(x * x / (rx * rx) + y * y / (ry * ry) + z * z / (rz * rz));
+    return k1 < 1e-9 ? -Math.min(rx, ry, rz) : k0 * (k0 - 1) / k1;
+  };
+  const cap = (p, ax, ay, az, bx, by, bz, r) => {
+    const pax = p.x - ax, pay = p.y - ay, paz = p.z - az, bax = bx - ax, bay = by - ay, baz = bz - az;
+    const h = clamp((pax * bax + pay * bay + paz * baz) / (bax * bax + bay * bay + baz * baz), 0, 1);
+    const dx = pax - bax * h, dy = pay - bay * h, dz = paz - baz * h; return Math.sqrt(dx * dx + dy * dy + dz * dz) - r;
+  };
+  const rbox = (p, cx, cy, cz, hx, hy, hz, r) => {
+    const qx = Math.abs(p.x - cx) - hx + r, qy = Math.abs(p.y - cy) - hy + r, qz = Math.abs(p.z - cz) - hz + r;
+    return Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - r;
+  };
+  // smooth 3D value noise in -1..1
+  const hsh = (x, y, z) => { const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return s - Math.floor(s); };
+  const noise = (x, y, z) => {
+    const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z), fx = x - ix, fy = y - iy, fz = z - iz;
+    const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy), uz = fz * fz * (3 - 2 * fz);
+    const l = (a, b, t) => a + (b - a) * t;
+    const v = (dx, dy, dz) => hsh(ix + dx, iy + dy, iz + dz);
+    return l(l(l(v(0, 0, 0), v(1, 0, 0), ux), l(v(0, 1, 0), v(1, 1, 0), ux), uy), l(l(v(0, 0, 1), v(1, 0, 1), ux), l(v(0, 1, 1), v(1, 1, 1), ux), uy), uz) * 2 - 1;
+  };
+  const fbm = (x, y, z) => noise(x, y, z) * 0.6 + noise(x * 2.1, y * 2.1, z * 2.1) * 0.3 + noise(x * 4.3, y * 4.3, z * 4.3) * 0.1;
+  const grad = (f, p, n) => {
+    const e = 0.0015, q = new V3();
+    const fx = f(q.set(p.x + e, p.y, p.z)) - f(q.set(p.x - e, p.y, p.z));
+    const fy = f(q.set(p.x, p.y + e, p.z)) - f(q.set(p.x, p.y - e, p.z));
+    const fz = f(q.set(p.x, p.y, p.z + e)) - f(q.set(p.x, p.y, p.z - e));
+    return n.set(fx, fy, fz).normalize();
+  };
+  const _c = new THREE.Color();
+  // o: { f, c: center, d: icosphere detail, base: color, regions: [{ m(p) > 0 inside, c: color, glow }], ao, tone(p) }
+  // returns { m: matte geometry, g: glow geometry } with vertex colors; later regions win
+  function model(o) {
+    const f = o.f, center = o.c || new V3(), aoK = o.ao ?? 0.45;
+    let ico = new THREE.IcosahedronGeometry(1, o.d ?? 6); ico.deleteAttribute('normal'); ico.deleteAttribute('uv'); ico = mergeVertices(ico, 1e-4);
+    const pos = ico.attributes.position, Vx = [], d = new V3(), p = new V3(), nn = new V3(), q = new V3(), R = o.r0 ?? 0.7;
+    const aoAt = (pt) => { grad(f, pt, nn); let occ = 0; for (let k = 1; k <= 5; k++) { const h = 0.012 * k; occ += (h - f(q.copy(pt).addScaledVector(nn, h))) / h * (1 / k); } return clamp(1 - occ * aoK, 0.45, 1); };
+    for (let i = 0; i < pos.count; i++) {
+      d.fromBufferAttribute(pos, i).normalize();
+      let t = R;
+      for (let k = 0; k < 120; k++) { p.copy(center).addScaledVector(d, t); const s = f(p); if (Math.abs(s) < 1e-4) break; t -= s * 0.85; if (t < 0.003) { t = 0.003; break; } }
+      const pt = center.clone().addScaledVector(d, t);
+      Vx.push({ p: pt, ao: aoAt(pt) });
+    }
+    let tris = []; const idx = ico.index.array;
+    for (let i = 0; i < idx.length; i += 3) tris.push({ v: [Vx[idx[i]], Vx[idx[i + 1]], Vx[idx[i + 2]]], r: 0 });
+    const regs = o.regions || [];
+    regs.forEach((rg, ri) => {
+      const id = ri + 1, out = [];
+      for (const tr of tris) {
+        const ms = tr.v.map((v) => rg.m(v.p)), ins = ms.map((x) => x > 0);
+        if (ins[0] === ins[1] && ins[1] === ins[2]) { if (ins[0]) tr.r = id; out.push(tr); continue; }
+        const k = ins[0] === ins[1] ? 2 : ins[0] === ins[2] ? 1 : 0;
+        const vo = tr.v[k], va = tr.v[(k + 1) % 3], vb = tr.v[(k + 2) % 3], mo = ms[k];
+        const cut = (w, mw) => { const t = mo / (mo - mw); return { p: vo.p.clone().lerp(w.p, t), ao: vo.ao + (w.ao - vo.ao) * t }; };
+        const pa = cut(va, ms[(k + 1) % 3]), pb = cut(vb, ms[(k + 2) % 3]), ro = ins[k] ? id : tr.r, rr = ins[k] ? tr.r : id;
+        out.push({ v: [vo, pa, pb], r: ro }, { v: [pa, va, vb], r: rr }, { v: [pa, vb, pb], r: rr });
+      }
+      tris = out;
+    });
+    const L = { m: [], g: [] };
+    for (const tr of tris) {
+      const rg = tr.r ? regs[tr.r - 1] : null, glow = !!(rg && rg.glow);
+      _c.set(rg ? rg.c : o.base);
+      const arr = L[glow ? 'g' : 'm'];
+      for (const v of tr.v) { const k = glow ? (rg.tone ? rg.tone(v.p) : 1) : v.ao * (o.tone ? o.tone(v.p) : 1) * (rg && rg.tone ? rg.tone(v.p) : 1); arr.push(v.p.x, v.p.y, v.p.z, _c.r * k, _c.g * k, _c.b * k); }
+    }
+    const mk = (a) => {
+      if (!a.length) return null;
+      const n = a.length / 6, P = new Float32Array(n * 3), C = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { P[i * 3] = a[i * 6]; P[i * 3 + 1] = a[i * 6 + 1]; P[i * 3 + 2] = a[i * 6 + 2]; C[i * 3] = a[i * 6 + 3]; C[i * 3 + 1] = a[i * 6 + 4]; C[i * 3 + 2] = a[i * 6 + 5]; }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('color', new THREE.BufferAttribute(C, 3)); g.computeVertexNormals(); return g;
+    };
+    return { m: mk(L.m), g: mk(L.g), front: (x, y, z0 = -0.6) => { const pp = new V3(x, y, z0); for (let k = 0; k < 120; k++) { const s = f(pp); if (s < 1e-4) break; pp.z += s * 0.9; } return pp.z; } };
+  }
+  return { smin, smax, ell, cap, rbox, noise, fbm, model };
+})();
 
 // ---------- colliders (axis boxes, spheres, vertical cylinders) on a 2D grid ----------
 const GS = 4;
@@ -1068,9 +1241,9 @@ function pushGeo(mk, geo, tint) {
   if (!geo.attributes.normal) geo.computeVertexNormals();
   if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
   if (UVS[mk]) worldUV(geo, UVS[mk]);
-  const col = new Float32Array(n * 3), c = tint || WHITE;
-  for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const c = tint || WHITE, old = geo.attributes.color;
+  if (old && old.itemSize === 3) { if (tint) for (let i = 0; i < n; i++) old.setXYZ(i, old.getX(i) * c.r, old.getY(i) * c.g, old.getZ(i) * c.b); }
+  else { const col = new Float32Array(n * 3); for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; } geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); }
   for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) geo.deleteAttribute(k);
   geo.clearGroups();
   (BATCH[mk] || (BATCH[mk] = [])).push(geo);
@@ -1165,6 +1338,195 @@ const WATER = [], LAVA = [], ZONES = [];
 const inBox = (v, b, pad = 0) => v.x >= b.min[0] - pad && v.x <= b.max[0] + pad && v.y >= b.min[1] - pad && v.y <= b.max[1] + pad && v.z >= b.min[2] - pad && v.z <= b.max[2] + pad;
 function zoneAt(p) { for (const z of ZONES) if (inBox(p, z)) return z; return ZONES_DEFAULT; }
 const ZONES_DEFAULT = { name: 'Spawn', env: 'hub', key: 'hub' };
+// ---------- low-poly furniture and machines for the maps (baked into the world batches, colliders stay in the builders) ----------
+const FC = { steel: 0x3b424b, steel2: 0x4d555f, steel3: 0x5d6772, dark: 0x23262c, dark2: 0x2f343c, chrome: 0xb8c0c8, white: 0xd5dbe1, glass: 0xd8f3f7, wood: 0xb07a45, woodD: 0x5e3d22, hz: 0xf2b630 };
+const LIQ = [0x5cff8a, 0xff5ce1, 0x58d0ff, 0xffd84a];
+const BOX_Q = new THREE.CylinderGeometry(1, 1, 1, 4, 1, false, Math.PI / 4); // square prism with straight sides (scale x/z freely)
+const BOX_T = new THREE.CylinderGeometry(1.15, 1, 1, 4, 1, false, Math.PI / 4); // same, wider at the top
+
+// stripes along a vertical post: hazard yellow and black
+function hazardPost(K, x, z, h, r, n = 6) { for (let i = 0; i < n; i++) K.add(LP.cyl(6), i % 2 ? FC.dark : FC.hz, x, (i + 0.5) * (h / n), z, r, h / n, r); }
+
+// lab bench: white top, steel frame, a drawer unit, a monitor, glassware with glowing liquid
+function labTable(x, z) {
+  bx(x - 1.4, 0.5, z - 0.6, x + 1.4, 0.6, z + 0.6, null, { s: 'metal' });
+  const K = LP.kit();
+  K.add(LP.cbox(2.8, 0.08, 1.2, 0.025), FC.white, 0, 0.56, 0).add(LP.box(), FC.steel, 0, 0.51, 0, 2.76, 0.03, 1.16);
+  for (const a of [-1, 1]) for (const b of [-1, 1]) K.add(LP.cbox(0.08, 0.5, 0.08, 0.015), FC.steel, a * 1.28, 0.25, b * 0.5);
+  K.add(LP.cbox(2.6, 0.04, 1.04, 0.01), FC.steel3, 0, 0.14, 0);
+  K.add(LP.cbox(0.8, 0.34, 1.0, 0.03), FC.steel2, 0.85, 0.33, 0);
+  for (const b of [-1, 1]) { K.add(LP.box(), FC.dark, 0.85, 0.33, b * 0.502, 0.7, 0.012, 0.01); for (const y of [0.42, 0.24]) K.metal(LP.box(), FC.chrome, 0.85, y, b * 0.51, 0.2, 0.025, 0.02); }
+  // monitor facing +z
+  K.add(LP.box(), FC.steel, -0.5, 0.68, -0.16, 0.05, 0.16, 0.05).add(LP.cbox(0.26, 0.02, 0.16, 0.006), FC.steel, -0.5, 0.61, -0.16)
+    .add(LP.cbox(0.62, 0.4, 0.05, 0.015), FC.dark, -0.5, 0.92, -0.14).glow(LP.box(), 0x1d6a80, -0.5, 0.92, -0.112, 0.54, 0.32, 0.01);
+  for (let i = 0; i < 3; i++) K.glow(LP.box(), 0x8ff0ff, -0.62 + i * 0.05, 0.98 - i * 0.07, -0.105, 0.22 - i * 0.04, 0.02, 0.006);
+  // test tube rack
+  K.add(LP.cbox(0.4, 0.05, 0.12, 0.01), FC.woodD, 0.55, 0.625, -0.25).add(LP.cbox(0.4, 0.02, 0.12, 0.005), FC.woodD, 0.55, 0.72, -0.25);
+  for (let i = 0; i < 4; i++) { const c = LIQ[(i + Math.floor(R() * 4)) % 4]; K.glow(LP.cyl(6), c, 0.41 + i * 0.093, 0.69, -0.25, 0.022, 0.12, 0.022).add(LP.cyl(6), FC.glass, 0.41 + i * 0.093, 0.79, -0.25, 0.024, 0.08, 0.024); }
+  // flasks and a clipboard, scattered
+  for (let i = 0; i < 2; i++) {
+    const fx = rr(-1.15, -0.3), fz = rr(0.05, 0.42), c = LIQ[Math.floor(R() * 4)];
+    if (R() < 0.5) K.glow(LP.cyl(6, 0.35), c, fx, 0.67, fz, 0.1, 0.14, 0.1).add(LP.cyl(6), FC.glass, fx, 0.78, fz, 0.032, 0.09, 0.032).add(LP.cyl(6), FC.glass, fx, 0.83, fz, 0.045, 0.015, 0.045);
+    else K.glow(LP.ico(1), c, fx, 0.68, fz, 0.075).add(LP.cyl(6), FC.glass, fx, 0.8, fz, 0.026, 0.1, 0.026);
+  }
+  const cx = rr(0.3, 1.1), cz = rr(0.12, 0.38), cr = rr(-0.5, 0.5);
+  K.add(LP.box(), FC.woodD, cx, 0.606, cz, 0.26, 0.012, 0.34, 0, cr, 0).add(LP.box(), 0xf0ead8, cx, 0.614, cz, 0.22, 0.008, 0.28, 0, cr, 0);
+  LP.bake(K, x, 0, z);
+}
+
+// server rack: dark cabinet, a stack of units with blinking lights (front faces +z)
+function serverRack(x, z) {
+  bx(x - 0.5, 0, z - 0.4, x + 0.5, 2.4, z + 0.4, null, { s: 'metal' });
+  const K = LP.kit().add(LP.cbox(1.0, 2.4, 0.8, 0.04), FC.dark, 0, 1.2, 0).add(LP.cbox(0.9, 2.24, 0.04, 0.012), FC.dark2, 0, 1.2, 0.4).add(LP.cbox(1.04, 0.08, 0.84, 0.02), FC.steel, 0, 2.42, 0);
+  for (let k = 0; k < 8; k++) {
+    const y = 0.3 + k * 0.255;
+    K.add(LP.cbox(0.8, 0.2, 0.03, 0.008), 0x15171b, 0, y, 0.425).add(LP.box(), FC.steel, 0.14, y - 0.04, 0.442, 0.44, 0.012, 0.008).add(LP.box(), FC.steel, 0.14, y - 0.005, 0.442, 0.44, 0.012, 0.008);
+    for (let j = 0; j < 3; j++) if (R() < 0.8) K.glow(LP.box(), [0x5cff8a, 0x58d0ff, 0xffcf73, 0xff3a30][Math.floor(R() * (R() < 0.85 ? 3 : 4))], -0.32 + j * 0.06, y + 0.05, 0.443, 0.026, 0.026, 0.01);
+  }
+  for (const a of [-1, 1]) K.add(LP.cbox(0.12, 0.06, 0.7, 0.015), FC.dark2, a * 0.38, 0.03, 0);
+  LP.bake(K, x, 0, z);
+}
+
+// lab console: cabinet, slanted control desk, a display on a riser (front faces +z, turn with ry)
+function labConsole(x, z, ry) {
+  const K = LP.kit().add(LP.cbox(1.4, 0.72, 0.8, 0.04), FC.steel, 0, 0.36, 0).add(LP.box(), FC.dark, 0, 0.05, 0.37, 1.3, 0.1, 0.08)
+    .add(LP.cbox(1.36, 0.06, 0.5, 0.02), FC.dark2, 0, 0.8, 0.12, 1, 1, 1, 0.45, 0, 0)
+    .glow(LP.box(), 0x1e7a4a, -0.18, 0.836, 0.135, 0.7, 0.01, 0.3, 0.45, 0, 0)
+    .add(LP.cbox(1.4, 0.5, 0.16, 0.03), FC.dark2, 0, 1.0, -0.32).glow(LP.box(), 0x1d6a80, 0, 1.0, -0.237, 1.2, 0.36, 0.01);
+  for (let i = 0; i < 3; i++) K.glow(LP.box(), 0x8ff0ff, -0.3 + i * 0.1, 1.08 - i * 0.07, -0.229, 0.5 - i * 0.12, 0.025, 0.006).glow(LP.box(), 0x7dffb0, -0.3 + i * 0.05, 0.84 + i * 0.012, 0.13 - i * 0.03, 0.4 - i * 0.1, 0.012, 0.02, 0.45, 0, 0);
+  for (let i = 0; i < 6; i++) K.glow(LP.ico(0), [0xff3a30, 0xffcf73, 0x5cff8a][i % 3], 0.32 + (i % 3) * 0.1, 0.85 - Math.floor(i / 3) * 0.04, 0.08 + Math.floor(i / 3) * 0.1, 0.022);
+  LP.bake(K, x, 0, z, ry);
+}
+
+// generator: plinth, a ribbed drum around a glowing core, a domed cap, hazard posts
+function generator(x, z) {
+  colAdd({ t: 2, x, z, r: 1.3, y0: 0, y1: 2.6, s: 'metal' });
+  const K = LP.kit().add(LP.cyl(10), FC.dark2, 0, 0.12, 0, 1.5, 0.24, 1.5).add(LP.cyl(10), FC.steel2, 0, 0.45, 0, 1.22, 0.42, 1.22)
+    .glow(LP.cyl(10), 0x5cff8a, 0, 1.4, 0, 1.17, 1.5, 1.17).add(LP.cyl(10), FC.steel2, 0, 2.35, 0, 1.24, 0.42, 1.24)
+    .add(LP.cyl(10, 0.62), FC.steel, 0, 2.72, 0, 1.2, 0.32, 1.2).add(LP.cyl(8), FC.dark2, 0, 3.0, 0, 0.38, 0.3, 0.38).glow(LP.cyl(8), 0xff3a30, 0, 3.17, 0, 0.3, 0.04, 0.3)
+    .add(LP.cyl(10), FC.hz, 0, 0.7, 0, 1.235, 0.08, 1.235);
+  for (let i = 0; i < 10; i++) { const a = (i / 10) * TAU; K.add(LP.box(), FC.steel, Math.cos(a) * 1.2, 1.4, Math.sin(a) * 1.2, 0.16, 1.56, 0.14, 0, -a, 0); }
+  for (let i = 0; i < 4; i++) { const a = i * 1.57 + 0.785; colAdd({ t: 2, x: x + Math.cos(a) * 1.75, z: z + Math.sin(a) * 1.75, r: 0.1, y0: 0, y1: 1.1, s: 'metal' }); hazardPost(K, Math.cos(a) * 1.75, Math.sin(a) * 1.75, 1.1, 0.09, 4); K.glow(LP.ico(0), 0xffcf73, Math.cos(a) * 1.75, 1.16, Math.sin(a) * 1.75, 0.07); }
+  LP.bake(K, x, 0, z);
+}
+
+// reactor: stepped base, a caged glowing chamber, hazard band, dome and stack, warning lights, pipes into the floor
+function reactor(x, z) {
+  colAdd({ t: 2, x, z, r: 2.5, y0: 0, y1: 5.2, s: 'metal' });
+  const K = LP.kit().add(LP.cyl(12), FC.dark2, 0, 0.2, 0, 2.95, 0.4, 2.95).add(LP.cyl(12), FC.steel, 0, 0.55, 0, 2.65, 0.3, 2.65).add(LP.cyl(12), FC.steel2, 0, 1.05, 0, 2.42, 0.7, 2.42)
+    .glow(LP.cyl(12), 0x5cff8a, 0, 2.55, 0, 2.3, 2.3, 2.3).add(LP.cyl(12), FC.steel2, 0, 3.95, 0, 2.44, 0.5, 2.44).add(LP.cyl(12), FC.hz, 0, 3.95, 0, 2.47, 0.14, 2.47)
+    .add(LP.cyl(12, 0.62), FC.steel, 0, 4.55, 0, 2.3, 0.7, 2.3).add(LP.cyl(8), FC.steel3, 0, 6.0, 0, 0.62, 2.2, 0.62);
+  for (const y of [5.4, 6.2, 6.9]) K.add(LP.cyl(8), FC.dark2, 0, y, 0, 0.7, 0.14, 0.7);
+  for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; K.add(LP.box(), FC.steel, Math.cos(a) * 2.36, 2.55, Math.sin(a) * 2.36, 0.3, 2.5, 0.22, 0, -a, 0); K.metal(LP.ico(0), FC.chrome, Math.cos(a) * 2.68, 0.72, Math.sin(a) * 2.68, 0.06); }
+  for (let i = 0; i < 4; i++) {
+    const a = i * 1.57 + 0.4, c = Math.cos(a), s = Math.sin(a);
+    K.glow(LP.ico(1), 0xff3a30, c * 2.0, 4.95, s * 2.0, 0.11);
+    K.add(LP.tube([[c * 2.4, 1.2, s * 2.4], [c * 3.1, 1.2, s * 3.1], [c * 3.5, 0.8, s * 3.5], [c * 3.6, 0.0, s * 3.6]], 0.17, 8, 8), FC.steel3).add(LP.cyl(8), FC.dark2, c * 3.6, 0.06, s * 3.6, 0.3, 0.12, 0.3);
+  }
+  LP.bake(K, x, 0, z);
+}
+
+// shipping container: corrugated sides, corner posts, rails, a double door with lock bars (long axis on x, door at +x)
+function container(x, z, ry, color) {
+  const c = new THREE.Color(color), d = c.clone().multiplyScalar(0.78), e = c.clone().multiplyScalar(0.55), K = LP.kit().add(LP.box(), c, 0, 1.3, 0, 5.9, 2.5, 2.3);
+  for (let i = 0; i < 19; i++) for (const s of [-1, 1]) K.add(LP.box(), d, -2.7 + i * 0.3, 1.3, s * 1.17, 0.13, 2.24, 0.06);
+  for (let i = 0; i < 7; i++) K.add(LP.box(), d, -2.7 + i * 0.9, 2.57, 0, 0.4, 0.04, 2.2);
+  for (const a of [-1, 1]) for (const b of [-1, 1]) K.add(LP.box(), e, a * 2.92, 1.3, b * 1.12, 0.16, 2.6, 0.16);
+  for (const y of [0.07, 2.53]) for (const b of [-1, 1]) K.add(LP.box(), e, 0, y, b * 1.13, 5.9, 0.14, 0.14);
+  for (const b of [-1, 1]) K.add(LP.box(), c.clone().multiplyScalar(1.06), 2.955, 1.3, b * 0.555, 0.04, 2.28, 1.07);
+  for (const b of [-0.85, -0.3, 0.3, 0.85]) K.metal(LP.cyl(6), FC.chrome, 3.0, 1.3, b, 0.025, 2.3, 0.025).metal(LP.box(), FC.chrome, 3.01, 1.15, b + (b < 0 ? 0.08 : -0.08), 0.03, 0.05, 0.18);
+  K.add(LP.box(), 0xf4f4f4, 0, 1.75, 1.205, 2.2, 0.36, 0.01).add(LP.box(), 0xf4f4f4, 0, 1.75, -1.205, 2.2, 0.36, 0.01);
+  LP.bake(K, x, 0, z, ry);
+}
+
+// school locker (front faces +z, centered, base at 0)
+function lockerKit(color = 0x3f72b8, w = 0.9, h = 1.9, d = 0.45) {
+  const c = new THREE.Color(color), f = d / 2, K = LP.kit().add(LP.cbox(w, h, d, 0.02), c, 0, h / 2, 0).add(LP.cbox(w - 0.1, h - 0.18, 0.03, 0.01), c.clone().multiplyScalar(1.12), 0, h / 2 + 0.05, f + 0.001)
+    .add(LP.box(), 0x1d2733, 0, 0.045, 0.02, w, 0.09, d - 0.03).metal(LP.box(), FC.chrome, w / 2 - 0.17, h / 2 + 0.05, f + 0.025, 0.05, 0.16, 0.035).add(LP.box(), 0xe8e8e8, 0, h - 0.08, f + 0.018, 0.14, 0.06, 0.008);
+  for (let i = 0; i < 4; i++) K.add(LP.box(), 0x1d2733, 0, h - 0.36 + i * 0.05, f + 0.018, (w - 0.1) * 0.52, 0.022, 0.008).add(LP.box(), 0x1d2733, 0, 0.3 + i * 0.05, f + 0.018, (w - 0.1) * 0.52, 0.022, 0.008);
+  return K;
+}
+
+// student desk + chair (the student sits at -z, facing +z)
+function deskKit(chair, book) {
+  const K = LP.kit().add(LP.cbox(0.9, 0.05, 0.7, 0.015), 0xd2a26a, 0, 0.475, 0).add(LP.cbox(0.8, 0.1, 0.5, 0.01), FC.steel2, 0, 0.39, 0.04);
+  for (const a of [-1, 1]) for (const b of [-1, 1]) K.add(LP.box(), FC.steel3, a * 0.4, 0.225, b * 0.3, 0.045, 0.45, 0.045);
+  K.add(LP.cbox(0.44, 0.04, 0.4, 0.012), chair, 0, 0.3, -0.55).add(LP.cbox(0.44, 0.3, 0.035, 0.012), chair, 0, 0.56, -0.77);
+  for (const a of [-1, 1]) { for (const b of [-1, 1]) K.add(LP.box(), FC.steel3, a * 0.19, 0.145, -0.55 + b * 0.17, 0.03, 0.29, 0.03); K.add(LP.box(), FC.steel3, a * 0.19, 0.45, -0.76, 0.03, 0.3, 0.03); }
+  if (book) K.add(LP.cbox(0.22, 0.04, 0.3, 0.008), book, -0.18, 0.52, 0.05).add(LP.box(), 0xf5f1e6, -0.068, 0.52, 0.05, 0.006, 0.03, 0.28).add(LP.box(), 0xf2b630, 0.22, 0.508, -0.1, 0.14, 0.012, 0.012, 0, -0.6, 0);
+  return K;
+}
+
+// teacher's desk: wood top on two drawer pedestals, an apple, papers and a mug (students at -z)
+function teacherDeskKit() {
+  const K = LP.kit().add(LP.cbox(1.8, 0.06, 0.9, 0.02), 0x9a6a3e, 0, 0.59, 0).add(LP.cbox(0.9, 0.4, 0.03, 0.01), 0x8a5c33, 0, 0.36, -0.4);
+  for (const a of [-1, 1]) { K.add(LP.cbox(0.45, 0.56, 0.84, 0.02), 0x8a5c33, a * 0.66, 0.28, 0); for (const y of [0.42, 0.24]) K.add(LP.box(), 0x5e3d22, a * 0.66, y + 0.09, 0.42, 0.42, 0.01, 0.01).metal(LP.box(), FC.chrome, a * 0.66, y, 0.43, 0.14, 0.022, 0.02); }
+  K.add(LP.ico(1), 0xd8302a, 0.55, 0.675, -0.18, 0.06).add(LP.box(), 0x5e3d22, 0.55, 0.745, -0.18, 0.012, 0.04, 0.012).add(LP.box(), 0x4fa83a, 0.575, 0.75, -0.18, 0.04, 0.008, 0.022, 0, 0, -0.4);
+  K.add(LP.box(), 0xf5f1e6, -0.25, 0.632, 0.06, 0.3, 0.025, 0.22, 0, 0.2, 0).add(LP.box(), 0xf5f1e6, -0.22, 0.65, 0.04, 0.3, 0.012, 0.22, 0, -0.1, 0);
+  K.add(LP.cyl(8), 0x3f72b8, -0.66, 0.67, -0.22, 0.045, 0.1, 0.045).add(LP.tor(0.03, 0.008, 4, 8), 0x3f72b8, -0.71, 0.67, -0.22);
+  return K;
+}
+
+// basketball hoop: padded pole, arm, backboard with a red square, orange rim, net (backboard toward +x)
+function hoopKit() {
+  const K = LP.kit().add(LP.cyl(8), FC.steel, 0, 1.6, 0, 0.09, 3.2, 0.09).add(LP.cyl(8), 0x3f72b8, 0, 0.6, 0, 0.14, 1.2, 0.14).add(LP.box(), FC.steel, 0.08, 3.05, 0, 0.16, 0.08, 0.08)
+    .add(LP.cbox(0.1, 0.9, 1.9, 0.02), 0xf4f4f4, 0.15, 3.05, 0);
+  for (const y of [2.62, 3.48]) K.add(LP.box(), 0xd8302a, 0.202, y, 0, 0.01, 0.05, 1.9);
+  for (const zz of [-0.925, 0.925]) K.add(LP.box(), 0xd8302a, 0.202, 3.05, zz, 0.01, 0.9, 0.05);
+  for (const y of [2.82, 3.2]) K.add(LP.box(), 0xd8302a, 0.202, y, 0, 0.01, 0.035, 0.5);
+  for (const zz of [-0.25, 0.25]) K.add(LP.box(), 0xd8302a, 0.202, 3.01, zz, 0.01, 0.38, 0.035);
+  K.add(LP.tor(0.28, 0.02, 4, 12), 0xe8622a, 0.55, 2.95, 0, 1, 1, 1, Math.PI / 2, 0, 0).add(LP.box(), 0xe8622a, 0.26, 2.95, 0, 0.12, 0.03, 0.1)
+    .add(new THREE.CylinderGeometry(0.28, 0.19, 0.38, 10, 1, true), 0xf0f0f0, 0.55, 2.76, 0);
+  return K;
+}
+
+// cafeteria table with benches and a few lunch trays (a banana, a carton, an apple)
+function cafTable(x, z) {
+  const K = LP.kit().add(LP.cbox(6, 0.06, 1.1, 0.02), 0xe3e9ee, 0, 0.52, 0).add(LP.box(), FC.steel3, 0, 0.48, 0, 5.98, 0.03, 1.08);
+  for (const a of [-2.4, 0, 2.4]) { K.add(LP.box(), FC.steel3, a, 0.25, 0, 0.08, 0.46, 0.9).add(LP.box(), FC.steel, a, 0.02, 0, 0.12, 0.04, 2.5); for (const b of [-1, 1]) K.add(LP.box(), FC.steel3, a, 0.14, b * 1.075, 0.06, 0.26, 0.06); }
+  for (const b of [-1, 1]) K.add(LP.cbox(6, 0.06, 0.35, 0.015), 0x3f72b8, 0, 0.29, b * 1.075);
+  for (let i = 0; i < 4; i++) {
+    if (R() < 0.35) continue;
+    const tx = -2.4 + i * 1.6 + rr(-0.2, 0.2), tz = (i % 2 ? 1 : -1) * 0.28;
+    K.add(LP.cbox(0.44, 0.025, 0.32, 0.008), [0xd28a3a, 0x3fa7a0, 0xc0563a][i % 3], tx, 0.563, tz);
+    if (R() < 0.7) K.add(LP.tube([[tx - 0.1, 0.6, tz - 0.06], [tx, 0.585, tz - 0.02], [tx + 0.1, 0.6, tz - 0.06]], (u) => 0.012 + 0.018 * Math.sin(Math.PI * u), 6, 6), 0xf2d43a);
+    if (R() < 0.6) K.add(LP.box(), 0xf4f4f4, tx + 0.13, 0.625, tz + 0.08, 0.06, 0.1, 0.06).add(LP.box(), 0x3f72b8, tx + 0.13, 0.64, tz + 0.08, 0.062, 0.03, 0.062);
+    if (R() < 0.5) K.add(LP.ico(1), 0xd8302a, tx - 0.12, 0.61, tz + 0.08, 0.045);
+  }
+  LP.bake(K, x, 0, z);
+}
+
+// serving counter along a wall (front faces +z): steel cabinet, food pans, a glass sneeze guard on posts
+function servingCounter(x, z, len) {
+  const K = LP.kit().add(LP.cbox(len, 0.88, 1.2, 0.03), FC.chrome, 0, 0.44, 0).add(LP.box(), FC.dark2, 0, 0.05, 0.56, len - 0.1, 0.1, 0.1).add(LP.cbox(len + 0.04, 0.07, 1.24, 0.02), FC.white, 0, 0.915, 0);
+  const foods = [0xf2b630, 0x5c9e3a, 0x8a5c33, 0xc0392b, 0xf4e9c8, 0xe8622a];
+  for (let i = 0; i * 1.0 < len - 1.2; i++) { const px = -len / 2 + 0.9 + i * 1.0; K.add(LP.box(), FC.steel3, px, 0.945, 0.05, 0.8, 0.02, 0.6).add(LP.box(), foods[i % foods.length], px, 0.955, 0.05, 0.72, 0.02, 0.52); }
+  for (let i = 0; i <= 6; i++) K.metal(LP.cyl(6), FC.chrome, -len / 2 + 0.3 + i * ((len - 0.6) / 6), 1.12, 0.45, 0.025, 0.36, 0.025);
+  for (let i = 0; i < Math.floor(len / 2); i++) K.add(LP.box(), FC.steel2, -len / 2 + 1 + i * 2, 0.45, 0.602, 0.03, 0.7, 0.01);
+  LP.bake(K, x, 0, z);
+  bx(x - len / 2 + 0.2, 1.29, z + 0.25, x + len / 2 - 0.2, 1.31, z + 0.6, 'glass', { col: false });
+}
+
+// lantern for the mines (base at 0)
+function lanternKit() {
+  const K = LP.kit().add(LP.cbox(0.24, 0.04, 0.24, 0.01), FC.dark2, 0, 0.02, 0).glow(LP.cyl(6), 0xffcf73, 0, 0.14, 0, 0.075, 0.2, 0.075)
+    .add(LP.cone(4), FC.dark2, 0, 0.3, 0, 0.17, 0.1, 0.17, 0, Math.PI / 4, 0).add(LP.tor(0.05, 0.01, 4, 8, Math.PI), FC.dark2, 0, 0.35, 0);
+  for (const a of [-1, 1]) for (const b of [-1, 1]) K.add(LP.box(), FC.dark2, a * 0.09, 0.14, b * 0.09, 0.025, 0.22, 0.025);
+  return K;
+}
+
+// minecart on its rails (cart centered at x0, z0; rails along z)
+function mineTrack(x0, F, z0, z1, cartZ) {
+  const K = LP.kit();
+  for (let z = z0; z < z1; z += 0.6) K.add(LP.cbox(1.4, 0.06, 0.16, 0.015), new THREE.Color(FC.woodD).multiplyScalar(0.85 + R() * 0.3), x0, F + 0.03, z + 0.075, 1, 1, 1, 0, rr(-0.06, 0.06), 0);
+  for (const s of [-1, 1]) K.metal(LP.box(), 0x8a929c, x0 + s * 0.46, F + 0.1, (z0 + z1) / 2, 0.07, 0.08, z1 - z0);
+  const y = F + 0.55;
+  K.add(BOX_T, 0x6e4a32, x0, y, cartZ, 0.6 / 0.707, 0.7, 0.9 / 0.707).add(LP.cbox(1.42, 0.07, 2.1, 0.02), FC.steel, x0, F + 0.88, cartZ).add(LP.cbox(1.3, 0.06, 1.94, 0.02), FC.steel, x0, F + 0.38, cartZ);
+  for (const a of [-1, 1]) for (const b of [-1, 1]) K.add(LP.cyl(8), FC.dark, x0 + a * 0.46, F + 0.27, cartZ + b * 0.55, 0.13, 0.08, 0.13, 0, 0, Math.PI / 2).metal(LP.cyl(6), FC.chrome, x0 + a * 0.51, F + 0.27, cartZ + b * 0.55, 0.05, 0.03, 0.05, 0, 0, Math.PI / 2);
+  for (let i = 0; i < 7; i++) K.add(LP.ico(0), new THREE.Color(0x7a7268).multiplyScalar(0.8 + R() * 0.35), x0 + rr(-0.4, 0.4), F + 0.93 + rr(0, 0.08), cartZ + rr(-0.7, 0.7), rr(0.16, 0.24));
+  for (let i = 0; i < 3; i++) K.metal(LP.ico(0), 0xf0c040, x0 + rr(-0.35, 0.35), F + 1.04, cartZ + rr(-0.6, 0.6), rr(0.08, 0.12));
+  LP.bake(K);
+}
 
 // ---------- world layout ----------
 const PT = {
@@ -1259,7 +1621,7 @@ function buildHub() {
   deco(new THREE.TorusGeometry(1.1, 0.05, 6, 32).rotateX(Math.PI / 2), 'glowB', 0, 0.05, 7);
   // a few crates and consoles against the walls
   crate(-15.4, 0, 6.5, 1.1); crate(-15.4, 0, 7.7, 1.0); crate(-15.45, 1.1, 7.0, 0.9); crate(15.4, 0, -12, 1.1); crate(14.3, 0, -12.2, 0.9);
-  for (const z of [-11, -7]) { bx(-16.2, 0, z - 0.7, -15.4, 1.0, z + 0.7, 'dark'); bx(-15.42, 0.75, z - 0.6, -15.38, 1.0, z + 0.6, 'glowG', { col: false }); }
+  for (const z of [-11, -7]) { bx(-16.2, 0, z - 0.7, -15.4, 1.0, z + 0.7, null, { s: 'metal' }); labConsole(-15.8, z, Math.PI / 2); }
   // mine hole: fence + shaft
   bx(-2.3, 0, 10.7, -2.1, 0.5, 15.3, 'metal'); bx(2.1, 0, 10.7, 2.3, 0.5, 15.3, 'metal'); bx(-2.3, 0, 15.1, 2.3, 0.5, 15.3, 'metal');
   bx(-2.3, 0, 10.7, -1.1, 0.5, 10.9, 'metal'); bx(1.1, 0, 10.7, 2.3, 0.5, 10.9, 'metal');
@@ -1270,15 +1632,30 @@ function buildHub() {
     bx(-2, y, 11, -1.86, y + 0.22, 15, 'wood'); bx(1.86, y, 11, 2, y + 0.22, 15, 'wood');
     bx(-2, y - 1.1, 11, 2, y - 0.88, 11.14, 'wood'); bx(-2, y - 1.1, 14.86, 2, y - 0.88, 15, 'wood');
   }
-  // shop stall (north-east, facing spawn)
-  bx(4.9, 0, -9.9, 13.1, 2.4, -9.6, 'wood'); bx(4.6, 0, -9.9, 4.9, 2.4, -8.2, 'wood'); bx(13.1, 0, -9.9, 13.4, 2.4, -8.2, 'wood');
-  for (const h of [0.15, 0.7, 1.25]) bx(4.9, h - 0.06, -9.6, 13.1, h, -8.6, 'wood', { vary: true });
-  bx(4.4, 2.4, -10.1, 13.6, 2.55, -7.9, 'red');
-  for (let x = 4.5; x < 13.5; x += 0.8) bx(x, 2.25, -8.0, x + 0.4, 2.45, -7.9, 'white', { col: false });
-  // mirror wall
-  bx(2.2, 0, -9.95, 4.6, 2.45, -9.62, 'wood');
-  // board wall
-  bx(-9.95, 0, -6.6, -9.62, 3.3, -2.0, 'wood');
+  // shop stall (north-east, facing spawn): plank wall, posts, shelves, striped awning with a scalloped edge
+  bx(4.9, 0, -9.9, 13.1, 2.4, -9.6, null, { s: 'wood' }); bx(4.6, 0, -9.9, 4.9, 2.4, -8.2, null, { s: 'wood' }); bx(13.1, 0, -9.9, 13.4, 2.4, -8.2, null, { s: 'wood' });
+  for (const h of [0.15, 0.7, 1.25]) bx(4.9, h - 0.06, -9.6, 13.1, h, -8.6, null, { s: 'wood' });
+  bx(4.4, 2.4, -10.1, 13.6, 2.55, -7.9, null, { s: 'wood' });
+  { const K = LP.kit(), WD = 0x5e3d22, HALF_DISC = new THREE.CylinderGeometry(1, 1, 1, 6, 1, false, -Math.PI / 2, Math.PI);
+    for (let i = 0; i < 20; i++) K.add(LP.cbox(0.41, 2.4, 0.3, 0.02), i % 2 ? 0x9a6a3e : 0x8a5c33, 5.105 + i * 0.41, 1.2, -9.75);
+    for (const x of [4.75, 13.25]) K.add(LP.cbox(0.3, 2.5, 1.7, 0.04), WD, x, 1.25, -9.05);
+    for (const h of [0.15, 0.7, 1.25]) K.add(LP.cbox(8.2, 0.06, 1.0, 0.015), 0xb07a45, 9, h - 0.03, -9.1).add(LP.box(), WD, 9, h + 0.005, -8.61, 8.2, 0.05, 0.03);
+    for (let i = 0; i < 12; i++) { const x = 4.4 + (i + 0.5) * (9.2 / 12), c = i % 2 ? 0xffffff : 0xd8302a; K.add(LP.box(), c, x, 2.55, -9.0, 9.2 / 12, 0.08, 2.4, 0.12, 0, 0).add(HALF_DISC, c, x, 2.41, -7.8, 0.383, 0.05, 0.24, Math.PI / 2 + 0.12, 0, 0); }
+    LP.bake(K); }
+  // mirror wall: dark backing, frame and bulbs
+  bx(2.2, 0, -9.95, 4.6, 2.45, -9.62, null, { s: 'wood' });
+  { const K = LP.kit().add(LP.cbox(2.44, 2.85, 0.3, 0.05), 0x2b2f36, 3.4, 1.425, -9.79), F = 0x3d434c;
+    K.add(LP.cbox(2.44, 0.12, 0.08, 0.02), F, 3.4, 2.27, -9.62).add(LP.cbox(2.44, 0.12, 0.08, 0.02), F, 3.4, 0.13, -9.62).add(LP.cbox(0.12, 2.26, 0.08, 0.02), F, 2.24, 1.2, -9.62).add(LP.cbox(0.12, 2.26, 0.08, 0.02), F, 4.56, 1.2, -9.62);
+    for (let i = 0; i < 6; i++) K.glow(LP.ico(1), 0xfff2c8, 2.45 + i * 0.38, 2.27, -9.575, 0.04);
+    for (let i = 0; i < 4; i++) for (const x of [2.24, 4.56]) K.glow(LP.ico(1), 0xfff2c8, x, 0.55 + i * 0.45, -9.575, 0.04);
+    LP.bake(K); }
+  // server board: a framed screen on two feet
+  bx(-9.95, 0, -6.6, -9.62, 3.3, -2.0, null, { s: 'metal' });
+  { const K = LP.kit().add(LP.cbox(0.26, 2.8, 4.62, 0.05), 0x2b2f36, -9.79, 1.75, -4.3), F = 0x3d434c;
+    K.add(LP.cbox(0.08, 0.1, 4.5, 0.02), F, -9.63, 3.05, -4.3).add(LP.cbox(0.08, 0.1, 4.5, 0.02), F, -9.63, 0.45, -4.3).add(LP.cbox(0.08, 2.7, 0.1, 0.02), F, -9.63, 1.75, -6.5).add(LP.cbox(0.08, 2.7, 0.1, 0.02), F, -9.63, 1.75, -2.1);
+    for (const z of [-6.2, -2.4]) K.add(LP.cbox(0.7, 0.36, 0.34, 0.04), 0x23262c, -9.7, 0.18, z);
+    K.glow(LP.box(), 0x58d0ff, -9.6, 3.12, -4.3, 0.03, 0.03, 4.2);
+    LP.bake(K); }
   // signs
   placeObj(makeSign('THE LAB', 4.2, 1.1, '#15201f', '#7dffb0', 'Grab scraps · dodge monsters', '#2f9e6b').mesh, 0, 4.7, -16.45);
   placeObj(makeSign('BE THE MONSTER', 4.2, 1.1, '#250d0f', '#ff6b5a', 'Hunt or survive · level up', '#ff3a30').mesh, 16.45, 4.7, 0, -Math.PI / 2);
@@ -1300,20 +1677,34 @@ function drawSafetyBoard(g, w, h) {
 }
 
 function tube(x, z, broken) {
-  cyl(x, z, 0, 0.3, 0.75, 'metal', false, 14); cyl(x, z, 2.9, 3.4, 0.75, 'metal', false, 14);
+  // specimen tube: metal base and cap, glass, glowing liquid, a curled-up creature
   colAdd({ t: 2, x, z, r: 0.72, y0: 0, y1: 3.4, s: 'metal' });
-  cyl(x, z, 3.4, 4.0, 0.12, 'metal', false, 8);
+  const K = LP.kit(), M1 = 0x5d6772, M2 = 0x3b424b, C = 0x1d2a22;
+  K.metal(LP.cyl(10), M1, 0, 0.15, 0, 0.76, 0.3, 0.76).metal(LP.cyl(10), M2, 0, 0.33, 0, 0.7, 0.06, 0.7).glow(LP.cyl(10), 0x5cff8a, 0, 0.26, 0, 0.765, 0.035, 0.765);
+  K.metal(LP.cyl(10), M1, 0, 3.15, 0, 0.76, 0.5, 0.76).metal(LP.cyl(10), M2, 0, 2.87, 0, 0.7, 0.06, 0.7).metal(LP.cyl(8), M2, 0, 3.5, 0, 0.42, 0.2, 0.42);
+  for (const a of [0.5, 2.6, 4.7]) K.metal(LP.cyl(6), M2, Math.cos(a) * 0.71, 1.6, Math.sin(a) * 0.71, 0.04, 2.6, 0.04);
   if (!broken) {
-    cyl(x, z, 0.3, 2.9, 0.66, 'glass', false, 16); cyl(x, z, 0.32, 2.55, 0.6, 'liquid', false, 14);
-    rock(x, 1.35, z, 0.32, 'dark', false, { sy: 2.2, rough: 0.5 });
-    rock(x, 2.0, z, 0.22, 'dark', false, { rough: 0.4 });
+    cyl(x, z, 0.36, 2.84, 0.66, 'glass', false, 10); cyl(x, z, 0.36, 2.55, 0.6, 'liquid', false, 10);
+    K.add(LP.ico(1), C, 0, 1.3, 0.05, 0.26, 0.4, 0.22).add(LP.ico(1), C, 0, 1.84, -0.04, 0.2, 0.18, 0.19);
+    for (const s of [-1, 1]) { K.glow(LP.ico(0), 0xe6ff3a, s * 0.07, 1.88, -0.21, 0.035); K.add(LP.talon(0.3, 0.05, 1.4), C, s * 0.18, 1.45, -0.1, 1, 1, 1, 0.3, -s * 0.4, 0); }
+    for (let i = 0; i < 7; i++) K.glow(LP.ico(0), 0xc9ffd8, Math.cos(i * 2.4) * 0.38, 0.6 + i * 0.27, Math.sin(i * 2.4) * 0.38, 0.025 + (i % 3) * 0.01);
   } else {
     for (let i = 0; i < 6; i++) rock(x + rr(-1.3, 1.3), 0.05, z + rr(-1.3, 1.3), rr(0.06, 0.16), 'glass', false, { detail: 0 });
+    for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU, h = rr(0.15, 0.5); deco(new THREE.ConeGeometry(0.1, h, 3), 'glass', x + Math.cos(a) * 0.6, 0.36 + h / 2, z + Math.sin(a) * 0.6); }
     bx(x - 1.4, 0, z - 1.4, x + 1.4, 0.008, z + 1.4, 'liquid', { col: false });
     bx(x - 1.6, 0, z - 1.6, x + 1.6, 0.004, z + 1.6, 'hazard', { col: false });
   }
+  LP.bake(K, x, 0, z, Math.atan2(x, z));
 }
-function crate(x, y, z, s = 1, mk = 'crate') { bx(x - s / 2, y, z - s / 2, x + s / 2, y + s, z + s / 2, mk, { vary: true }); }
+function crate(x, y, z, s = 1) {
+  // wooden crate: panel box, dark frame on every edge, a brace across each side
+  bx(x - s / 2, y, z - s / 2, x + s / 2, y + s, z + s / 2, null, { s: 'wood' });
+  const v = 0.84 + R() * 0.16, base = new THREE.Color(0xb98049).multiplyScalar(v), dark = new THREE.Color(0x734a28).multiplyScalar(v), t = s * 0.12, h = s / 2, e = h - t / 2;
+  const K = LP.kit().add(LP.box(), base, 0, h, 0, s * 0.96, s * 0.96, s * 0.96);
+  for (const a of [-1, 1]) for (const b of [-1, 1]) K.add(LP.box(), dark, a * e, h, b * e, t, s, t).add(LP.box(), dark, 0, h + a * e, b * e, s, t, t).add(LP.box(), dark, a * e, h + b * e, 0, t, t, s);
+  for (const b of [-1, 1]) K.add(LP.box(), dark, 0, h, b * (h - t * 0.25), s * 1.2, t * 0.85, t * 0.5, 0, 0, Math.PI / 4).add(LP.box(), dark, b * (h - t * 0.25), h, 0, t * 0.5, t * 0.85, s * 1.2, Math.PI / 4, 0, 0);
+  LP.bake(K, x, y, z);
+}
 
 function buildLab() {
   R = mulberry(404);
@@ -1333,17 +1724,12 @@ function buildLab() {
   for (const x of [-9.95, 9.95]) for (const z of [-24, -31, -37]) bx(x - 0.06, 3.3, z - 0.15, x + 0.06, 3.55, z + 0.15, 'glowR', { col: false });
   pipe('z', -22, -38, 3.72, -9.6, 0.13); pipe('z', -22, -38, 3.72, 9.6, 0.13); pipe('z', -22, -38, 3.55, -9.25, 0.08, 'hazard'); pipe('x', -10, 10, 3.78, -29.5, 0.1);
   // tables
-  for (const [x, z] of [[-4.5, -26.5], [4.5, -26.5], [-4.5, -32.5], [4.5, -32.5]]) {
-    bx(x - 1.4, 0.5, z - 0.6, x + 1.4, 0.6, z + 0.6, 'metal');
-    for (const [a, b] of [[-1.25, -0.5], [1.25, -0.5], [-1.25, 0.5], [1.25, 0.5]]) bx(x + a - 0.06, 0, z + b - 0.06, x + a + 0.06, 0.5, z + b + 0.06, 'dark', { col: false });
-    for (let i = 0; i < 3; i++) cyl(x + rr(-1.1, 1.1), z + rr(-0.4, 0.4), 0.6, 0.6 + rr(0.12, 0.25), rr(0.04, 0.07), i % 2 ? 'liquid' : 'glowG', false, 8);
-    bx(x - 0.3, 0.6, z - 0.15, x + 0.3, 0.95, z - 0.1, 'dark', { col: false }); bx(x - 0.26, 0.64, z - 0.1, x + 0.26, 0.91, z - 0.095, 'glowB', { col: false });
-  }
+  for (const [x, z] of [[-4.5, -26.5], [4.5, -26.5], [-4.5, -32.5], [4.5, -32.5]]) labTable(x, z);
   // containment tubes
   tube(-8.9, -25, false); tube(-8.9, -29.8, true); tube(-8.9, -34.4, false);
   tube(8.9, -25, false); tube(8.9, -29.8, false); tube(8.9, -34.4, true);
   // server racks
-  for (let x = -9.6; x < -5; x += 1.1) { bx(x, 0, -37.9, x + 1, 2.4, -37.1, 'dark'); for (let k = 0; k < 6; k++) bx(x + 0.1 + (k % 3) * 0.28, 0.4 + Math.floor(k / 3) * 0.9, -37.12, x + 0.18 + (k % 3) * 0.28, 0.46 + Math.floor(k / 3) * 0.9, -37.09, k % 2 ? 'glowB' : 'glowG', { col: false }); }
+  for (let x = -9.6; x < -5; x += 1.1) serverRack(x + 0.5, -37.5);
   crate(7.5, 0, -36.8, 1.1); crate(8.8, 0, -36.8, 1.1); crate(8.1, 1.1, -36.8, 1.0);
   // back rooms
   bx(-10.5, -0.3, -48.5, 10.5, 0, -38.25, 'labfloor');
@@ -1357,8 +1743,7 @@ function buildLab() {
     if (LAB_SCRAP_SPOTS.some((p) => Math.hypot(p[0] - x, p[2] - z) < 1.4) || (x > -1.9 && z > -45.6 && z < -42.4)) continue;
     crate(x, 0, z, s);
   }
-  cyl(5, -45.5, 0, 2.6, 1.2, 'metal', true, 16); cyl(5, -45.5, 0.4, 2.2, 1.25, 'glowG', false, 16);
-  for (const a of [0, 1, 2, 3]) cyl(5 + Math.cos(a * 1.57) * 1.25, -45.5 + Math.sin(a * 1.57) * 1.25, 0, 2.6, 0.16, 'hazard', false, 8);
+  generator(5, -45.5);
   crate(8.6, 0, -40, 1.2); crate(2, 0, -47.2, 1.0);
   placeObj(makeSign('CONTAINMENT BREACH', 3.2, 0.5, '#3a0b0b', '#ff4a3d').mesh, 0, 3.6, -22.28, Math.PI);
   placeObj(makeSign('SPECIMEN STORAGE', 2.6, 0.45, '#1d2a2b', '#bfeee0').mesh, -5.25, 3.25, -38.0, Math.PI);
@@ -1373,15 +1758,23 @@ function makeCage(cx, cz) {
   cols.push(bx(cx - r, 0, cz + r - 0.08, cx + r, h, cz + r + 0.08, null, { dyn: true }));
   cols.push(bx(cx - r - 0.08, 0, cz - r, cx - r + 0.08, h, cz + r, null, { dyn: true }));
   cols.push(bx(cx + r - 0.08, 0, cz - r, cx + r + 0.08, h, cz + r, null, { dyn: true }));
-  bx(cx - r - 0.12, h, cz - r - 0.12, cx + r + 0.12, h + 0.16, cz + r + 0.12, 'hazard');
-  for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) cyl(cx + a * r, cz + b * r, 0, h, 0.09, 'metal', true, 8);
-  const parts = [];
-  for (let k = -r + 0.25; k < r; k += 0.28) {
-    for (const [x, z] of [[cx + k, cz - r], [cx + k, cz + r], [cx - r, cz + k], [cx + r, cz + k]]) parts.push(new THREE.CylinderGeometry(0.03, 0.03, h, 6).translate(x, h / 2, z));
+  bx(cx - r - 0.12, h, cz - r - 0.12, cx + r + 0.12, h + 0.16, cz + r + 0.12, null, { s: 'metal' });
+  // frame: hazard-striped roof beams, chunky corner posts with bolts, warning lights on top
+  const K = LP.kit();
+  for (const s of [-1, 1]) for (let i = 0; i < 8; i++) { const u = -r - 0.12 + (i + 0.5) * ((2 * r + 0.24) / 8), c = i % 2 ? FC.dark : FC.hz; K.add(LP.box(), c, u, h + 0.08, s * r, (2 * r + 0.24) / 8, 0.16, 0.24).add(LP.box(), c, s * r, h + 0.08, u, 0.24, 0.16, (2 * r + 0.24) / 8); }
+  for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    colAdd({ t: 2, x: cx + a * r, z: cz + b * r, r: 0.12, y0: 0, y1: h, s: 'metal' });
+    K.add(LP.cbox(0.24, h, 0.24, 0.04), FC.steel, a * r, h / 2, b * r).add(LP.cbox(0.34, 0.12, 0.34, 0.03), FC.dark2, a * r, 0.06, b * r).add(LP.cbox(0.3, 0.1, 0.3, 0.03), FC.dark2, a * r, h + 0.21, b * r).glow(LP.ico(1), 0xff3a30, a * r, h + 0.32, b * r, 0.07);
+    for (const y of [0.5, 1.2, 1.9]) K.metal(LP.ico(0), FC.chrome, a * r - a * 0.125, y, b * r, 0.025).metal(LP.ico(0), FC.chrome, a * r, y, b * r - b * 0.125, 0.025);
   }
-  const mesh = new THREE.Mesh(mergeGeometries(parts, false), pm(0x9aa3ad)); scene.add(mesh);
-  bx(cx - r, 0, cz - r, cx + r, 0.012, cz + r, 'hazard', { col: false });
-  const c = { cols, mesh, x: cx, z: cz }; CAGES.push(c); return c;
+  LP.bake(K, cx, 0, cz);
+  LP.bake(LP.kit().add(LP.box(), FC.hz, 0, 0.006, 0, 2 * r, 0.012, 2 * r).add(LP.box(), FC.dark, 0, 0.008, 0, 2 * r - 0.3, 0.012, 2 * r - 0.3), cx, 0, cz);
+  // bars (drop into the floor when the round starts): round bars with two cross rails
+  const B = LP.kit();
+  for (let k = -r + 0.25; k < r - 0.1; k += 0.28) for (const [x, z] of [[k, -r], [k, r], [-r, k], [r, k]]) B.metal(LP.cyl(6), 0x9aa3ad, x, h / 2, z, 0.032, h - 0.02, 0.032);
+  for (const y of [0.35, h - 0.3]) for (const s of [-1, 1]) B.metal(LP.box(), 0x7a838d, 0, y, s * r, 2 * r - 0.2, 0.06, 0.05).metal(LP.box(), 0x7a838d, s * r, y, 0, 0.05, 0.06, 2 * r - 0.2);
+  const mesh = B.build(); mesh.position.set(cx, 0, cz); const mg = new THREE.Group(); mg.add(mesh); scene.add(mg);
+  const c = { cols, mesh: mg, x: cx, z: cz }; CAGES.push(c); return c;
 }
 
 // ---------- Be the Monster: lobby, pick room, Facility, Backrooms, School ----------
@@ -1411,7 +1804,7 @@ function buildFacility() {
   for (let x = 36; x < 80; x += 8) for (const z of [-12, 0, 12]) bx(x - 0.3, 6.88, z - 1.2, x + 0.3, 6.96, z + 1.2, (x / 8) % 2 ? 'glowR' : 'glowW', { col: false });
   for (const x of [42, 58, 70]) for (const z of [-16, 16]) bx(x - 0.5, 0, z - 0.5, x + 0.5, 7, z + 0.5, 'metal');
   // reactor
-  cyl(55, 0, 0, 5.2, 2.4, 'metal', true, 20); cyl(55, 0, 1.4, 3.6, 2.46, 'glowG', false, 20); cyl(55, 0, 5.2, 7, 0.6, 'metal', false, 12);
+  reactor(55, 0);
   bx(51.5, 0, -3.5, 58.5, 0.01, 3.5, 'hazard', { col: false });
   // catwalks + stairs
   for (const s of [-1, 1]) {
@@ -1424,7 +1817,7 @@ function buildFacility() {
   wall('x', 47, -22.3, -9, 0, 4.5, 0.4, 'metal', [[-19, -16.5, 2.8]]);
   wall('z', 9, 60, 76, 0, 4.5, 0.4, 'metal', [[66, 69, 2.8]]);
   const cont = [[40, -6, 0, 0x9c2b22], [44, 9, 1, 0x2b5d9c], [63, -11, 0, 0x2d7a3b], [67, 4, 1, 0xc98a1f], [72, -19, 0, 0x6b2d9c], [37, 19, 0, 0x2b8c8c]];
-  for (const [x, z, rot, c] of cont) { const a = rot ? 1.2 : 3, b = rot ? 3 : 1.2; bx(x - a, 0, z - b, x + a, 2.6, z + b, 'metal', { tint: new THREE.Color(c) }); }
+  for (const [x, z, rot, c] of cont) { const a = rot ? 1.2 : 3, b = rot ? 3 : 1.2; bx(x - a, 0, z - b, x + a, 2.6, z + b, null, { s: 'metal' }); container(x, z, rot ? Math.PI / 2 : 0, c); }
   for (let i = 0; i < 14; i++) { const x = rr(36, 78), z = rr(-21, 21); if (Math.abs(z) < 3 && x > 50 && x < 60) continue; if (x > 72 && Math.abs(z) < 11) continue; const s = rr(0.9, 1.3); crate(x, 0, z, s); }
   pipe('x', 30.5, 80, 6.4, -24.6, 0.18); pipe('x', 30.5, 80, 6.4, 24.6, 0.18); pipe('z', -25, 25, 6.5, 79.6, 0.15, 'hazard');
   makeCage(31.9, 0);
@@ -1488,30 +1881,36 @@ function buildSchool() {
   wall('x', 163, 65, 81, 0, H, T, 'schoolwall', [[72, 74.2, 2.6]]); wall('x', 169, 65, 81, 0, H, T, 'schoolwall', [[72, 74.2, 2.6]]);
   for (const x of [146, 185]) { wall('x', x, 89, 105, 0, H, T, 'schoolwall'); wall('x', x, 65, 81, 0, H, T, 'schoolwall'); }
   // lockers along hallway A
-  for (let x = 130.2; x < 199.5; x += 0.95) {
-    const inDoor = doorsS.some(([a, b]) => x + 0.95 > a - 0.1 && x < b + 0.1); if (inDoor) continue;
-    bx(x, 0, 81.15, x + 0.9, 1.9, 81.6, 'locker'); bx(x, 0, 88.4, x + 0.9, 1.9, 88.85, 'locker');
-  }
+  { const L = [];
+    for (let x = 130.2; x < 199.5; x += 0.95) {
+      const inDoor = doorsS.some(([a, b]) => x + 0.95 > a - 0.1 && x < b + 0.1); if (inDoor) continue;
+      bx(x, 0, 81.15, x + 0.9, 1.9, 81.6, null, { s: 'metal' }); bx(x, 0, 88.4, x + 0.9, 1.9, 88.85, null, { s: 'metal' });
+      L.push([x + 0.45, 0, 81.375, 0, tint(0.86 + R() * 0.14)], [x + 0.45, 0, 88.625, Math.PI, tint(0.86 + R() * 0.14)]);
+    }
+    LP.stamp(lockerKit(), L); }
   // classrooms
   const rooms = [[130, 146, 89, 105, 1], [146, 163, 89, 105, 1], [169, 185, 89, 105, 1], [185, 200, 89, 105, 1], [130, 146, 65, 81, -1], [146, 163, 65, 81, -1], [169, 185, 65, 81, -1], [185, 200, 65, 81, -1]];
+  const DESKS = [[], [], []], TDESKS = [];
   for (const [x0, x1, z0, z1, side] of rooms) {
     const cx = (x0 + x1) / 2, far = side > 0 ? z1 : z0;
     for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
       const dx = cx - 4 + c * 4, dz = (side > 0 ? z0 + 5 : z1 - 5) + side * r * 3;
-      bx(dx - 0.45, 0, dz - 0.35, dx + 0.45, 0.5, dz + 0.35, 'wood', { vary: true });
-      bx(dx - 0.25, 0, dz + side * -0.55 - 0.2, dx + 0.25, 0.28, dz + side * -0.55 + 0.2, 'dark');
+      bx(dx - 0.45, 0, dz - 0.35, dx + 0.45, 0.5, dz + 0.35, null, { s: 'wood' });
+      bx(dx - 0.25, 0, dz + side * -0.55 - 0.2, dx + 0.25, 0.32, dz + side * -0.55 + 0.2, null, { s: 'metal' });
+      DESKS[Math.floor(R() * 3)].push([dx, 0, dz, side > 0 ? 0 : Math.PI]);
     }
-    bx(cx - 0.9, 0, far - side * 2.2 - 0.45, cx + 0.9, 0.62, far - side * 2.2 + 0.45, 'wood');
+    bx(cx - 0.9, 0, far - side * 2.2 - 0.45, cx + 0.9, 0.62, far - side * 2.2 + 0.45, null, { s: 'wood' }); TDESKS.push([cx, 0, far - side * 2.2, side > 0 ? 0 : Math.PI]);
     const board = makePanel(4.4, 1.5, 512, 175, (g, w, h) => { g.fillStyle = '#244a35'; g.fillRect(0, 0, w, h); g.strokeStyle = '#8a6a3a'; g.lineWidth = 10; g.strokeRect(0, 0, w, h); g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = 3; g.font = `600 30px ${FONT}`; g.fillStyle = 'rgba(255,255,255,.8)'; g.fillText(['2 + 2 = 4', 'NO RUNNING', 'MONKE MATH', 'HOMEWORK DUE', 'E = mc²', 'BANANAS 101', 'QUIET PLEASE', 'PROJECT FRIDAY'][Math.floor(R() * 8)], 30, 60); g.beginPath(); g.moveTo(30, 110); g.bezierCurveTo(150, 80, 260, 150, 470, 100); g.stroke(); });
     placeObj(board.mesh, cx, 1.7, far - side * (T / 2 + 0.02), side > 0 ? Math.PI : 0);
   }
+  LP.stamp(deskKit(0x3f72b8, 0xc0392b), DESKS[0]); LP.stamp(deskKit(0xf2994a, 0), DESKS[1]); LP.stamp(deskKit(0x2d9a5a, 0x3f72b8), DESKS[2]); LP.stamp(teacherDeskKit(), TDESKS);
   // gym: bleachers + hoops
-  for (let i = 0; i < 3; i++) bx(140, 0, 117 + i, 190, 0.5 * (3 - i), 118 + i, 'wood');
-  for (const [x, s] of [[130.6, 1], [199.4, -1]]) { bx(x - 0.1, 0, 112.4, x + 0.1, 3.2, 112.6, 'metal'); bx(x + s * 0.1, 2.6, 111.5, x + s * 0.2, 3.5, 113.5, 'white'); deco(new THREE.TorusGeometry(0.28, 0.025, 6, 20).rotateX(Math.PI / 2), 'red', x + s * 0.55, 2.95, 112.5); }
+  { const K = LP.kit(); for (let i = 0; i < 3; i++) { const h = 0.5 * (i + 1); bx(140, 0, 117 + i, 190, h, 118 + i, null, { s: 'wood' }); K.add(LP.box(), FC.steel2, 165, h / 2 - 0.04, 117.5 + i, 50, h - 0.08, 1).add(LP.cbox(50.1, 0.09, 1.04, 0.025), i % 2 ? 0xc99a5e : 0xb98a50, 165, h - 0.045, 117.5 + i); } for (const x of [139.95, 190.05]) K.add(LP.box(), FC.steel, x, 0.75, 118.5, 0.1, 1.5, 3); LP.bake(K); }
+  for (const [x, s] of [[130.6, 1], [199.4, -1]]) { bx(x - 0.1, 0, 112.4, x + 0.1, 3.2, 112.6, null, { s: 'metal' }); bx(x + s * 0.1, 2.6, 111.5, x + s * 0.2, 3.5, 113.5, null, { s: 'metal' }); LP.bake(hoopKit(), x, 0, 112.5, s > 0 ? 0 : Math.PI); }
   bx(164.9, 0, 105.5, 165.1, 0.02, 119.5, 'white', { col: false }); deco(new THREE.TorusGeometry(2.4, 0.06, 6, 40).rotateX(Math.PI / 2), 'white', 165, 0.02, 112.5);
   // cafeteria tables
-  for (let x = 137; x < 196; x += 9) for (const z of [55, 60]) { if (x > 160 && x < 172) continue; bx(x - 3, 0, z - 0.55, x + 3, 0.55, z + 0.55, 'white', { tint: new THREE.Color(0xd9e3ea) }); bx(x - 3, 0, z - 1.25, x + 3, 0.3, z - 0.9, 'dark'); bx(x - 3, 0, z + 0.9, x + 3, 0.3, z + 1.25, 'dark'); }
-  bx(134, 0, 50.1, 160, 0.95, 51.3, 'metal');
+  for (let x = 137; x < 196; x += 9) for (const z of [55, 60]) { if (x > 160 && x < 172) continue; bx(x - 3, 0, z - 0.55, x + 3, 0.55, z + 0.55, null, { s: 'wood' }); bx(x - 3, 0, z - 1.25, x + 3, 0.3, z - 0.9, null, { s: 'metal' }); bx(x - 3, 0, z + 0.9, x + 3, 0.3, z + 1.25, null, { s: 'metal' }); cafTable(x, z); }
+  bx(134, 0, 50.1, 160, 0.95, 51.3, null, { s: 'metal' }); servingCounter(147, 50.7, 26);
   // lights
   for (let x = 134; x < 200; x += 6) for (let z = 54; z < 104; z += 6) bx(x - 0.6, H - 0.04, z - 0.3, x + 0.6, H - 0.01, z + 0.3, 'glowW', { col: false });
   for (let x = 136; x < 200; x += 8) bx(x - 0.5, 5.9, 111.5, x + 0.5, 5.98, 113.5, 'glowW', { col: false });
@@ -1551,7 +1950,7 @@ function buildPool() {
   wall('x', -62.25, 21.5, 36.5, 0, 4, 0.5, 'tile'); wall('x', -41.75, 21.5, 36.5, 0, 4, 0.5, 'tile');
   wall('z', 21.75, -62.5, -41.5, 0, 4, 0.5, 'tile'); wall('z', 36.25, -62.5, -41.5, 0, 4, 0.5, 'tile');
   for (let x = -59; x < -43; x += 4) bx(x - 0.5, 3.92, 28.5, x + 0.5, 3.98, 29.5, 'glowB', { col: false });
-  for (const z of [25, 33]) bx(-58, 0, z - 0.35, -46, 0.42, z + 0.35, 'tile');
+  for (const z of [25, 33]) { bx(-58, 0, z - 0.35, -46, 0.42, z + 0.35, null, { s: 'tile' }); LP.bake(LP.kit().add(LP.cbox(12, 0.32, 0.6, 0.04), 0xe9f2f2, 0, 0.16, 0).add(LP.cbox(12.04, 0.1, 0.72, 0.035), 0x3fd3d6, 0, 0.37, 0), -52, 0, z); }
   bx(-56, -0.3, 27.5, -48, 0.02, 31.5, 'glowB', { col: false, tint: new THREE.Color(0.25, 0.45, 0.6) });
   placeObj(makeSign('SPLASHED', 3.2, 0.7, '#0b1a2a', '#7fd3ff', 'Wait here until the run ends', '#3fd3d6').mesh, -52, 3.2, 22.02);
   ZONES.push({ name: 'Splashed room', env: 'dead', key: 'dsdead', min: [-62.6, -1, 21.4], max: [-41.4, 5, 36.6] });
@@ -1645,15 +2044,17 @@ function buildMine() {
   const drips = (xa, xb, za, zb, yc, n) => { for (let i = 0; i < n; i++) deco(new THREE.ConeGeometry(rr(0.12, 0.3), rr(0.5, 1.4), 6).rotateX(Math.PI), 'rock', rr(xa, xb), yc - 0.4, rr(za, zb)); };
   rim(-7, 7, 7, 21, F, 16); rim(-23, -13, 6, 22, F, 16); rim(13, 25, 6, 22, F, 16); rim(-8, 8, 27, 39, F, 16); rim(14.5, 28, 26, 42, FD, 18);
   drips(-6.5, 6.5, 7.5, 20.5, -14, 16); drips(-22.5, -13.5, 6.5, 21.5, -13.5, 14); drips(13.5, 24.5, 6.5, 21.5, -13, 14); drips(-7.5, 7.5, 27.5, 38.5, -14, 14); drips(14.5, 27.5, 26.5, 41.5, -15, 16);
-  for (const [x, z] of [[-6.6, 8], [6.6, 8], [-6.6, 20.2], [6.6, 20.2]]) { bx(x - 0.15, F, z - 0.15, x + 0.15, -14, z + 0.15, 'wood'); }
-  bx(-7, -14.6, 7.9, 7, -14.3, 8.2, 'wood', { col: false }); bx(-7, -14.6, 19.9, 7, -14.3, 20.2, 'wood', { col: false });
+  { const K = LP.kit(), WD = 0x7a5230;
+    for (const [x, z] of [[-6.6, 8], [6.6, 8], [-6.6, 20.2], [6.6, 20.2]]) { bx(x - 0.15, F, z - 0.15, x + 0.15, -14, z + 0.15, null, { s: 'wood' }); K.add(LP.cbox(0.3, -14 - F, 0.3, 0.05), WD, x, (F - 14) / 2, z); }
+    for (const z of [8.05, 20.05]) { K.add(LP.cbox(14, 0.3, 0.3, 0.05), WD, 0, -14.45, z); for (const s of [-1, 1]) K.add(LP.cbox(0.16, 1.27, 0.16, 0.03), 0x6b4728, s * 6.15, -14.95, z, 1, 1, 1, 0, 0, s * 0.785).metal(LP.box(), 0x3b424b, s * 6.6, -14.45, z, 0.34, 0.12, 0.34); }
+    LP.bake(K); }
+  const LAMPS = [];
   for (const [x, y, z] of [[-6.4, -16.5, 8.4], [6.4, -16.5, 8.4], [-6.4, -16.5, 19.8], [6.4, -16.5, 19.8], [-7.6, -16.5, 32], [7.6, -16.5, 30], [0, -16.6, 38.7], [-22.6, -16.5, 10], [-22.6, -16.5, 18], [-13.6, -16.2, 8]]) {
-    bx(x - 0.12, y, z - 0.12, x + 0.12, y + 0.3, z + 0.12, 'glowY', { col: false });
+    LAMPS.push([x, y, z, R() * 3]);
   }
+  LP.stamp(lanternKit(), LAMPS);
   // minecart + rails in A
-  for (let z = 8; z < 20; z += 0.6) bx(-5.2, F, z, -3.8, F + 0.05, z + 0.15, 'wood', { col: false });
-  bx(-5.0, F, 8, -4.92, F + 0.09, 20, 'metal', { col: false }); bx(-4.08, F, 8, -4.0, F + 0.09, 20, 'metal', { col: false });
-  bx(-5.1, F + 0.15, 15.5, -3.9, F + 0.9, 17.3, 'metal'); bx(-5.0, F + 0.9, 15.6, -4.0, F + 1.05, 17.2, 'rock', { col: false });
+  bx(-5.1, F + 0.15, 15.5, -3.9, F + 0.9, 17.3, null, { s: 'metal' }); mineTrack(-4.5, F, 8, 20, 16.4);
   // crystals in B
   for (let i = 0; i < 26; i++) {
     const x = rr(13.6, 24.6), z = rr(6.4, 21.6); const h = rr(0.5, 1.6);
@@ -2105,40 +2506,150 @@ function drawTag(tag, name, color, sub) {
   tag.tex.needsUpdate = true;
 }
 
-// ---------- cosmetics ----------
+// ---------- cosmetics: low-poly, flat shaded; geometry is built once per item and shared ----------
+const COS_GEO = {};
+const CAPE_M = regStd(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide, roughness: 0.85 }));
+const NEON_M = { visor: new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), neon: new THREE.MeshBasicMaterial({ vertexColors: true }) };
+function cosBuild(id, fn, mats = {}) {
+  const o = COS_GEO[id] || (COS_GEO[id] = fn(LP.kit()).geos());
+  const g = new THREE.Group();
+  if (o.m) g.add(new THREE.Mesh(o.m, mats.m || LP.M)); if (o.mm) g.add(new THREE.Mesh(o.mm, mats.mm || LP.MM)); if (o.g) g.add(new THREE.Mesh(o.g, mats.g || LP.G));
+  return g;
+}
+const GOLD = 0xf0c040;
 const COS = [
-  { id: 'party', n: 'Party Hat', s: 'head', p: 40, b() { const o = new THREE.Group(); o.add(mk(GEO.cone, pm(0xff5fa2), 0, 0.1, 0, 0.075, 0.2, 0.075)); o.add(mk(GEO.ball, pm(0xffe14a), 0, 0.21, 0, 0.026)); o.add(mk(GEO.cyl, pm(0x5fd3ff), 0, 0.06, 0, 0.062, 0.02, 0.062)); return o; } },
-  { id: 'stache', n: 'Mustache', s: 'face', p: 60, b() { const o = new THREE.Group(); for (const s of [-1, 1]) o.add(mk(GEO.ball, pm(0x3a2416), s * 0.032, -0.064, -0.028, 0.042, 0.016, 0.018, 0, -s * 0.5, s * 0.3)); return o; } },
-  { id: 'bowtie', n: 'Bow Tie', s: 'chest', p: 50, b() { const o = new THREE.Group(); for (const s of [-1, 1]) o.add(mk(GEO.cone, pm(0xd8202f), s * 0.035, 0.1, 0, 0.035, 0.06, 0.02, 0, 0, s * Math.PI / 2)); o.add(mk(GEO.ball, pm(0x9e1520), 0, 0.1, 0, 0.016)); return o; } },
-  { id: 'shades', n: 'Cool Shades', s: 'face', p: 80, b() { const o = new THREE.Group(), k = pm(0x0c0d10); for (const s of [-1, 1]) { o.add(mk(GEO.box, k, s * 0.052, 0.01, -0.012, 0.078, 0.046, 0.012)); o.add(mk(GEO.box, k, s * 0.09, 0.012, 0.05, 0.008, 0.01, 0.12)); } o.add(mk(GEO.box, k, 0, 0.022, -0.012, 0.03, 0.01, 0.01)); return o; } },
-  { id: 'tophat', n: 'Top Hat', s: 'head', p: 150, b() { const o = new THREE.Group(), k = pm(0x18181c); o.add(mk(GEO.cyl, k, 0, 0.02, 0, 0.17, 0.016, 0.17)); o.add(mk(GEO.cyl, k, 0, 0.12, 0, 0.105, 0.2, 0.105)); o.add(mk(GEO.cyl, pm(0xb3202a), 0, 0.045, 0, 0.107, 0.035, 0.107)); return o; } },
-  { id: 'cowboy', n: 'Cowboy Hat', s: 'head', p: 180, b() { const o = new THREE.Group(), k = pm(0x8a5a2b); o.add(mk(GEO.cyl, k, 0, 0.02, 0, 0.24, 0.014, 0.2)); o.add(mk(GEO.cyl, k, 0, 0.09, 0, 0.11, 0.13, 0.1)); o.add(mk(GEO.cyl, pm(0x3a2416), 0, 0.04, 0, 0.112, 0.025, 0.102)); return o; } },
+  { id: 'party', n: 'Party Hat', s: 'head', p: 40, b() {
+    const o = cosBuild('party', (K) => {
+      [[0xff5fa2, 0.08, 0.06], [0xffe14a, 0.06, 0.04], [0x5fd3ff, 0.04, 0.02], [0xff5fa2, 0.02, 0.003]].forEach(([c, r0, r1], i) => K.add(new THREE.CylinderGeometry(r1, r0, 0.055, 8), c, 0, 0.0475 + i * 0.055, 0));
+      return K.add(LP.ico(1), 0xffe14a, 0, 0.262, 0, 0.032).add(LP.tor(0.074, 0.014, 5, 12), 0x5fd3ff, 0, 0.024, 0, 1, 1, 1, Math.PI / 2, 0, 0);
+    });
+    o.rotation.z = 0.12; return o; } },
+  { id: 'stache', n: 'Mustache', s: 'face', p: 60, b() {
+    return cosBuild('stache', (K) => {
+      for (const s of [-1, 1]) {
+        K.add(LP.tube([[s * 0.002, -0.062, -0.03], [s * 0.03, -0.067, -0.033], [s * 0.056, -0.061, -0.025], [s * 0.069, -0.046, -0.016], [s * 0.062, -0.034, -0.013]], (u) => 0.017 * (1 - u) + 0.005 * u, 12, 6), 0x3a2416);
+        K.add(LP.ico(1), 0x3a2416, s * 0.062, -0.034, -0.013, 0.006);
+      }
+      return K;
+    }); } },
+  { id: 'bowtie', n: 'Bow Tie', s: 'chest', p: 50, b() {
+    return cosBuild('bowtie', (K) => {
+      for (const s of [-1, 1]) { K.add(LP.cone(4), 0xd8202f, s * 0.043, 0.1, -0.006, 0.046, 0.075, 0.024, 0, 0, s * Math.PI / 2); K.add(LP.ico(0), 0xffffff, s * 0.05, 0.108, -0.022, 0.008); K.add(LP.ico(0), 0xffffff, s * 0.036, 0.09, -0.02, 0.007); }
+      return K.add(LP.cbox(0.032, 0.036, 0.03, 0.007), 0x9e1520, 0, 0.1, -0.012);
+    }); } },
+  { id: 'shades', n: 'Cool Shades', s: 'face', p: 80, b() {
+    return cosBuild('shades', (K) => {
+      for (const s of [-1, 1]) {
+        K.metal(LP.cbox(0.08, 0.05, 0.014, 0.009), 0x16181d, s * 0.052, 0.01, -0.012);
+        K.add(LP.box(), 0x0c0d10, s * 0.092, 0.014, 0.045, 0.008, 0.01, 0.12);
+        K.glow(LP.box(), 0xffffff, s * 0.052 - 0.018, 0.016, -0.0195, 0.007, 0.034, 0.002, 0, 0, 0.55);
+      }
+      return K.add(LP.cbox(0.03, 0.012, 0.012, 0.003), 0x0c0d10, 0, 0.022, -0.012);
+    }); } },
+  { id: 'tophat', n: 'Top Hat', s: 'head', p: 150, b() {
+    return cosBuild('tophat', (K) => K.add(LP.cyl(14), 0x18181c, 0, 0.02, 0, 0.17, 0.016, 0.17).add(new THREE.CylinderGeometry(0.106, 0.1, 0.2, 10), 0x1d1d22, 0, 0.12, 0)
+      .add(LP.cyl(10), 0xb3202a, 0, 0.045, 0, 0.108, 0.036, 0.108).metal(LP.cbox(0.04, 0.032, 0.012, 0.004), GOLD, 0, 0.045, -0.104)); } },
+  { id: 'cowboy', n: 'Cowboy Hat', s: 'head', p: 180, b() {
+    return cosBuild('cowboy', (K) => {
+      const brim = new THREE.CylinderGeometry(0.24, 0.24, 0.016, 16).toNonIndexed(), P = brim.attributes.position;
+      for (let i = 0; i < P.count; i++) { const x = P.getX(i); P.setY(i, P.getY(i) + 0.075 * Math.pow(Math.abs(x) / 0.24, 2.6)); P.setZ(i, P.getZ(i) * 0.84); }
+      const crown = new THREE.CylinderGeometry(0.094, 0.112, 0.14, 10).toNonIndexed(), Q = crown.attributes.position;
+      for (let i = 0; i < Q.count; i++) if (Q.getY(i) > 0.06) Q.setY(i, Q.getY(i) - 0.028 * Math.max(0, 1 - Math.abs(Q.getX(i)) / 0.07));
+      return K.add(brim, 0x8a5a2b, 0, 0.02, 0).add(crown, 0x93612f, 0, 0.09, 0).add(LP.cyl(10), 0x3a2416, 0, 0.042, 0, 0.114, 0.03, 0.114).metal(LP.ico(0), GOLD, 0, 0.042, -0.113, 0.012);
+    }); } },
   { id: 'prop', n: 'Propeller Cap', s: 'head', p: 220, b() {
-    const o = new THREE.Group(); const cols = [0xe23b3b, 0xffd23a, 0x3b7de2, 0x3bd27a];
-    for (let i = 0; i < 4; i++) o.add(mk(new THREE.SphereGeometry(0.155, 8, 8, i * Math.PI / 2, Math.PI / 2, 0, Math.PI / 2), pm(cols[i]), 0, -0.02, 0));
-    o.add(mk(GEO.box, pm(0xe23b3b), 0, -0.01, -0.15, 0.13, 0.012, 0.09)); o.add(mk(GEO.cyl, pm(0x888888), 0, 0.15, 0, 0.008, 0.05, 0.008));
-    const pr = new THREE.Group(); pr.position.y = 0.175; pr.add(mk(GEO.box, pm(0xffd23a), 0, 0, 0, 0.26, 0.008, 0.04)); pr.add(mk(GEO.box, pm(0x3b7de2), 0, 0, 0, 0.04, 0.008, 0.26)); o.add(pr);
-    pr.userData.anim = (t) => { pr.rotation.y = t * 14; }; return o; } },
-  { id: 'chain', n: 'Gold Chain', s: 'chest', p: 250, b() { const o = new THREE.Group(), gd = pm(0xf0c040); o.add(mk(new THREE.TorusGeometry(0.15, 0.012, 6, 28), gd, 0, 0.13, 0.13, 1, 1, 1, Math.PI / 2 - 0.4)); o.add(mk(GEO.cyl, gd, 0, -0.02, -0.02, 0.045, 0.012, 0.045, Math.PI / 2)); return o; } },
-  { id: 'viking', n: 'Viking Helm', s: 'head', p: 300, b() { const o = new THREE.Group(); o.add(mk(GEO.half, pm(0x9aa4ae), 0, -0.04, 0, 0.18)); o.add(mk(new THREE.TorusGeometry(0.178, 0.014, 6, 24), pm(0xc9a24a), 0, -0.035, 0, 1, 1, 1, Math.PI / 2)); for (const s of [-1, 1]) o.add(mk(GEO.cone, pm(0xf1e6c8), s * 0.17, 0.06, 0, 0.036, 0.19, 0.036, 0, 0, -s * 0.95)); return o; } },
-  { id: 'visor', n: 'Neon Visor', s: 'face', p: 350, b() { const o = new THREE.Group(), m = new THREE.MeshBasicMaterial({ color: 0x37f2ff }); o.add(mk(GEO.box, m, 0, 0.012, -0.012, 0.15, 0.04, 0.016)); for (const s of [-1, 1]) o.add(mk(GEO.box, m, s * 0.1, 0.012, 0.025, 0.07, 0.04, 0.016, 0, s * 0.9)); o.userData.anim = (t) => { m.color.setHSL((t * 0.15) % 1, 0.9, 0.6); }; return o; } },
-  { id: 'cape', n: 'Hero Cape', s: 'back', p: 400, b() { const o = new THREE.Group(); const c = mk(GEO.box, pm(0xc81d25), 0, -0.22, 0.02, 0.4, 0.55, 0.015); c.geometry = new THREE.BoxGeometry(1, 1, 1).translate(0, -0.5, 0); c.position.set(0, 0.06, 0.02); o.add(c); o.add(mk(GEO.box, pm(0xffd23a), 0, 0.06, 0.01, 0.42, 0.04, 0.03)); c.userData.anim = (t) => { c.rotation.x = -0.17 - Math.sin(t * 3) * 0.05; }; return o; } },
-  { id: 'neon', n: 'Neon Gloves', s: 'hands', p: 450, b() { const m = new THREE.MeshBasicMaterial({ color: 0x37f2ff }); const o = new THREE.Group(); o.add(mk(GEO.ball, m, 0, 0.004, -0.02, 0.078, 0.062, 0.1)); o.userData.anim = (t) => { m.color.setHSL((0.5 + t * 0.12) % 1, 0.95, 0.6); }; return o; } },
-  { id: 'crown', n: 'Royal Crown', s: 'head', p: 600, b() { const o = new THREE.Group(), gd = pm(0xf0c040, 'l', { side: THREE.DoubleSide }); o.add(mk(new THREE.CylinderGeometry(0.11, 0.12, 0.07, 16, 1, true), gd, 0, 0.03, 0)); for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; o.add(mk(GEO.cone, gd, Math.cos(a) * 0.11, 0.1, Math.sin(a) * 0.11, 0.022, 0.07, 0.022)); o.add(mk(GEO.ball, GL(i % 2 ? 0xff3355 : 0x3fa9ff), Math.cos(a) * 0.118, 0.03, Math.sin(a) * 0.118, 0.014)); } return o; } },
+    const o = cosBuild('prop', (K) => {
+      [0xe23b3b, 0xffd23a, 0x3b7de2, 0x3bd27a].forEach((c, i) => K.add(new THREE.SphereGeometry(0.155, 4, 4, i * Math.PI / 2, Math.PI / 2, 0, Math.PI / 2), c, 0, -0.02, 0));
+      return K.add(LP.cbox(0.13, 0.012, 0.09, 0.004), 0xe23b3b, 0, -0.012, -0.15, 1, 1, 1, 0.15, 0, 0).add(LP.ico(1), 0xffd23a, 0, 0.135, 0, 0.018).metal(LP.cyl(6), 0x9aa0a8, 0, 0.16, 0, 0.008, 0.05, 0.008);
+    });
+    const pr = cosBuild('prop_blades', (K) => K.add(LP.cbox(0.27, 0.008, 0.046, 0.003), 0xffd23a, 0, 0, 0, 1, 1, 1, 0, 0, 0.12).add(LP.cbox(0.046, 0.008, 0.27, 0.003), 0x3b7de2, 0, 0, 0, 1, 1, 1, 0.12, 0, 0).add(LP.ico(1), 0xe23b3b, 0, 0.004, 0, 0.016));
+    pr.position.y = 0.185; o.add(pr); pr.userData.anim = (t) => { pr.rotation.y = t * 14; }; return o; } },
+  { id: 'chain', n: 'Gold Chain', s: 'chest', p: 250, b() {
+    return cosBuild('chain', (K) => K.metal(LP.tor(0.15, 0.013, 5, 22), GOLD, 0, 0.13, 0.13, 1, 1, 1, Math.PI / 2 - 0.4, 0, 0).metal(LP.cyl(8), GOLD, 0, -0.02, -0.048, 0.046, 0.014, 0.046, Math.PI / 2, 0, 0)
+      .metal(LP.cyl(8), 0xc8962a, 0, -0.02, -0.056, 0.032, 0.006, 0.032, Math.PI / 2, 0, 0).glow(LP.ico(0), 0xff3355, 0, -0.02, -0.061, 0.012).metal(LP.tor(0.012, 0.004, 4, 8), GOLD, 0, 0.03, -0.045)); } },
+  { id: 'viking', n: 'Viking Helm', s: 'head', p: 300, b() {
+    return cosBuild('viking', (K) => {
+      K.metal(new THREE.SphereGeometry(0.18, 10, 5, 0, TAU, 0, Math.PI / 2), 0x9aa4ae, 0, -0.04, 0).metal(LP.tor(0.178, 0.016, 5, 20), GOLD, 0, -0.035, 0, 1, 1, 1, Math.PI / 2, 0, 0);
+      K.metal(LP.cbox(0.03, 0.09, 0.02, 0.006), 0x8a949e, 0, -0.07, -0.178);
+      for (let i = 0; i < 10; i++) { const a = (i / 10) * TAU; K.metal(LP.ico(0), GOLD, Math.cos(a) * 0.186, -0.035, Math.sin(a) * 0.186, 0.009); }
+      for (const s of [-1, 1]) { K.add(LP.talon(0.2, 0.042, -1.3, 6), 0xf1e6c8, s * 0.165, 0.0, 0, 1, 1, 1, 0.45, -s * Math.PI / 2, 0); K.metal(LP.tor(0.042, 0.01, 4, 10), GOLD, s * 0.168, 0.0, 0, 1, 1, 1, 0, s * Math.PI / 2, 0); }
+      return K;
+    }); } },
+  { id: 'visor', n: 'Neon Visor', s: 'face', p: 350, b() {
+    const o = cosBuild('visor', (K) => {
+      K.geo(LP.part(new THREE.CylinderGeometry(0.17, 0.17, 0.045, 16, 1, true, Math.PI - 1.05, 2.1), 0xffffff, 0, 0.017, 0.149), 'g');
+      for (const s of [-1, 1]) K.add(LP.cbox(0.03, 0.055, 0.04, 0.008), 0x202329, s * Math.sin(1.05) * 0.17, 0.017, 0.149 - Math.cos(1.05) * 0.17, 1, 1, 1, 0, s * 1.05, 0);
+      return K;
+    }, { g: NEON_M.visor });
+    o.userData.anim = (t) => { NEON_M.visor.color.setHSL((t * 0.15) % 1, 0.9, 0.6); }; return o; } },
+  { id: 'cape', n: 'Hero Cape', s: 'back', p: 400, b() {
+    const o = new THREE.Group();
+    if (!COS_GEO.cape) {
+      const g = new THREE.PlaneGeometry(0.4, 0.55, 6, 6).toNonIndexed(), P = g.attributes.position;
+      for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i) - 0.275; P.setY(i, y); P.setZ(i, 0.022 * Math.sin(x * 32) * (-y / 0.55)); P.setX(i, x * (1 + (-y / 0.55) * 0.25)); }
+      const K = LP.kit().geo(LP.part(g, 0xc81d25, 0, 0, 0, 1, 1, 1, 0, 0, 0, (q) => 0.78 + 0.22 * clamp(1 + q.y / 0.55, 0, 1)));
+      COS_GEO.cape = K.geos(); COS_GEO.cape_bar = LP.kit().metal(LP.cbox(0.42, 0.04, 0.03, 0.01), GOLD, 0, 0, 0).metal(LP.ico(1), 0xffe27a, -0.17, 0, -0.016, 0.018).metal(LP.ico(1), 0xffe27a, 0.17, 0, -0.016, 0.018).geos();
+    }
+    const c = new THREE.Mesh(COS_GEO.cape.m, CAPE_M); c.position.set(0, 0.06, 0.02); o.add(c);
+    const bar = new THREE.Mesh(COS_GEO.cape_bar.mm, LP.MM); bar.position.set(0, 0.06, 0.012); o.add(bar);
+    c.userData.anim = (t) => { c.rotation.x = -0.17 - Math.sin(t * 3) * 0.05; }; return o; } },
+  { id: 'neon', n: 'Neon Gloves', s: 'hands', p: 450, b() {
+    const o = cosBuild('neon', (K) => K.glow(LP.ico(1), 0xffffff, 0, 0.004, -0.02, 0.08, 0.064, 0.1).add(LP.tor(0.058, 0.014, 5, 12), 0x202329, 0, 0.004, 0.06), { g: NEON_M.neon });
+    o.userData.anim = (t) => { NEON_M.neon.color.setHSL((0.5 + t * 0.12) % 1, 0.95, 0.6); }; return o; } },
+  { id: 'crown', n: 'Royal Crown', s: 'head', p: 600, b() {
+    return cosBuild('crown', (K) => {
+      K.metal(new THREE.LatheGeometry([[0.105, 0], [0.12, 0], [0.122, 0.072], [0.108, 0.072]].map(([r, y]) => new THREE.Vector2(r, y)), 12), GOLD, 0, -0.005, 0);
+      K.add(new THREE.SphereGeometry(0.106, 8, 4, 0, TAU, 0, Math.PI / 2), 0x8a1020, 0, 0.01, 0);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * TAU, x = Math.cos(a), z = Math.sin(a);
+        K.metal(LP.cone(4), GOLD, x * 0.114, 0.1, z * 0.114, 0.025, 0.06, 0.014, 0, -a, 0).metal(LP.ico(0), 0xffe27a, x * 0.114, 0.135, z * 0.114, 0.012);
+        K.glow(LP.ico(0), i % 2 ? 0xff3355 : 0x3fa9ff, x * 0.123, 0.032, z * 0.123, 0.016);
+      }
+      return K;
+    }); } },
   { id: 'jetpack', n: 'Jetpack', s: 'back', p: 800, b() {
-    const o = new THREE.Group(), m = pm(0x9aa4ae); const fl = [];
-    for (const s of [-1, 1]) { o.add(mk(GEO.cyl, m, s * 0.065, -0.05, 0.05, 0.055, 0.26, 0.055)); o.add(mk(GEO.cone, m, s * 0.065, 0.1, 0.05, 0.055, 0.06, 0.055)); o.add(mk(GEO.cone, pm(0x333333), s * 0.065, -0.2, 0.05, 0.04, 0.05, 0.04, Math.PI)); const f = mk(GEO.cone, GL(0xff9a2a), s * 0.065, -0.28, 0.05, 0.035, 0.12, 0.035, Math.PI); o.add(f); fl.push(f); }
-    o.add(mk(GEO.box, pm(0xd8202f), 0, -0.05, 0.03, 0.07, 0.2, 0.06)); o.userData.anim = (t) => { for (const f of fl) f.scale.y = 0.09 + Math.random() * 0.07; }; return o; } },
-  { id: 'halo', n: 'Angel Halo', s: 'head', p: 900, b() { const o = mk(new THREE.TorusGeometry(0.12, 0.018, 8, 32), GL(0xffe27a), 0, 0.16, 0, 1, 1, 1, Math.PI / 2); o.userData.anim = (t) => { o.position.y = 0.16 + Math.sin(t * 2.2) * 0.018; }; return o; } },
-  { id: 'lava', n: 'Lava Fists', s: 'hands', p: 1000, b() { const o = new THREE.Group(); o.add(mk(GEO.ico, pm(0x2a2220, 'l', { flatShading: true }), 0, 0.004, -0.02, 0.08, 0.064, 0.1)); const lv = GL(0xff7a1a); for (let i = 0; i < 4; i++) o.add(mk(GEO.box, lv, Math.cos(i * 1.6) * 0.06, Math.sin(i * 2.3) * 0.04, Math.sin(i * 1.6) * 0.06, 0.012, 0.05, 0.012, i, i * 0.7, 0)); return o; } },
+    const o = cosBuild('jetpack', (K) => {
+      for (const s of [-1, 1]) {
+        K.metal(LP.cyl(8), 0xa8b2bc, s * 0.065, -0.05, 0.05, 0.055, 0.26, 0.055).metal(LP.cone(8), 0xa8b2bc, s * 0.065, 0.11, 0.05, 0.055, 0.06, 0.055);
+        K.metal(LP.cyl(8, 0.7), 0x2a2d33, s * 0.065, -0.205, 0.05, 0.045, 0.05, 0.045, Math.PI, 0, 0).add(LP.cyl(8), 0xd8202f, s * 0.065, 0.02, 0.05, 0.057, 0.025, 0.057);
+      }
+      return K.add(LP.cbox(0.075, 0.21, 0.065, 0.012), 0xd8202f, 0, -0.04, 0.03).add(LP.cbox(0.078, 0.025, 0.068, 0.006), 0xffd23a, 0, -0.04, 0.03).glow(LP.ico(0), 0x5cff8a, 0, 0.03, -0.003, 0.01);
+    });
+    for (const s of [-1, 1]) {
+      const f = new THREE.Mesh(COS_GEO.jet_flame || (COS_GEO.jet_flame = LP.kit().glow(LP.cone(6), 0xffb34a, 0, -0.5, 0, 0.6, 1, 0.6, Math.PI, 0, 0).glow(LP.cone(6), 0xff6a1a, 0, -0.62, 0, 0.9, 0.6, 0.9, Math.PI, 0, 0).geos().g), LP.G);
+      f.position.set(s * 0.065, -0.23, 0.05); f.scale.set(0.04, 0.12, 0.04); o.add(f);
+      f.userData.anim = () => { f.scale.y = 0.09 + Math.random() * 0.07; };
+    }
+    return o; } },
+  { id: 'halo', n: 'Angel Halo', s: 'head', p: 900, b() {
+    const o = cosBuild('halo', (K) => K.glow(LP.tor(0.12, 0.018, 5, 18), 0xffe27a, 0, 0, 0, 1, 1, 1, Math.PI / 2, 0, 0).glow(LP.tor(0.12, 0.007, 4, 18), 0xffffff, 0, 0.012, 0, 1, 1, 1, Math.PI / 2, 0, 0));
+    o.position.y = 0.16; o.userData.anim = (t) => { o.position.y = 0.16 + Math.sin(t * 2.2) * 0.018; }; return o; } },
+  { id: 'lava', n: 'Lava Fists', s: 'hands', p: 1000, b() {
+    return cosBuild('lava', (K) => {
+      const r = SDF.model({ f: (p) => SDF.ell(p, 0, 0.004, -0.02, 0.082, 0.066, 0.102) + SDF.fbm(p.x * 40, p.y * 40, p.z * 40) * 0.008, c: new V3(0, 0.004, -0.02), d: 3, base: 0x2e2522, ao: 0.2,
+        regions: [{ m: (p) => 0.09 - Math.abs(SDF.noise(p.x * 45 + 3, p.y * 45, p.z * 45 + 1)), c: 0xff7a1a, glow: true }] });
+      return K.geo(r.m).geo(r.g, 'g');
+    }); } },
   { id: 'wings', n: 'Angel Wings', s: 'back', p: 1200, b() {
-    const o = new THREE.Group(); const ws = [];
-    for (const s of [-1, 1]) { const w = new THREE.Group(); w.position.set(s * 0.06, 0.04, 0.05); const f = pm(0xf7f7ff); w.add(mk(GEO.ball, f, s * 0.2, 0.06, 0, 0.22, 0.1, 0.02, 0, 0, s * 0.45)); for (let i = 0; i < 3; i++) w.add(mk(GEO.ball, f, s * (0.12 + i * 0.1), -0.04 - i * 0.03, 0.005, 0.07, 0.11, 0.015, 0, 0, s * 0.2)); o.add(w); ws.push([w, s]); }
+    const o = new THREE.Group();
+    if (!COS_GEO.wing) {
+      const K = LP.kit(), sh = (q) => 0.86 + 0.14 * clamp((q.y + 0.2) / 0.3, 0, 1);
+      K.add(LP.ico(1), 0xf7f7ff, 0.2, 0.06, 0, 0.22, 0.1, 0.022, 0, 0, 0.45, sh);
+      for (let i = 0; i < 4; i++) K.add(LP.sph(6, 4), i % 2 ? 0xeef3ff : 0xffffff, 0.1 + i * 0.085, -0.03 - i * 0.025, 0.004, 0.055, 0.12 - i * 0.008, 0.014, 0, 0, 0.15 + i * 0.06, sh);
+      K.add(LP.sph(6, 4), 0xdfe8ff, 0.42, 0.02, 0.006, 0.05, 0.09, 0.012, 0, 0, 0.7, sh);
+      COS_GEO.wing = K.geos();
+    }
+    const ws = [];
+    for (const s of [-1, 1]) { const w = new THREE.Group(); w.position.set(s * 0.06, 0.04, 0.05); const m = new THREE.Mesh(COS_GEO.wing.m, LP.M); m.scale.x = s; w.add(m); o.add(w); ws.push([w, s]); }
     o.userData.anim = (t) => { for (const [w, s] of ws) w.rotation.y = s * (0.35 + Math.sin(t * 4) * 0.35); }; return o; } },
   { id: 'flame', n: 'Fire Head', s: 'head', p: 1500, b() {
-    const o = new THREE.Group(); const fs = [];
-    for (let i = 0; i < 7; i++) { const a = (i / 7) * TAU, r = i === 0 ? 0 : 0.08; const f = mk(GEO.cone, GL(i % 2 ? 0xffd23a : 0xff6a1a), Math.cos(a) * r, 0.06, Math.sin(a) * r, 0.05, 0.2, 0.05); o.add(f); fs.push(f); }
-    o.userData.anim = (t) => { fs.forEach((f, i) => { f.scale.y = 0.16 + 0.08 * Math.abs(Math.sin(t * 9 + i * 1.7)); f.position.y = 0.04 + f.scale.y * 0.4; }); }; return o; } },
+    const o = new THREE.Group(), fs = [];
+    if (!COS_GEO.flame) COS_GEO.flame = [0xffd23a, 0xff8a1a, 0xff4a10].map((c) => LP.kit().glow(LP.cone(5), c, 0, 0.5, 0).geos().g);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 7) * TAU, r = i === 0 ? 0 : 0.085, f = new THREE.Mesh(COS_GEO.flame[i === 0 ? 0 : i % 3], LP.G);
+      f.position.set(Math.cos(a) * r, 0.04, Math.sin(a) * r); f.scale.set(0.055, 0.2, 0.055); f.rotation.set(Math.sin(a) * r * 2, 0, -Math.cos(a) * r * 2); o.add(f); fs.push(f);
+    }
+    o.userData.anim = (t) => { fs.forEach((f, i) => { f.scale.y = (i ? 0.15 : 0.22) + 0.08 * Math.abs(Math.sin(t * 9 + i * 1.7)); }); }; return o; } },
 ];
 const COSMAP = Object.fromEntries(COS.map((c) => [c.id, c]));
 const UPG = [
@@ -2148,10 +2659,19 @@ const UPG = [
   { id: 'glove2', n: 'Titan Gloves', p: 900, k: 'glove', lv: 2, d: 'Mine 3x faster' },
 ];
 function upgIcon(u) {
-  const o = new THREE.Group();
-  if (u.k === 'bag') { const c = u.lv === 1 ? 0x9a6a3a : 0x6a3c9a; o.add(mk(GEO.ball, pm(c), 0, 0, 0, 0.11, 0.13, 0.11)); o.add(mk(new THREE.TorusGeometry(0.05, 0.015, 6, 16), pm(0xffd23a), 0, 0.12, 0, 1, 1, 1, Math.PI / 2)); o.add(mk(GEO.ball, pm(0xffd23a), 0, 0.02, -0.105, 0.03, 0.03, 0.01)); }
-  else { const c = u.lv === 1 ? 0xff8a2a : 0x8a3cff; o.add(mk(GEO.ball, pm(c), 0, 0, 0, 0.09)); o.add(mk(GEO.cyl, pm(0x2a2a2a), 0, -0.08, 0, 0.07, 0.05, 0.07)); o.add(mk(GEO.ball, pm(c), 0.08, 0.02, 0, 0.035)); }
-  return o;
+  const key = u.k + u.lv;
+  return cosBuild('upg_' + key, (K) => {
+    if (u.k === 'bag') {
+      const c = u.lv === 1 ? 0x9a6a3a : 0x6a3c9a, d = u.lv === 1 ? 0x7a5028 : 0x4e2a74;
+      K.add(LP.ico(1), c, 0, 0, 0, 0.115, 0.125, 0.11).add(new THREE.CylinderGeometry(0.04, 0.05, 0.045, 8), d, 0, 0.125, 0).add(new THREE.CylinderGeometry(0.07, 0.035, 0.05, 8), c, 0, 0.17, 0);
+      K.metal(LP.tor(0.047, 0.012, 4, 12), GOLD, 0, 0.13, 0, 1, 1, 1, Math.PI / 2, 0, 0).metal(LP.cyl(8), GOLD, 0, 0.0, -0.105, 0.04, 0.012, 0.04, Math.PI / 2, 0, 0).add(LP.box(), 0x8a6a10, 0, 0.0, -0.112, 0.008, 0.04, 0.004);
+    } else {
+      const c = u.lv === 1 ? 0xff8a2a : 0x8a3cff, d = u.lv === 1 ? 0xd96a12 : 0x6a22d0;
+      K.add(LP.ico(1), c, 0, 0.01, 0, 0.09, 0.1, 0.1).add(LP.ico(1), c, 0.08, 0.025, -0.01, 0.036, 0.055, 0.042, 0, 0, -0.3).add(LP.cyl(8), 0x2a2a2a, 0, -0.09, 0, 0.072, 0.06, 0.072).add(LP.cyl(8), d, 0, -0.065, 0, 0.075, 0.014, 0.075);
+      K.add(LP.box(), 0xffffff, 0, 0.04, -0.098, 0.05, 0.012, 0.004);
+    }
+    return K;
+  });
 }
 function applyCos(g, ids) {
   g.cosIds = ids.slice();
@@ -2199,263 +2719,258 @@ function poseNPC(n, t, dt) {
   _v2.set(n.vis.x + hx * c, hipY, n.vis.z - hx * s); _v3.set(n.vis.x + hx * c + s * sw * 0.8, n.vis.y, n.vis.z - hx * s + c * sw * 0.8); orientArm(n.legR, _v2, _v3, n.legW);
 }
 
-// ---------- monster models: sculpted bodies, wet/rocky skin textures, teeth, talons, glowing eyes ----------
-function skNoise(x, y, z) { return Math.sin(x * 7.1 + Math.sin(y * 5.3 + z * 3.7) * 1.3) * Math.sin(y * 6.7 + Math.sin(z * 4.1 + x * 2.9) * 1.1) * Math.sin(z * 5.9 + Math.sin(x * 3.3 + y * 4.7)); }
-const _skv = new V3();
-function sculpt(geo, fn) {
-  const p = geo.attributes.position;
-  for (let i = 0; i < p.count; i++) { _skv.fromBufferAttribute(p, i); fn(_skv); p.setXYZ(i, _skv.x, _skv.y, _skv.z); }
-  geo.computeVertexNormals(); return geo;
-}
-// lumpy ellipsoid
-function blob(rx, ry, rz, amp = 0.05, freq = 1.2, seg = 28, fn) {
-  return sculpt(new THREE.SphereGeometry(1, seg, Math.round(seg * 0.7)), (v) => {
-    v.multiplyScalar(1 + skNoise(v.x * freq + 3.1, v.y * freq + 1.7, v.z * freq + 5.3) * amp);
-    if (fn) fn(v); v.x *= rx; v.y *= ry; v.z *= rz;
-  });
-}
-// curved claw/horn: base at origin, points along -z and curls downward
-function talonGeo(len, r, bend = 1.0, seg = 7) {
-  const g = new THREE.ConeGeometry(r, len, seg, 8, false); g.translate(0, len / 2, 0);
-  const p = g.attributes.position, Rc = len / (Math.abs(bend) < 0.05 ? 0.05 : bend);
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), th = y / Rc;
-    const cy = Rc * Math.sin(th), cz = -Rc * (1 - Math.cos(th));
-    p.setXYZ(i, x, cy + z * Math.sin(th), cz + z * Math.cos(th));
-  }
-  g.rotateX(-Math.PI / 2); g.computeVertexNormals(); return g;
-}
-const TOOTH = new THREE.ConeGeometry(1, 1, 6).rotateZ(Math.PI).translate(0, -0.5, 0);
-// a row of teeth along an arc: from angle a0..a1 on an ellipse (rx, rz) at height y, pointing down (dir=1) or up (dir=-1)
-function teethArc(list, n, rx, rz, y, a0, a1, h, r, dir = 1, jag = 0.3, zoff = 0) {
+// ---------- monster models: chunky low-poly creatures, flat shading, baked colors, glowing eyes ----------
+const { smin: Smin, smax: Smax, ell: Ell, cap: Cap } = SDF;
+const MLOOK = {
+  crawler: { skin: 0x56a53e, hand: 0x3f8430, claw: 0x203d1a, armW: 0.05 },
+  stalker: { skin: 0x2a2d3a, hand: 0x20222c, claw: 0xc9ced8, armW: 0.03 },
+  brute: { skin: 0xb8452f, hand: 0x9c3a27, claw: 0xeee2c0, armW: 0.085 },
+  wraith: { skin: 0x3d1f82, hand: 0x2c1663, claw: 0xeadcff, armW: 0.045 },
+  titan: { skin: 0x4d423b, hand: 0x3a312c, claw: 0x161214, armW: 0.09 },
+  listener: { skin: 0xd9d1c1, hand: 0xc8bead, claw: 0xece4d0, armW: 0.026 },
+};
+// march to a surface: from above (top) or from the front (front)
+const sdfTop = (f, x, z, y0 = 1) => { const p = new V3(x, y0, z); for (let k = 0; k < 140; k++) { const s = f(p); if (s < 1e-4) break; p.y -= s * 0.9; } return p.y; };
+const sdfFront = (f, x, y, z0 = -1) => { const p = new V3(x, y, z0); for (let k = 0; k < 140; k++) { const s = f(p); if (s < 1e-4) break; p.z += s * 0.9; } return p.z; };
+// a row of low-poly teeth between x0..x1 sitting on the surface at height y (dir 1 = hanging down, -1 = pointing up)
+function teethRow(K, f, n, x0, x1, y, h, r, dir, col, glow = false, jag = 0.35) {
   for (let i = 0; i < n; i++) {
-    const a = a0 + (a1 - a0) * (n === 1 ? 0.5 : i / (n - 1)), hh = h * (1 - jag * 0.5 + jag * Math.abs(Math.sin(i * 2.3 + n)));
-    list.push(geoAt(TOOTH, Math.sin(a) * rx, y, -Math.cos(a) * rz + zoff, r, hh, r, dir < 0 ? Math.PI : 0.15, 0, 0));
+    const t = n === 1 ? 0.5 : i / (n - 1), x = x0 + (x1 - x0) * t, z = sdfFront(f, x, y) + 0.006;
+    const hh = h * (1 - jag * 0.5 + jag * Math.abs(Math.sin(i * 2.3 + n))) * (1 - 0.35 * Math.abs(t - 0.5) * 2);
+    (glow ? K.glow : K.add)(LP.cone(4), col, x, y - dir * hh / 2, z, r, hh, r, dir > 0 ? Math.PI : 0, 0, 0);
   }
 }
-let GLOW_W = null;
-function glowSprite(col, size, op = 0.9) {
-  if (!GLOW_W) GLOW_W = glowTex(255, 255, 255, 0.22);
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW_W, color: col, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, opacity: op }));
-  s.scale.set(size, size, 1); return s;
-}
-function skTex(fn, bump, w = 256) {
-  const c = paint(w, w, fn); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
-  return { map: t, normalMap: normalMapOf(t, bump) };
-}
-const stdM = (o) => regStd(new THREE.MeshStandardMaterial(o));
-
-// materials are made once per monster type and shared
-const MON_MATS = {};
-function monMats(type) {
-  if (MON_MATS[type]) return MON_MATS[type];
-  const M = {};
-  M.tooth = stdM({ color: 0xe9e0c4, roughness: 0.3 });
-  M.mouth = stdM({ color: 0x2a0508, roughness: 0.55 });
-  M.void = new THREE.MeshBasicMaterial({ color: 0x000000 });
-  if (type === 'crawler') {
-    const t = skTex((u, v) => {
-      const n = tFbm(u, v, 4, 5, 101), vein = sm(0.92, 0.985, 1 - Math.abs(tFbm(u, v, 6, 3, 103) * 2 - 1)), spot = sm(0.72, 0.8, tFbm(u, v, 12, 2, 107));
-      let c = mixc(hexc(0x2d6a28), hexc(0x8ccc4c), n); c = mixc(c, hexc(0x15290f), vein * 0.75); return mixc(c, hexc(0xd8ec6a), spot * 0.6);
-    }, 2.6);
-    M.skin = stdM({ map: t.map, normalMap: t.normalMap, roughness: 0.28, metalness: 0.05 });
-    M.shell = stdM({ color: 0x1c2e18, roughness: 0.18, metalness: 0.3, normalMap: t.normalMap });
-    M.eye = new THREE.MeshBasicMaterial({ color: 0xeaff4a });
-    M.pus = stdM({ color: 0x9dff6a, emissive: 0x5dff3a, emissiveIntensity: 1.4, roughness: 0.15 });
-    M.claw = M.shell; M.hand = M.skin;
-  } else if (type === 'stalker') {
-    const t = skTex((u, v) => { const n = tFbm(u, v, 5, 5, 201), w = sm(0.6, 0.9, tFbm(u, v, 16, 2, 203)); return mixc(mixc(hexc(0x0c0d11), hexc(0x262833), n), hexc(0x3a3d48), w * 0.3); }, 1.6);
-    M.skin = stdM({ map: t.map, normalMap: t.normalMap, roughness: 0.42, metalness: 0.1 });
-    M.rib = stdM({ color: 0x30333d, roughness: 0.5 });
-    M.eye = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    M.tooth = stdM({ color: 0xf2f0e8, roughness: 0.25, emissive: 0x777777, emissiveIntensity: 0.5 });
-    M.cloak = new THREE.MeshStandardMaterial({ color: 0x07080b, roughness: 0.9, side: THREE.DoubleSide, transparent: true, opacity: 0.88 });
-    M.claw = stdM({ color: 0xb8bcc6, roughness: 0.22, metalness: 0.7 }); M.hand = M.skin;
-  } else if (type === 'brute') {
-    const t = skTex((u, v) => {
-      const n = tFbm(u, v, 4, 5, 301), str = 0.5 + 0.5 * Math.sin(v * 90 + tFbm(u, v, 6, 3, 303) * 14), scar = sm(0.965, 0.99, 1 - Math.abs(tFbm(u, v, 3, 3, 307) * 2 - 1));
-      let c = mixc(hexc(0x5a1a12), hexc(0xa63c27), n * 0.75 + str * 0.25); return mixc(c, hexc(0xd99a86), scar * 0.7);
-    }, 2.4);
-    M.skin = stdM({ map: t.map, normalMap: t.normalMap, roughness: 0.52, metalness: 0.02 });
-    M.ivory = stdM({ color: 0xeadfbf, roughness: 0.35 });
-    M.metal = stdM({ color: 0x4a4540, roughness: 0.55, metalness: 0.6 });
-    M.tox = stdM({ color: 0x7dff6a, emissive: 0x47ff3a, emissiveIntensity: 1.6, roughness: 0.1, transparent: true, opacity: 0.85 });
-    M.eye = new THREE.MeshBasicMaterial({ color: 0xffd23a });
-    M.claw = M.ivory; M.hand = M.skin;
-  } else if (type === 'wraith') {
-    const t = skTex((u, v) => { const f = 0.5 + 0.5 * Math.sin(u * TAU * 9 + tFbm(u, v, 4, 3, 401) * 6), n = tFbm(u, v, 6, 4, 403); return mixc(hexc(0x0d0620), hexc(0x35186e), f * 0.55 + n * 0.45); }, 1.8);
-    M.robe = stdM({ map: t.map, normalMap: t.normalMap, roughness: 0.9, side: THREE.DoubleSide, emissive: 0x2a0a66, emissiveIntensity: 0.18 });
-    M.eye = new THREE.MeshBasicMaterial({ color: 0xff4bd8 });
-    M.orb = new THREE.MeshBasicMaterial({ color: 0xff8af5 });
-    M.rune = new THREE.MeshBasicMaterial({ color: 0xb48aff, transparent: true, opacity: 0.7, side: THREE.DoubleSide });
-    M.claw = stdM({ color: 0xe6d8ff, emissive: 0xc46bff, emissiveIntensity: 0.8, roughness: 0.3 }); M.hand = M.robe; M.skin = M.robe;
-  } else if (type === 'titan') {
-    const crack = (u, v) => sm(0.93, 0.985, 1 - Math.abs(tFbm(u, v, 5, 3, 503) * 2 - 1));
-    const t = skTex((u, v) => { const n = tFbm(u, v, 4, 5, 501), c = crack(u, v); return mixc(mixc(hexc(0x1c1816), hexc(0x4a403a), n), hexc(0x2a0a02), c); }, 3);
-    const e = paint(256, 256, (u, v) => { const c = crack(u, v), h = tFbm(u, v, 8, 2, 509); return mixc([0, 0, 0], mixc(hexc(0xff3a0a), hexc(0xffd24a), h), c); });
-    const em = new THREE.CanvasTexture(e); em.colorSpace = THREE.SRGBColorSpace; em.wrapS = em.wrapT = THREE.RepeatWrapping;
-    M.skin = stdM({ map: t.map, normalMap: t.normalMap, emissiveMap: em, emissive: 0xffffff, emissiveIntensity: 2.2, roughness: 0.82, flatShading: true });
-    M.lava = stdM({ color: 0xffa040, emissive: 0xff6a1a, emissiveIntensity: 2.6, roughness: 0.4 });
-    M.eye = new THREE.MeshBasicMaterial({ color: 0xffb04a });
-    M.claw = stdM({ color: 0x121014, roughness: 0.12, metalness: 0.3 }); M.hand = M.skin;
-  } else {
-    const t = skTex((u, v) => {
-      const n = tFbm(u, v, 4, 5, 601), wr = 0.5 + 0.5 * Math.sin(v * 70 + tFbm(u, v, 5, 3, 603) * 10), vein = sm(0.95, 0.99, 1 - Math.abs(tFbm(u, v, 5, 3, 607) * 2 - 1));
-      let c = mixc(hexc(0xbdb3a2), hexc(0xece4d4), n * 0.8 + wr * 0.2); return mixc(c, hexc(0x7d8fa8), vein * 0.55);
-    }, 2.2);
-    M.skin = stdM({ map: t.map, normalMap: t.normalMap, roughness: 0.45 });
-    M.stitch = stdM({ color: 0x1a1210, roughness: 0.8 });
-    M.claw = stdM({ color: 0xe8e0cc, roughness: 0.4 }); M.hand = M.skin;
-  }
-  MON_MATS[type] = M; return M;
-}
-
-// static parts are merged once per type and shared by every copy of that monster
 const MON_GEO = {};
-function monParts(type) {
+const MON_GLOW = {};
+function monGeo(type) {
   if (MON_GEO[type]) return MON_GEO[type];
-  const H = {}, B = {}, add = (o, k, g) => (o[k] || (o[k] = [])).push(g);
+  const L = MLOOK[type], H = LP.kit(), B = LP.kit(), extra = {};
+  const up = (y0, y1, a = 0.88, b = 1.08) => (p) => a + (b - a) * clamp((p.y - y0) / (y1 - y0), 0, 1);
   if (type === 'crawler') {
-    add(H, 'skin', geoAt(blob(0.16, 0.12, 0.21, 0.05, 1.4, 30, (v) => { if (v.z < -0.3 && v.y > 0.2) v.y += 0.15 * (v.y - 0.2); }), 0, 0.01, -0.02));
-    add(H, 'shell', geoAt(blob(0.14, 0.06, 0.16, 0.08, 2), 0, 0.09, 0.03, 1, 1, 1, -0.2));
-    add(H, 'mouth', geoAt(SPH, 0, -0.06, -0.205, 0.055, 0.045, 0.03));
-    { const ring = []; for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; ring.push(geoAt(TOOTH, Math.cos(a) * 0.046, -0.06 + Math.sin(a) * 0.038, -0.218, 0.007, 0.03, 0.007, 0, 0, a + Math.PI / 2)); } for (const g of ring) add(H, 'tooth', g); }
-    for (const [x, y, s] of [[-0.05, 0.055, 1], [0.05, 0.055, 1], [-0.095, 0.03, 0.55], [0.095, 0.03, 0.55], [-0.03, 0.095, 0.45], [0.03, 0.095, 0.45]]) add(H, 'eye', geoAt(SPH, x, y, -0.19 + (1 - s) * 0.02, 0.026 * s));
-    add(B, 'skin', geoAt(blob(0.26, 0.19, 0.38, 0.06, 1.3), 0, -0.02, 0.3));
-    add(B, 'skin', geoAt(blob(0.17, 0.14, 0.17, 0.05, 1.5), 0, 0.02, 0.02));
-    for (let i = 0; i < 4; i++) add(B, 'shell', geoAt(blob(0.22 - i * 0.025, 0.075, 0.12, 0.08, 2.2, 22), 0, 0.13 - i * 0.02, 0.1 + i * 0.15, 1, 1, 1, -0.1));
-    for (let i = 0; i < 6; i++) add(B, 'shell', geoAt(talonGeo(0.15 - i * 0.015, 0.022, -0.8), 0, 0.17 - i * 0.018, 0.08 + i * 0.1, 1, 1, 1, Math.PI / 2 + 0.4, 0, 0));
-  } else if (type === 'stalker') {
-    add(H, 'skin', geoAt(blob(0.12, 0.2, 0.13, 0.03, 1, 30, (v) => { if (v.y > 0) v.z += v.y * v.y * 0.5; if (v.y < -0.5) { v.x *= 0.75; v.z *= 0.85; } }), 0, 0.04, 0));
-    add(H, 'void', geoAt(SPH, 0, -0.064, -0.085, 0.1, 0.028, 0.06));
-    teethArc(H.tooth || (H.tooth = []), 15, 0.118, 0.132, -0.05, -1.0, 1.0, 0.03, 0.0055, 1, 0.5, 0.0);
-    teethArc(H.tooth, 15, 0.112, 0.127, -0.08, -0.95, 0.95, 0.026, 0.005, -1, 0.5, 0.0);
-    for (const s of [-1, 1]) add(H, 'eye', geoAt(SPH, s * 0.048, 0.06, -0.122, 0.024, 0.012, 0.01, 0, 0, -s * 0.25));
-    add(B, 'skin', geoAt(blob(0.17, 0.42, 0.1, 0.02, 1.2, 36, (v) => {
-      if (v.y > 0.45) v.x *= 1 + (v.y - 0.45) * 0.9; else v.x *= 0.62 + 0.38 * (v.y + 1) / 1.45;
-      if (v.z < 0 && v.y > -0.3 && v.y < 0.55) v.z *= 1 + 0.16 * Math.max(0, Math.sin(v.y * 26));
-      if (v.z > 0 && Math.abs(v.x) < 0.25) v.z *= 1 + 0.12 * Math.max(0, Math.sin(v.y * 22));
-    }), 0, -0.06, 0));
-    for (const s of [-1, 1]) add(B, 'skin', geoAt(blob(0.07, 0.06, 0.07, 0.04, 2), s * 0.2, 0.3, 0));
-  } else if (type === 'brute') {
-    add(H, 'skin', geoAt(blob(0.22, 0.18, 0.2, 0.04, 1.2, 30, (v) => { if (v.z < -0.4 && v.y > 0.2 && v.y < 0.6) v.z -= 0.12; }), 0, 0.02, 0));
-    add(H, 'skin', geoAt(blob(0.2, 0.08, 0.16, 0.04, 1.5), 0, -0.13, -0.07));
-    add(H, 'mouth', geoAt(SPH, 0, -0.1, -0.175, 0.12, 0.03, 0.05));
-    for (const s of [-1, 1]) { add(H, 'ivory', geoAt(talonGeo(0.15, 0.026, -1.2), s * 0.1, -0.13, -0.19, 1, 1, 1, 0.6, -s * 0.15, 0)); add(H, 'eye', geoAt(SPH, s * 0.07, 0.045, -0.188, 0.02)); }
-    teethArc(H.tooth || (H.tooth = []), 8, 0.1, 0.155, -0.085, -0.8, 0.8, 0.028, 0.008, 1, 0.4, -0.06);
-    add(B, 'skin', geoAt(blob(0.42, 0.33, 0.32, 0.06, 1.1, 32, (v) => { if (v.y > 0.2) v.z += 0.3 * (v.y - 0.2); if (v.z < -0.5 && Math.abs(v.y) < 0.4) v.z -= 0.1; }), 0, -0.12, 0.12));
+    const f = (p) => {
+      let d = Ell(p, 0, 0.02, 0, 0.16, 0.115, 0.17);
+      d = Smin(d, Ell(p, 0, -0.035, -0.09, 0.15, 0.075, 0.135), 0.05);
+      for (const s of [-1, 1]) d = Smin(d, Ell(p, s * 0.07, 0.078, -0.07, 0.056, 0.042, 0.056), 0.04);
+      return Smax(d, -Ell(p, 0, -0.045, -0.21, 0.125, 0.03, 0.11), 0.012);
+    };
+    const h = SDF.model({ f, c: new V3(0, 0, -0.03), d: 7, base: L.skin, tone: up(-0.1, 0.12), regions: [
+      { m: (p) => -0.055 - p.y, c: 0xc9e27a },
+      { m: (p) => (p.y > -0.03 ? SDF.noise(p.x * 24, p.y * 24, p.z * 24) - 0.42 : -1), c: 0x2a5c24 },
+      { m: (p) => Math.min(1 - Math.hypot(p.x / 0.118, (p.y + 0.045) / 0.028), -0.1 - p.z), c: 0x3a0b12 },
+    ] });
+    H.geo(h.m);
     for (const s of [-1, 1]) {
-      add(B, 'skin', geoAt(blob(0.2, 0.18, 0.19, 0.06, 1.4), s * 0.36, 0.1, 0.06));
-      add(B, 'metal', geoAt(new THREE.SphereGeometry(1, 16, 8, 0, TAU, 0, Math.PI / 2), s * 0.38, 0.17, 0.06, 0.17, 0.1, 0.17, 0, 0, -s * 0.35));
-      for (let k = 0; k < 3; k++) add(B, 'metal', geoAt(new THREE.ConeGeometry(0.018, 0.06, 6), s * (0.33 + k * 0.05), 0.27 - k * 0.025, 0.02 + k * 0.05, 1, 1, 1, 0, 0, -s * (0.3 + k * 0.25)));
-      add(B, 'tox', geoAt(new THREE.CylinderGeometry(0.06, 0.06, 0.26, 14), s * 0.14, 0.05, 0.47, 1, 1, 1, 0.35));
-      add(B, 'metal', geoAt(new THREE.CylinderGeometry(0.068, 0.068, 0.03, 14), s * 0.14, 0.18, 0.43, 1, 1, 1, 0.35));
-      add(B, 'metal', geoAt(new THREE.CylinderGeometry(0.068, 0.068, 0.03, 14), s * 0.14, -0.07, 0.52, 1, 1, 1, 0.35));
-      const hose = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new V3(s * 0.14, 0.19, 0.43), new V3(s * 0.2, 0.3, 0.3), new V3(s * 0.3, 0.2, 0.12)]), 12, 0.014, 6);
-      add(B, 'metal', geoAt(hose, 0, 0, 0));
+      const x = s * 0.07, y = 0.088, z = sdfFront(f, x, y);
+      H.glow(LP.ico(1), 0xe6ff3a, x, y, z + 0.012, 0.034, 0.03, 0.024);
+      H.add(LP.box(), 0x0a0d06, x, y, z - 0.012, 0.007, 0.036, 0.006);
+      const xs = s * 0.125, ys = 0.035; H.glow(LP.ico(1), 0xd0f03a, xs, ys, sdfFront(f, xs, ys) + 0.01, 0.017);
     }
-    for (let i = 0; i < 6; i++) {
-      const a = -0.9 + i * 0.36, pts = []; for (let k = 0; k < 5; k++) { const yy = 0.1 - k * 0.11, ang = a + Math.sin(k * 1.7 + i) * 0.12, f = 1.05 * Math.sqrt(Math.max(0.05, 1 - ((yy + 0.12) / 0.33) ** 2)); pts.push(new V3(Math.sin(ang) * 0.42 * f, yy, 0.12 - Math.cos(ang) * 0.42 * f)); }
-      add(B, 'tox', geoAt(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 14, 0.009, 5), 0, 0, 0));
+    teethRow(H, f, 9, -0.098, 0.098, -0.03, 0.034, 0.01, 1, 0xf2ecd0);
+    teethRow(H, f, 8, -0.085, 0.085, -0.062, 0.028, 0.009, -1, 0xf2ecd0);
+    extra.mand = LP.kit().add(LP.talon(0.11, 0.017, 1.5), 0x203d1a).geos().m;
+    const fb = (p) => {
+      let d = Ell(p, 0, -0.02, 0.3, 0.25, 0.16, 0.36);
+      d = Smin(d, Ell(p, 0, 0, 0.03, 0.17, 0.14, 0.16), 0.08);
+      return Smin(d, Ell(p, 0, -0.05, 0.66, 0.11, 0.08, 0.2), 0.08);
+    };
+    const b = SDF.model({ f: fb, c: new V3(0, -0.02, 0.33), d: 7, base: L.skin, tone: up(-0.14, 0.15), regions: [
+      { m: (p) => -0.1 - p.y, c: 0xc9e27a },
+      { m: (p) => (p.y > -0.06 ? SDF.noise(p.x * 14, p.y * 14, p.z * 14) - 0.4 : -1), c: 0x2a5c24 },
+      { m: (p) => Math.min(0.035 - Math.abs(p.x), p.y - 0.06), c: 0x24501f },
+    ] });
+    B.geo(b.m);
+    for (let i = 0; i < 7; i++) { const z = 0.06 + i * 0.1, y = sdfTop(fb, 0, z); B.add(LP.cone(4), 0x1f3a18, 0, y + 0.03 - i * 0.002, z + 0.02, 0.03 - i * 0.002, 0.09 - i * 0.008, 0.03 - i * 0.002, 0.55, 0, 0); }
+    for (let i = 0; i < 8; i++) { const s = i % 2 ? 1 : -1, z = 0.12 + i * 0.075, y = 0.02 - (i % 3) * 0.035, x = s * (0.2 + (i % 3) * 0.02); B.glow(LP.ico(1), 0x9dff5a, x, y, z, 0.026 + (i % 3) * 0.008); }
+  } else if (type === 'stalker') {
+    const f = (p) => {
+      let d = Ell(p, 0, 0.05, 0.02, 0.115, 0.17, 0.13);
+      d = Smin(d, Ell(p, 0, 0.16, 0.08, 0.085, 0.1, 0.1), 0.06);
+      d = Smin(d, Ell(p, 0, -0.085, -0.03, 0.1, 0.075, 0.1), 0.05);
+      for (const s of [-1, 1]) d = Smax(d, -Ell(p, s * 0.048, 0.055, -0.125, 0.04, 0.022, 0.03), 0.015);
+      return Smax(d, -Ell(p, 0, -0.07, -0.125, 0.09, 0.024, 0.07), 0.01);
+    };
+    const h = SDF.model({ f, c: new V3(0, 0.02, 0), d: 7, base: L.skin, tone: up(-0.15, 0.25, 0.8, 1.12), regions: [
+      { m: (p) => (p.z < -0.08 ? 1 - Math.hypot((Math.abs(p.x) - 0.048) / 0.044, (p.y - 0.055) / 0.028) : -1), c: 0x0d0e13 },
+      { m: (p) => Math.min(1 - Math.hypot(p.x / 0.088, (p.y + 0.07) / 0.026), -0.08 - p.z), c: 0x030305 },
+    ] });
+    H.geo(h.m);
+    for (const s of [-1, 1]) H.glow(LP.ico(1), 0xffffff, s * 0.048, 0.055, sdfFront(f, s * 0.048, 0.055) + 0.003, 0.03, 0.011, 0.012, 0, 0, -s * 0.28);
+    teethRow(H, f, 13, -0.08, 0.08, -0.058, 0.026, 0.0055, 1, 0xf4f2ea, true, 0.5);
+    teethRow(H, f, 13, -0.078, 0.078, -0.084, 0.022, 0.005, -1, 0xf4f2ea, true, 0.5);
+    const fb = (p) => {
+      let d = Ell(p, 0, -0.06, 0, 0.13, 0.42, 0.09);
+      d = Smin(d, Ell(p, 0, 0.27, 0, 0.2, 0.07, 0.085), 0.08);
+      for (let i = 0; i < 4; i++) for (const s of [-1, 1]) d = Smin(d, Cap(p, s * 0.02, 0.15 - i * 0.075, -0.074, s * 0.105, 0.12 - i * 0.075, -0.045, 0.012), 0.015);
+      return d;
+    };
+    B.geo(SDF.model({ f: fb, c: new V3(0, -0.04, 0), d: 7, base: L.skin, tone: up(-0.5, 0.35, 0.75, 1.1) }).m);
+  } else if (type === 'brute') {
+    const f = (p) => {
+      let d = Ell(p, 0, 0.03, 0.02, 0.19, 0.15, 0.17);
+      d = Smin(d, Cap(p, -0.12, 0.075, -0.13, 0.12, 0.075, -0.13, 0.05), 0.05);
+      d = Smin(d, Ell(p, 0, -0.1, -0.07, 0.19, 0.085, 0.15), 0.05);
+      d = Smin(d, Ell(p, 0, -0.005, -0.15, 0.068, 0.05, 0.05), 0.03);
+      for (const s of [-1, 1]) d = Smax(d, -Ell(p, s * 0.068, 0.035, -0.165, 0.038, 0.022, 0.03), 0.012);
+      return Smax(d, -Ell(p, 0, -0.068, -0.2, 0.15, 0.022, 0.08), 0.01);
+    };
+    const h = SDF.model({ f, c: new V3(0, -0.02, -0.02), d: 7, base: L.skin, tone: up(-0.18, 0.15), regions: [
+      { m: (p) => (p.z > -0.05 && p.y > 0 ? Math.sin(p.x * 55 + Math.sin(p.z * 30) * 2) - 0.55 : -1), c: 0x6e1d14 },
+      { m: (p) => Math.min(1 - Math.hypot(p.x / 0.15, (p.y + 0.068) / 0.024), -0.1 - p.z), c: 0x2a0808 },
+      { m: (p) => (p.z < -0.1 ? 1 - Math.hypot((Math.abs(p.x) - 0.068) / 0.04, (p.y - 0.035) / 0.026) : -1), c: 0x3a0e0a },
+    ] });
+    H.geo(h.m);
+    for (const s of [-1, 1]) H.glow(LP.ico(1), 0xffd23a, s * 0.068, 0.035, sdfFront(f, s * 0.068, 0.035) + 0.008, 0.019);
+    teethRow(H, f, 8, -0.1, 0.1, -0.08, 0.03, 0.01, -1, 0xeee2c0);
+    for (const s of [-1, 1]) H.add(LP.talon(0.14, 0.028, -1.0, 5), 0xeee2c0, s * 0.115, -0.09, -0.18, 1, 1, 1, Math.PI / 2 - 0.25, -s * 0.25, 0);
+    const fb = (p) => {
+      let d = Ell(p, 0, -0.1, 0.1, 0.4, 0.32, 0.3);
+      d = Smin(d, Ell(p, 0, 0.12, 0.18, 0.3, 0.2, 0.24), 0.1);
+      for (const s of [-1, 1]) d = Smin(d, Ell(p, s * 0.36, 0.1, 0.05, 0.19, 0.17, 0.18), 0.08);
+      return Smin(d, Ell(p, 0, -0.18, -0.1, 0.26, 0.2, 0.17), 0.08);
+    };
+    const b = SDF.model({ f: fb, c: new V3(0, -0.06, 0.08), d: 8, base: L.skin, tone: up(-0.4, 0.3), regions: [
+      { m: (p) => Math.min(1 - Math.hypot(p.x / 0.24, (p.y + 0.16) / 0.24), -0.08 - p.z), c: 0xd47d61 },
+      { m: (p) => (p.z > 0.15 ? Math.sin(p.x * 26 + Math.sin(p.y * 12) * 2) - 0.6 : -1), c: 0x6e1d14 },
+    ] });
+    B.geo(b.m);
+    for (const s of [-1, 1]) {
+      B.metal(new THREE.SphereGeometry(1, 8, 4, 0, TAU, 0, Math.PI / 2), 0x5a554e, s * 0.39, 0.16, 0.05, 0.19, 0.12, 0.19, 0, 0, -s * 0.38);
+      for (let k = 0; k < 3; k++) B.metal(LP.cone(5), 0xb9bcc2, s * (0.33 + k * 0.06), 0.3 - k * 0.035, 0.0 + k * 0.05, 0.02, 0.07, 0.02, 0, 0, -s * (0.35 + k * 0.25));
+      const tx = s * 0.15, ty = 0.05, tz = 0.46;
+      B.glow(LP.cyl(8), 0x7dff5a, tx, ty, tz, 0.065, 0.28, 0.065, 0.35, 0, 0);
+      B.metal(LP.cyl(8), 0x4a4540, tx, ty + 0.15, tz - 0.05, 0.075, 0.035, 0.075, 0.35, 0, 0);
+      B.metal(LP.cyl(8), 0x4a4540, tx, ty - 0.14, tz + 0.05, 0.075, 0.035, 0.075, 0.35, 0, 0);
+      B.metal(LP.tube([[tx, ty + 0.17, tz - 0.06], [s * 0.22, 0.3, 0.3], [s * 0.3, 0.22, 0.12]], 0.016, 10, 5), 0x3a3632);
     }
   } else if (type === 'wraith') {
-    const hood = sculpt(new THREE.SphereGeometry(1, 28, 20, Math.PI * 1.82, Math.PI * 1.36, 0, Math.PI * 0.78), (v) => { if (v.y > 0.3) { v.y += (v.y - 0.3) * 0.9; v.z += (v.y - 0.3) * 0.5; } v.multiplyScalar(1 + skNoise(v.x * 2, v.y * 2, v.z * 2) * 0.05); });
-    add(H, 'robe', geoAt(hood, 0, 0.04, 0.02, 0.2, 0.24, 0.2));
-    add(H, 'void', geoAt(SPH, 0, -0.01, -0.05, 0.13, 0.14, 0.1));
-    for (const s of [-1, 1]) add(H, 'eye', geoAt(SPH, s * 0.045, 0.012, -0.152, 0.02, 0.013, 0.01));
-    const robe = sculpt(new THREE.CylinderGeometry(0.16, 0.42, 1.05, 32, 10, true), (v) => {
-      const a = Math.atan2(v.z, v.x), k = (0.525 - v.y) / 1.05, fold = 1 + 0.08 * Math.sin(a * 9) * k;
-      v.x *= fold; v.z *= fold; if (v.y < -0.45) v.y += Math.abs(Math.sin(a * 7)) * 0.16 + Math.abs(Math.sin(a * 13)) * 0.06;
-    });
-    add(B, 'robe', geoAt(robe, 0, -0.32, 0));
-    add(B, 'robe', geoAt(blob(0.2, 0.14, 0.16, 0.05, 2), 0, 0.2, 0.02));
+    const f = (p) => {
+      let d = Ell(p, 0, 0.02, 0.02, 0.17, 0.2, 0.17);
+      d = Smin(d, Ell(p, 0, 0.2, 0.09, 0.06, 0.1, 0.08), 0.08);
+      return Smax(d, -Ell(p, 0, -0.03, -0.175, 0.118, 0.15, 0.13), 0.02);
+    };
+    const open = (p) => 1 - Math.hypot(p.x / 0.118, (p.y + 0.03) / 0.15);
+    const h = SDF.model({ f, c: new V3(0, 0.02, 0.03), d: 7, base: L.skin, tone: up(-0.2, 0.3, 0.82, 1.1), regions: [
+      { m: (p) => (p.z < -0.02 ? open(p) + 0.12 : -1), c: 0xff4bd8, glow: true },
+      { m: (p) => (p.z < -0.02 ? open(p) - 0.02 : -1), c: 0x07030f },
+    ] });
+    H.geo(h.m).geo(h.g, 'g');
+    for (const s of [-1, 1]) H.glow(LP.ico(1), 0xff4bd8, s * 0.045, 0.0, -0.1, 0.021, 0.014, 0.01);
+    const prof = [[0.001, -0.42], [0.43, -0.42], [0.37, -0.25], [0.3, 0], [0.24, 0.25], [0.2, 0.5], [0.13, 0.6], [0.001, 0.62]];
+    const robe = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 11).toNonIndexed();
+    { const P = robe.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i), z = P.getZ(i), y = P.getY(i), a = Math.atan2(z, x); if (y < -0.41) P.setY(i, y + Math.abs(Math.sin(a * 5.5)) * 0.14); const k = 1 + 0.07 * Math.sin(a * 11) * clamp((0.5 - y) / 0.9, 0, 1); P.setX(i, x * k); P.setZ(i, z * k); } }
+    B.add(robe, L.skin, 0, -0.32, 0, 1, 1, 1, 0, 0, 0, (p) => 0.75 + 0.3 * clamp((p.y + 0.7) / 0.9, 0, 1));
+    B.glow(LP.tor(0.39, 0.012, 4, 22), 0xc46bff, 0, -0.66, 0, 1, 1, 1, Math.PI / 2, 0, 0);
+    B.add(LP.ico(1), 0x2c1663, 0, 0.22, 0.02, 0.2, 0.13, 0.16);
   } else if (type === 'titan') {
-    const rocky = (r, sx, sy, sz, amp) => sculpt(new THREE.IcosahedronGeometry(r, 1), (v) => { v.multiplyScalar(1 + skNoise(v.x * 6, v.y * 6, v.z * 6) * amp); v.x *= sx; v.y *= sy; v.z *= sz; });
-    add(H, 'skin', geoAt(rocky(0.22, 1, 0.92, 1, 0.16), 0, 0, 0));
-    add(H, 'skin', geoAt(rocky(0.14, 1.3, 0.6, 1, 0.2), 0, -0.13, -0.05));
-    for (const s of [-1, 1]) { add(H, 'skin', geoAt(talonGeo(0.22, 0.05, -1.2), s * 0.13, 0.14, -0.02, 1, 1, 1, 1.0, -s * 0.7, 0)); add(H, 'eye', geoAt(SPH, s * 0.075, 0.035, -0.215, 0.03, 0.018, 0.014)); }
-    add(H, 'lava', geoAt(new THREE.TorusGeometry(0.08, 0.012, 6, 16, Math.PI), 0, -0.1, -0.17, 1, 0.6, 1, 0, 0, Math.PI));
-    add(B, 'skin', geoAt(rocky(0.45, 1, 1, 0.82, 0.14), 0, 0, 0));
-    for (const s of [-1, 1]) add(B, 'skin', geoAt(rocky(0.21, 1, 0.9, 1, 0.18), s * 0.44, 0.27, 0));
-    for (let i = 0; i < 5; i++) add(B, 'skin', geoAt(new THREE.ConeGeometry(0.06, 0.24 - Math.abs(i - 2) * 0.04, 5), (i - 2) * 0.13, 0.36 - Math.abs(i - 2) * 0.04, 0.22, 1, 1, 1, 0.6, 0, (i - 2) * -0.2));
-    add(B, 'lava', geoAt(SPH, 0, 0.05, -0.33, 0.07, 0.08, 0.05));
+    const rock = (p, s) => SDF.fbm(p.x * s + 3, p.y * s + 1, p.z * s + 7);
+    const f = (p) => {
+      let d = Ell(p, 0, 0, 0, 0.21, 0.19, 0.2) + rock(p, 9) * 0.02;
+      d = Smin(d, Ell(p, 0, -0.11, -0.06, 0.15, 0.08, 0.13), 0.04);
+      d = Smin(d, Cap(p, -0.13, 0.06, -0.14, 0.13, 0.06, -0.14, 0.045), 0.04);
+      for (const s of [-1, 1]) d = Smax(d, -Ell(p, s * 0.075, 0.02, -0.19, 0.04, 0.026, 0.04), 0.01);
+      return Smax(d, -Ell(p, 0, -0.1, -0.19, 0.09, 0.018, 0.05), 0.008);
+    };
+    const crack = (s) => (p) => 0.04 - Math.abs(SDF.noise(p.x * s + 11, p.y * s + 5, p.z * s + 2));
+    const h = SDF.model({ f, c: new V3(0, -0.02, -0.02), d: 7, base: L.skin, tone: up(-0.2, 0.2, 0.78, 1.15), regions: [
+      { m: crack(17), c: 0xff7a1a, glow: true },
+      { m: (p) => (p.z < -0.12 ? 1 - Math.hypot((Math.abs(p.x) - 0.075) / 0.042, (p.y - 0.02) / 0.03) : -1), c: 0xffc04a, glow: true },
+      { m: (p) => Math.min(1 - Math.hypot(p.x / 0.09, (p.y + 0.1) / 0.022), -0.12 - p.z), c: 0xff5a10, glow: true },
+    ] });
+    H.geo(h.m).geo(h.g, 'g');
+    for (const s of [-1, 1]) H.add(LP.talon(0.22, 0.05, -1.3, 5), 0x161214, s * 0.13, 0.13, -0.01, 1, 1, 1, Math.PI / 2 - 0.3, -s * 0.6, 0);
+    const fb = (p) => {
+      let d = Ell(p, 0, -0.08, 0.05, 0.45, 0.4, 0.33) + rock(p, 5) * 0.035;
+      for (const s of [-1, 1]) d = Smin(d, Ell(p, s * 0.44, 0.27, 0.02, 0.21, 0.19, 0.21) + rock(p, 8) * 0.02, 0.06);
+      return d;
+    };
+    const b = SDF.model({ f: fb, c: new V3(0, 0.0, 0.04), d: 7, base: L.skin, tone: up(-0.45, 0.4, 0.75, 1.12), regions: [
+      { m: crack(10), c: 0xff7a1a, glow: true },
+      { m: (p) => Math.min(1 - Math.hypot(p.x / 0.075, (p.y + 0.02) / 0.085), -0.15 - p.z), c: 0xffa030, glow: true },
+    ] });
+    B.geo(b.m).geo(b.g, 'g');
+    for (let i = 0; i < 5; i++) { const x = (i - 2) * 0.13; B.add(LP.cone(5), 0x2f2824, x, sdfTop(fb, x, 0.22) + 0.06 - Math.abs(i - 2) * 0.02, 0.24, 0.06, 0.24 - Math.abs(i - 2) * 0.04, 0.06, 0.7, 0, (i - 2) * -0.2); }
   } else {
-    add(H, 'skin', geoAt(blob(0.12, 0.2, 0.15, 0.04, 1.2, 30, (v) => { if (v.y > 0.2) v.z += (v.y - 0.2) * 0.35; if (v.y < -0.3) { v.x *= 0.7; } }), 0, 0.03, 0));
-    for (const s of [-1, 1]) {
-      add(H, 'mouth', geoAt(SPH, s * 0.045, 0.045, -0.142, 0.026, 0.018, 0.012));
-      const ear = sculpt(new THREE.SphereGeometry(1, 18, 12), (v) => { v.x *= 1.6; v.z *= 0.22; v.y *= 0.9; if (v.x > 0.6) v.y += (v.x - 0.6) * 0.5; });
-      const ry = s > 0 ? -0.35 : Math.PI + 0.35;
-      add(H, 'skin', geoAt(ear, s * 0.2, 0.05, 0.03, 0.1, 0.1, 0.1, 0, ry, 0.25));
-      add(H, 'mouth', geoAt(ear, s * 0.205, 0.05, 0.02, 0.075, 0.07, 0.05, 0, ry, 0.25));
-    }
-    add(H, 'stitch', geoAt(SPH, 0, -0.09, -0.13, 0.05, 0.005, 0.01));
-    for (let i = 0; i < 7; i++) add(H, 'stitch', geoAt(new THREE.BoxGeometry(1, 1, 1), -0.042 + i * 0.014, -0.09, -0.137, 0.003, 0.026, 0.004));
-    add(B, 'skin', geoAt(blob(0.15, 0.48, 0.11, 0.03, 1.2, 28, (v) => { if (v.y > 0.6) v.z += 0.3 * (v.y - 0.6); }), 0, -0.08, 0));
-    for (let i = 0; i < 6; i++) add(B, 'skin', geoAt(new THREE.TorusGeometry(0.11 - i * 0.004, 0.008, 6, 18, Math.PI * 0.8), 0, 0.22 - i * 0.065, -0.03, 1, 1, 0.8, Math.PI / 2, 0, Math.PI * 0.6));
-    for (let i = 0; i < 9; i++) add(B, 'skin', geoAt(SPH, 0, 0.36 - i * 0.075, 0.1 + Math.sin(i * 0.4) * 0.01, 0.016, 0.02, 0.014));
+    const f = (p) => {
+      let d = Ell(p, 0, 0.03, 0, 0.12, 0.2, 0.15);
+      d = Smin(d, Ell(p, 0, 0.17, 0.07, 0.09, 0.1, 0.11), 0.06);
+      d = Smin(d, Ell(p, 0, -0.12, -0.02, 0.085, 0.07, 0.1), 0.05);
+      for (const s of [-1, 1]) d = Smax(d, -Ell(p, s * 0.045, 0.045, -0.15, 0.03, 0.02, 0.02), 0.012);
+      return d;
+    };
+    const h = SDF.model({ f, c: new V3(0, 0.02, 0), d: 7, base: L.skin, tone: up(-0.2, 0.25, 0.85, 1.05), regions: [
+      { m: (p) => (p.z < -0.09 ? 1 - Math.hypot((Math.abs(p.x) - 0.045) / 0.034, (p.y - 0.045) / 0.024) : -1), c: 0x9a8f80 },
+      { m: (p) => Math.min(0.006 - Math.abs(p.y + 0.105), 0.055 - Math.abs(p.x), -0.09 - p.z), c: 0x2a1a16 },
+    ] });
+    H.geo(h.m);
+    for (let i = 0; i < 7; i++) { const x = -0.042 + i * 0.014, z = sdfFront(f, x, -0.105); H.add(LP.box(), 0x2a1a16, x, -0.105, z - 0.002, 0.0035, 0.028, 0.006); }
+    extra.ear = LP.kit().add(LP.sph(10, 7), L.skin, 0.03, 0.03, 0, 0.15, 0.19, 0.028).add(LP.sph(10, 7), 0xd99a9a, 0.035, 0.028, -0.012, 0.105, 0.14, 0.022).geos().m;
+    const fb = (p) => {
+      let d = Ell(p, 0, -0.08, 0, 0.14, 0.47, 0.1);
+      d = Smin(d, Ell(p, 0, 0.32, 0.01, 0.2, 0.08, 0.09), 0.08);
+      for (let i = 0; i < 5; i++) for (const s of [-1, 1]) d = Smin(d, Cap(p, s * 0.02, 0.2 - i * 0.07, -0.085, s * 0.11, 0.17 - i * 0.07, -0.055, 0.011), 0.014);
+      for (let i = 0; i < 9; i++) d = Smin(d, Ell(p, 0, 0.36 - i * 0.075, 0.09, 0.02, 0.024, 0.02), 0.012);
+      return d;
+    };
+    B.geo(SDF.model({ f: fb, c: new V3(0, -0.04, 0), d: 7, base: L.skin, tone: up(-0.6, 0.4, 0.8, 1.05) }).m);
   }
-  const fin = (o) => { const r = {}; for (const k in o) r[k] = merge(o[k]); return r; };
-  return (MON_GEO[type] = { head: fin(H), body: fin(B) });
+  return (MON_GEO[type] = { head: H.geos(), body: B.geos(), extra });
 }
-
 function buildSkin(type) {
-  const d = MONSTERS[type], M = monMats(type), G = monParts(type);
-  const head = new THREE.Group(), body = new THREE.Group(), anims = [];
-  for (const k in G.head) head.add(new THREE.Mesh(G.head[k], M[k]));
-  for (const k in G.body) body.add(new THREE.Mesh(G.body[k], M[k]));
-  let armW = 0.05;
+  const L = MLOOK[type] || MLOOK.crawler, G = monGeo(type), anims = [];
+  const glowM = MON_GLOW[type] || (MON_GLOW[type] = new THREE.MeshBasicMaterial({ vertexColors: true }));
+  const handMat = regStd(new THREE.MeshStandardMaterial({ color: L.hand, vertexColors: true, flatShading: true, roughness: 0.75 }));
+  const head = new THREE.Group(), body = new THREE.Group();
+  const put = (grp, o) => { if (o.m) grp.add(new THREE.Mesh(o.m, LP.M)); if (o.mm) grp.add(new THREE.Mesh(o.mm, LP.MM)); if (o.g) grp.add(new THREE.Mesh(o.g, glowM)); };
+  put(head, G.head); put(body, G.body);
   if (type === 'crawler') {
     for (const s of [-1, 1]) {
-      const md = new THREE.Mesh(talonGeo(0.11, 0.016, 1.6), M.shell); md.position.set(s * 0.065, -0.085, -0.17); md.rotation.set(0.25, -s * 0.35, s * 0.4); head.add(md);
-      anims.push((t) => { md.rotation.y = -s * (0.3 + 0.18 * Math.sin(t * 5.5)); });
+      const md = new THREE.Mesh(G.extra.mand, LP.M); md.position.set(s * 0.1, -0.07, -0.17); md.rotation.set(0.3, -s * 0.4, s * 0.35); head.add(md);
+      anims.push((t) => { md.rotation.y = -s * (0.32 + 0.2 * Math.sin(t * 5.5)); });
     }
-    for (const [x, y] of [[-0.05, 0.055], [0.05, 0.055]]) { const gl = glowSprite(0xd8ff3a, 0.13, 0.7); gl.position.set(x, y, -0.2); head.add(gl); }
-    const pus = []; for (let i = 0; i < 7; i++) { const p = mk(GEO.ball, M.pus, (i % 2 ? 1 : -1) * (0.2 + (i % 3) * 0.025), 0.04 - (i % 3) * 0.05, 0.1 + i * 0.07, 0.028 + (i % 3) * 0.008); body.add(p); pus.push(p); }
-    anims.push((t) => { M.pus.emissiveIntensity = 1.1 + 0.6 * Math.sin(t * 3); for (let i = 0; i < pus.length; i++) pus[i].scale.setScalar((0.028 + (i % 3) * 0.008) * (1 + 0.12 * Math.sin(t * 3 + i))); });
-    armW = 0.05;
+    anims.push((t) => glowM.color.setScalar(0.85 + 0.2 * Math.sin(t * 3)));
   } else if (type === 'stalker') {
-    for (const s of [-1, 1]) { const gl = glowSprite(0xffffff, 0.1, 0.55); gl.position.set(s * 0.048, 0.06, -0.13); head.add(gl); }
-    const strips = [];
+    const cloak = pm(0x0b0c11, 'l', { side: THREE.DoubleSide, flatShading: true, roughness: 0.95 }), strips = [];
     for (let i = 0; i < 7; i++) {
       const w = 0.07 + (i % 3) * 0.02, h = 0.5 + (i % 4) * 0.12, a = -1.4 + i * 0.47;
-      const g = new THREE.PlaneGeometry(w, h, 1, 4); g.translate(0, -h / 2, 0);
-      const p = g.attributes.position; for (let k = 0; k < p.count; k++) if (p.getY(k) < -h + 0.01) p.setX(k, p.getX(k) * (k % 2 ? 0.2 : 1.4));
+      const g = new THREE.PlaneGeometry(w, h, 1, 3); g.translate(0, -h / 2, 0);
+      const p = g.attributes.position; for (let k = 0; k < p.count; k++) if (p.getY(k) < -h + 0.01) p.setX(k, p.getX(k) * (k % 2 ? 0.15 : 1.4));
       const pv = new THREE.Group(); pv.position.set(Math.sin(a) * 0.15, 0.3, Math.cos(a) * 0.1 + 0.02); pv.rotation.y = a;
-      const m = new THREE.Mesh(g, M.cloak); pv.add(m); body.add(pv); strips.push([pv, i]);
+      pv.add(new THREE.Mesh(g, cloak)); body.add(pv); strips.push([pv, i]);
     }
     anims.push((t) => { for (const [pv, i] of strips) { pv.rotation.x = 0.12 + Math.sin(t * 1.8 + i * 1.3) * 0.12; pv.rotation.z = Math.sin(t * 1.3 + i) * 0.08; } });
-    armW = 0.03;
   } else if (type === 'brute') {
-    for (const s of [-1, 1]) { const gl = glowSprite(0xffc23a, 0.08, 0.7); gl.position.set(s * 0.07, 0.045, -0.19); head.add(gl); }
-    const jaw = head.children.find((m) => m.material === M.mouth);
-    anims.push((t) => { M.tox.emissiveIntensity = 1.3 + 0.7 * Math.max(0, Math.sin(t * 2.4)); if (jaw) jaw.scale.y = 1 + 0.5 * Math.max(0, Math.sin(t * 1.7)); });
-    armW = 0.085;
+    anims.push((t) => glowM.color.setScalar(0.8 + 0.3 * Math.max(0, Math.sin(t * 2.4))));
   } else if (type === 'wraith') {
-    for (const s of [-1, 1]) { const gl = glowSprite(0xff4bd8, 0.16, 0.85); gl.position.set(s * 0.045, 0.012, -0.15); head.add(gl); }
     const orbs = new THREE.Group();
-    for (let i = 0; i < 3; i++) { const o = mk(GEO.ball, M.orb, Math.cos(i * 2.1) * 0.48, 0, Math.sin(i * 2.1) * 0.48, 0.035); o.add(glowSprite(0xff7bf2, 4.5, 0.6)); orbs.add(o); }
-    const rune = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.46, 40, 1), M.rune); rune.rotation.x = -Math.PI / 2; rune.position.y = -0.82;
+    for (let i = 0; i < 3; i++) orbs.add(mk(LP.ico(1), new THREE.MeshBasicMaterial({ color: 0xff8af5 }), Math.cos(i * 2.1) * 0.48, 0, Math.sin(i * 2.1) * 0.48, 0.04));
+    const runeM = new THREE.MeshBasicMaterial({ color: 0xb48aff, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false });
+    const rune = new THREE.Mesh(new THREE.RingGeometry(0.44, 0.48, 12, 1), runeM); rune.rotation.x = -Math.PI / 2; rune.position.y = -0.8;
     body.add(orbs, rune);
-    anims.push((t) => { orbs.rotation.y = t * 1.6; orbs.position.y = Math.sin(t * 2) * 0.08; rune.rotation.z = t * 0.8; M.rune.opacity = 0.45 + 0.3 * Math.sin(t * 3); });
-    armW = 0.045;
+    anims.push((t) => { orbs.rotation.y = t * 1.6; orbs.position.y = Math.sin(t * 2) * 0.08; rune.rotation.z = t * 0.8; runeM.opacity = 0.45 + 0.3 * Math.sin(t * 3); glowM.color.setScalar(0.85 + 0.15 * Math.sin(t * 4)); });
   } else if (type === 'titan') {
-    for (const s of [-1, 1]) { const gl = glowSprite(0xff8a2a, 0.12, 0.85); gl.position.set(s * 0.075, 0.035, -0.21); head.add(gl); }
-    const core = glowSprite(0xff6a1a, 0.34, 0.7); core.position.set(0, 0.05, -0.36); body.add(core);
-    anims.push((t) => { const f = 0.85 + 0.15 * Math.sin(t * 7) * Math.sin(t * 3.3); M.skin.emissiveIntensity = 2.2 * f; M.lava.emissiveIntensity = 2.6 * f; core.material.opacity = 0.65 + 0.25 * f; });
-    armW = 0.09;
-  } else {
-    armW = 0.026;
+    anims.push((t) => glowM.color.setScalar(0.8 + 0.25 * Math.sin(t * 7) * Math.sin(t * 3.3)));
+  } else if (type === 'listener') {
+    for (const s of [-1, 1]) {
+      const ear = new THREE.Mesh(G.extra.ear, LP.M); ear.position.set(s * 0.16, 0.08, 0.03); ear.rotation.set(0, -s * 1.12, s * -0.45); ear.scale.x = s; head.add(ear);
+      anims.push((t) => { ear.rotation.y = -s * (1.12 + 0.12 * Math.sin(t * 2.3 + s)); });
+    }
   }
   shadowsOn(head); shadowsOn(body);
-  return { head, body, mat: M.skin, handMat: M.hand, claw: M.claw, armW, anims };
+  return { head, body, mat: LP.M, handMat, claw: L.claw, armW: L.armW, anims, type };
 }
-// clawed hand: knuckle pad + 4 curved talons
-const CLAW_GEO = talonGeo(0.085, 0.012, 1.3);
+// clawed hand: knuckle pad + 4 curved talons + thumb, one mesh
+const CLAW_GEO = {};
 function clawHand(skin) {
-  const g = new THREE.Group();
-  g.add(mk(blob(0.06, 0.04, 0.065, 0.06, 2, 16), skin.handMat, 0, 0.005, 0));
-  for (let i = 0; i < 4; i++) { const c = new THREE.Mesh(CLAW_GEO, skin.claw); c.position.set(-0.036 + i * 0.024, -0.005, -0.05); c.rotation.set(0.15, (i - 1.5) * 0.12, 0); c.scale.setScalar(i === 0 || i === 3 ? 0.85 : 1); g.add(c); }
-  const th = new THREE.Mesh(CLAW_GEO, skin.claw); th.position.set(0.05, -0.01, -0.01); th.rotation.set(0.3, -1.0, 0); th.scale.setScalar(0.75); g.add(th);
+  const t = skin.type || 'crawler', L = MLOOK[t] || MLOOK.crawler;
+  if (!CLAW_GEO[t]) {
+    const K = LP.kit().add(LP.ico(1), L.hand, 0, 0.005, 0, 0.062, 0.042, 0.066);
+    const tal = LP.talon(0.085, 0.013, 1.3);
+    for (let i = 0; i < 4; i++) { const s = i === 0 || i === 3 ? 0.85 : 1; K.add(tal, L.claw, -0.036 + i * 0.024, -0.005, -0.05, s, s, s, 0.15, (i - 1.5) * 0.12, 0); }
+    K.add(tal, L.claw, 0.05, -0.01, -0.01, 0.75, 0.75, 0.75, 0.3, -1.0, 0);
+    CLAW_GEO[t] = K.geos();
+  }
+  const g = new THREE.Group(), o = CLAW_GEO[t];
+  g.add(new THREE.Mesh(o.m, LP.M));
   shadowsOn(g); return g;
 }
 
@@ -2499,9 +3014,19 @@ const PAGES = { hub: ['ROOM', 'NAME', 'COLOR', 'STATS', 'HELP'], bm: ['ROOM', 'M
 const TITLES = { hub: 'SPAWN SERVER', bm: 'BE THE MONSTER', ds: "DON'T SPLASH" };
 function makeComputer(x, z, r, prefix) {
   const O = { x, z, r };
-  lbx(O, -0.95, 0, -0.38, 0.95, 0.6, 0.38, 'metal');
-  lbx(O, -0.8, 0.6, -0.37, 0.8, 1.62, -0.24, 'dark');
-  lbx(O, -0.08, 0.6, -0.24, 0.08, 0.66, -0.12, 'dark', { col: false });
+  lbx(O, -0.95, 0, -0.38, 0.95, 0.6, 0.38, null, { s: 'metal' });
+  lbx(O, -0.8, 0.6, -0.37, 0.8, 1.62, -0.24, null, { s: 'metal' });
+  { // desk with two cabinets, a chunky monitor, an antenna light in the room's color
+    const acc = { hub: 0x58d0ff, bm: 0xff3a30, ds: 0x3fd3d6 }[prefix] || 0x58d0ff;
+    const K = LP.kit().add(LP.cbox(1.92, 0.08, 0.78, 0.025), 0x737d89, 0, 0.56, 0)
+      .add(LP.cbox(0.36, 0.52, 0.72, 0.03), 0x4d555f, -0.76, 0.26, 0).add(LP.cbox(0.36, 0.52, 0.72, 0.03), 0x4d555f, 0.76, 0.26, 0).add(LP.cbox(1.16, 0.36, 0.06, 0.015), 0x3d444d, 0, 0.32, -0.3)
+      .metal(LP.box(), 0xb8c0c8, -0.76, 0.4, 0.365, 0.16, 0.03, 0.02).metal(LP.box(), 0xb8c0c8, 0.76, 0.4, 0.365, 0.16, 0.03, 0.02)
+      .add(LP.box(), acc, 0, 0.56, 0.392, 1.9, 0.025, 0.012)
+      .add(LP.cbox(1.64, 1.08, 0.15, 0.045), 0x2f343c, 0, 1.11, -0.315).add(LP.cbox(1.22, 0.84, 0.24, 0.08), 0x272b32, 0, 1.11, -0.5)
+      .glow(LP.ico(0), 0x5cff8a, 0.72, 0.62, -0.236, 0.012)
+      .add(LP.cbox(0.05, 0.4, 0.05, 0.01), 0x2f343c, 0.7, 1.82, -0.42).glow(LP.ico(1), acc, 0.7, 2.04, -0.42, 0.035);
+    LP.bake(K, x, 0, z, r);
+  }
   const comp = { prefix, page: 0, input: '', ch: 0, msg: '', msgT: 0, hl: null, hlT: 0, inKey: [null, null], blink: 0 };
   comp.kb = makePanel(1.4, 0.5, KB_W, KB_H, (g) => drawKB(g, comp));
   comp.scr = makePanel(1.44, 0.9, 640, 400, (g, w, h) => drawScreen(g, w, h, comp));
@@ -2648,7 +3173,7 @@ function buildShop() {
   items.forEach((it, i) => {
     const row = Math.floor(i / 8), col = i % 8, sy = shelves[row], x = 5.5 + col;
     const prev = new THREE.Group(); prev.add(it.kind === 'cos' ? COSMAP[it.d.id].b() : upgIcon(it.d));
-    prev.scale.setScalar(it.kind === 'cos' ? 1.7 : 1.4);
+    prev.scale.setScalar(it.kind === 'cos' ? (it.d.s === 'back' ? 1.15 : 1.7) : 1.4);
     const holder = new THREE.Group(); holder.add(prev); placeObj(holder, x, sy + 0.3, -9.15);
     if (it.kind === 'cos' && (it.d.s === 'chest' || it.d.s === 'back')) prev.position.y = -0.1;
     prev.traverse((c) => { if (c.userData.anim) (it.anims || (it.anims = [])).push(c.userData.anim); });
@@ -2684,20 +3209,21 @@ function shopPress(it) {
 // ---------- grinder ----------
 const GRINDER = { pos: new V3(0, 1.0, -2), busy: 0, cd: 0, blades: null, gears: [], panel: null };
 function buildGrinder() {
-  bx(-0.65, 0.15, -2.65, 0.65, 0.9, -1.35, 'metal');
+  bx(-0.65, 0.15, -2.65, 0.65, 0.9, -1.35, null, { s: 'metal' });
   bx(-0.67, 0.72, -2.67, 0.67, 0.82, -1.33, 'hazard', { col: false });
-  bx(-0.2, 0.15, -1.36, 0.2, 0.4, -1.1, 'dark', { col: false });
-  bx(-0.16, 0.2, -1.12, 0.16, 0.24, -1.09, 'glowY', { col: false });
-  const hop = mk(new THREE.CylinderGeometry(0.62, 0.3, 0.36, 22, 1, true), pm(0x8d96a1, 'l', { side: THREE.DoubleSide }), 0, 1.08, -2); scene.add(hop);
-  const ring = mk(new THREE.TorusGeometry(0.62, 0.025, 6, 32), GL(0xffcf73), 0, 1.26, -2, 1, 1, 1, Math.PI / 2); scene.add(ring);
-  const bl = new THREE.Group(); bl.position.set(0, 0.93, -2); bl.add(mk(GEO.box, pm(0x2a2d33), 0, 0, 0, 0.56, 0.03, 0.08)); bl.add(mk(GEO.box, pm(0x2a2d33), 0, 0, 0, 0.08, 0.03, 0.56));
-  for (let i = 0; i < 4; i++) bl.add(mk(GEO.cone, pm(0xc9ccd6), Math.cos(i * 1.57) * 0.25, 0.05, Math.sin(i * 1.57) * 0.25, 0.03, 0.08, 0.03));
-  scene.add(bl); GRINDER.blades = bl;
+  { const K = LP.kit().add(LP.cbox(1.42, 0.12, 1.42, 0.03), 0x2a2d33, 0, 0.21, -2).add(LP.cbox(1.3, 0.62, 1.3, 0.06), 0xf2b630, 0, 0.55, -2).add(LP.cbox(1.36, 0.1, 1.36, 0.025), 0x2a2d33, 0, 0.88, -2)
+      .add(LP.cbox(0.42, 0.26, 0.28, 0.03), 0x2a2d33, 0, 0.29, -1.24).glow(LP.box(), 0xffcf73, 0, 0.22, -1.095, 0.32, 0.04, 0.02);
+    for (const a of [-1, 1]) for (const b of [-1, 1]) K.metal(LP.ico(0), 0xc9ccd6, a * 0.58, 0.94, -2 + b * 0.58, 0.035);
+    LP.bake(K); }
+  const hop = mk(new THREE.CylinderGeometry(0.62, 0.3, 0.36, 10, 1, true), pm(0x8d96a1, 'l', { side: THREE.DoubleSide, flatShading: true }), 0, 1.08, -2); scene.add(hop);
+  const ring = mk(new THREE.TorusGeometry(0.62, 0.03, 4, 10), GL(0xffcf73), 0, 1.26, -2, 1, 1, 1, Math.PI / 2); scene.add(ring);
+  const bl = LP.kit().metal(LP.cbox(0.56, 0.03, 0.08, 0.01), 0x2a2d33).metal(LP.cbox(0.08, 0.03, 0.56, 0.01), 0x2a2d33);
+  for (let i = 0; i < 4; i++) bl.metal(LP.cone(4), 0xc9ccd6, Math.cos(i * 1.57) * 0.25, 0.05, Math.sin(i * 1.57) * 0.25, 0.03, 0.08, 0.03);
+  GRINDER.blades = bl.build(); GRINDER.blades.position.set(0, 0.93, -2); scene.add(GRINDER.blades);
   for (const s of [-1, 1]) {
-    const gr = new THREE.Group(); gr.position.set(s * 0.68, 0.55, -2);
-    gr.add(mk(GEO.cyl, pm(0xc9a24a), 0, 0, 0, 0.2, 0.05, 0.2, 0, 0, Math.PI / 2));
-    for (let i = 0; i < 8; i++) gr.add(mk(GEO.box, pm(0xc9a24a), 0, Math.cos(i * 0.785) * 0.22, Math.sin(i * 0.785) * 0.22, 0.05, 0.06, 0.06, i * 0.785));
-    scene.add(gr); GRINDER.gears.push(gr);
+    const K = LP.kit().metal(LP.cyl(10), 0xc9a24a, 0, 0, 0, 0.2, 0.05, 0.2, 0, 0, Math.PI / 2).add(LP.cyl(6), 0x2a2d33, 0, 0, 0, 0.06, 0.07, 0.06, 0, 0, Math.PI / 2);
+    for (let i = 0; i < 8; i++) K.metal(LP.box(), 0xc9a24a, 0, Math.cos(i * 0.785) * 0.22, Math.sin(i * 0.785) * 0.22, 0.05, 0.06, 0.06, i * 0.785, 0, 0);
+    const gr = K.build(); gr.position.set(s * 0.68, 0.55, -2); scene.add(gr); GRINDER.gears.push(gr);
   }
   GRINDER.panel = makePanel(1.1, 0.32, 512, 150, (g, w, h) => {
     g.fillStyle = '#16181d'; rrect(g, 2, 2, w - 4, h - 4, 18); g.fill(); g.fillStyle = '#ffcf73'; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -2716,18 +3242,16 @@ function buildMirror() {
     MIRROR.position.set(3.4, 1.2, -9.6); scene.add(MIRROR);
     if (MIRROR.camera) MIRROR.camera.layers.enable(OWN_LAYER);
   } catch (e) { MIRROR = null; }
-  placeObj(makeSign('MIRROR', 1.0, 0.24, '#2a1d12', '#ffcf73').mesh, 3.4, 2.34, -9.6);
+  placeObj(makeSign('MIRROR', 1.0, 0.24, '#2a1d12', '#ffcf73').mesh, 3.4, 2.6, -9.62);
 }
 
 // ---------- lab scraps ----------
 const SCRAPS = [];
 const SCRAP_KIND = { gear: { v: 2, n: 'Gear' }, circuit: { v: 4, n: 'Circuit' }, core: { v: 8, n: 'Power core' } };
 function scrapMesh(kind) {
-  const o = new THREE.Group();
-  if (kind === 'gear') { o.add(mk(new THREE.TorusGeometry(0.06, 0.024, 6, 10), pm(0xb7bec8))); for (let i = 0; i < 6; i++) o.add(mk(GEO.box, pm(0xb7bec8), Math.cos(i * 1.05) * 0.085, Math.sin(i * 1.05) * 0.085, 0, 0.03, 0.03, 0.03, 0, 0, i * 1.05)); }
-  else if (kind === 'circuit') { o.add(mk(GEO.box, pm(0x1f8a4a), 0, 0, 0, 0.16, 0.1, 0.018)); o.add(mk(GEO.box, pm(0x15171b), 0, 0, 0.012, 0.06, 0.05, 0.012)); for (let i = 0; i < 3; i++) o.add(mk(GEO.box, GL(0xffd23a), -0.06 + i * 0.06, -0.035, 0.012, 0.02, 0.008, 0.01)); }
-  else { o.add(mk(GEO.ball, GL(0x5cff8a), 0, 0, 0, 0.055)); o.add(mk(new THREE.TorusGeometry(0.085, 0.01, 6, 20), pm(0xc9ccd6), 0, 0, 0, 1, 1, 1, 1.2)); }
-  return o;
+  if (kind === 'gear') return cosBuild('scrap_gear', (K) => { K.metal(LP.cyl(10), 0xb7bec8, 0, 0, 0, 0.07, 0.03, 0.07, Math.PI / 2, 0, 0).add(LP.cyl(6), 0x3a3f47, 0, 0, 0, 0.025, 0.036, 0.025, Math.PI / 2, 0, 0); for (let i = 0; i < 8; i++) K.metal(LP.box(), 0xb7bec8, Math.cos(i * 0.785) * 0.08, Math.sin(i * 0.785) * 0.08, 0, 0.028, 0.03, 0.03, 0, 0, i * 0.785); return K; });
+  if (kind === 'circuit') return cosBuild('scrap_circuit', (K) => { K.add(LP.cbox(0.17, 0.11, 0.018, 0.006), 0x1f8a4a).add(LP.cbox(0.06, 0.05, 0.014, 0.004), 0x15171b, -0.02, 0.005, -0.014); for (let i = 0; i < 4; i++) K.metal(LP.box(), 0xf0c040, -0.06 + i * 0.04, -0.045, -0.011, 0.016, 0.016, 0.006); return K.glow(LP.ico(0), 0xff3a30, 0.055, 0.03, -0.014, 0.008).glow(LP.ico(0), 0x5cff8a, 0.055, 0.0, -0.014, 0.008); });
+  return cosBuild('scrap_core', (K) => K.glow(LP.ico(1), 0x5cff8a, 0, 0, 0, 0.055).metal(LP.tor(0.07, 0.012, 4, 10), 0xc9ccd6, 0, 0, 0, 1, 1, 1, 1.2, 0, 0).metal(LP.cyl(8), 0x8a929c, 0, 0.075, 0, 0.04, 0.03, 0.04).metal(LP.cyl(8), 0x8a929c, 0, -0.075, 0, 0.04, 0.03, 0.04));
 }
 function buildScraps() {
   LAB_SCRAP_SPOTS.forEach((s, i) => {
@@ -2768,8 +3292,8 @@ function buildOres() {
 // ---------- pads, portals, pedestals, mode screens ----------
 const PADS = [];
 function makePad(pos, to, toYaw, label) {
-  deco(new THREE.CylinderGeometry(0.75, 0.8, 0.08, 24), 'metal', pos.x, pos.y + 0.04, pos.z);
-  const ring = mk(new THREE.TorusGeometry(0.62, 0.035, 6, 32), GL(0x58d0ff), pos.x, pos.y + 0.1, pos.z, 1, 1, 1, Math.PI / 2); scene.add(ring);
+  LP.bake(LP.kit().metal(LP.cyl(10), 0x4d555f, 0, 0.04, 0, 0.8, 0.08, 0.8).metal(LP.cyl(10), 0x3a4048, 0, 0.086, 0, 0.7, 0.012, 0.7).glow(LP.cyl(10), 0x58d0ff, 0, 0.05, 0, 0.805, 0.02, 0.805), pos.x, pos.y, pos.z);
+  const ring = mk(new THREE.TorusGeometry(0.62, 0.035, 4, 10), GL(0x58d0ff), pos.x, pos.y + 0.1, pos.z, 1, 1, 1, Math.PI / 2); scene.add(ring);
   const s = makeSign(label, 1.3, 0.34, '#10141a', '#58d0ff'); placeObj(s.mesh, pos.x, pos.y + 1.35, pos.z); s.mesh.userData.billboard = true;
   PADS.push({ pos, to, toYaw, ring, t: 0, sign: s.mesh });
 }
@@ -2789,8 +3313,8 @@ const PEDS = [];
 function buildPedestals() {
   MON_ORDER.forEach((m, i) => {
     const x = 21.6 + i * 1.5, z = -9.0;
-    cyl(x, z, 0, 0.55, 0.42, 'metal', true, 16);
-    deco(new THREE.TorusGeometry(0.43, 0.025, 6, 24).rotateX(Math.PI / 2), 'glowR', x, 0.55, z);
+    colAdd({ t: 2, x, z, r: 0.42, y0: 0, y1: 0.55, s: 'metal' });
+    LP.bake(LP.kit().metal(LP.cyl(10), 0x4d555f, 0, 0.3, 0, 0.42, 0.5, 0.42).metal(LP.cyl(10), 0x2f343c, 0, 0.04, 0, 0.47, 0.08, 0.47).glow(LP.cyl(10), 0xff3a30, 0, 0.55, 0, 0.43, 0.025, 0.43), x, 0, z);
     const s = buildSkin(m); const prev = new THREE.Group(); prev.add(s.head); prev.add(s.body);
     s.head.position.set(0, m === 'crawler' ? 0.16 : 0.32, m === 'crawler' ? -0.12 : 0); s.body.scale.setScalar(0.9); prev.scale.setScalar(0.85 * Math.min(1.25, MONSTERS[m].scale)); placeObj(prev, x, 1.0, z);
     const ped = { m, prev, anims: s.anims };
@@ -2825,9 +3349,9 @@ function makeStatue(type, sc) {
   return { g, head: s.head, anims: s.anims };
 }
 function makePlayButton(x, z, ry, color, type, sc, hint, sub, press) {
-  cyl(x, z, 0, 0.55, 0.95, 'dark', true, 28);
-  deco(new THREE.TorusGeometry(0.95, 0.045, 8, 44).rotateX(Math.PI / 2), 'glowW', x, 0.55, z, 0, new THREE.Color(color));
-  const disc = mk(new THREE.CylinderGeometry(0.8, 0.8, 0.12, 40), new THREE.MeshStandardMaterial({ color, emissive: new THREE.Color(color).multiplyScalar(0.5), roughness: 0.35 }), x, 0.61, z);
+  colAdd({ t: 2, x, z, r: 0.95, y0: 0, y1: 0.55, s: 'metal' });
+  LP.bake(LP.kit().add(LP.cyl(12), 0x23262c, 0, 0.275, 0, 0.95, 0.55, 0.95).add(LP.cyl(12), 0x15171b, 0, 0.04, 0, 1.0, 0.08, 1.0).glow(LP.cyl(12), color, 0, 0.55, 0, 0.965, 0.05, 0.965), x, 0, z);
+  const disc = mk(new THREE.CylinderGeometry(0.8, 0.8, 0.12, 14), new THREE.MeshStandardMaterial({ color, emissive: new THREE.Color(color).multiplyScalar(0.5), roughness: 0.35, flatShading: true }), x, 0.61, z);
   disc.userData.dip = true; scene.add(disc); colAdd({ t: 2, x, z, r: 0.8, y0: 0.55, y1: 0.67, s: 'metal' });
   const st = makeStatue(type, sc); st.g.position.set(x, 0.67, z); st.g.rotation.y = ry + Math.PI; scene.add(st.g);
   const css = '#' + new THREE.Color(color).getHexString();
@@ -5174,28 +5698,64 @@ function buildStaffRoom() {
   wp(xi0, 0, zi0, xi1, top, zi0 + 0.012); wp(xi0, 0, zi1 - 0.012, xi1, top, zi1); wp(xi1 - 0.012, 0, zi0, xi1, top, zi1);
   wp(xi0, 0, zi0, xi0 + 0.012, top, STAFF.z0); wp(xi0, 0, STAFF.z1, xi0 + 0.012, top, zi1); wp(xi0, 2.3, STAFF.z0, xi0 + 0.012, top, STAFF.z1);
   bx(10.4, top - 0.015, 4.9, 12.6, top, 6.6, 'glowW', { col: false });
-  // couch along the back wall, coffee table with mugs
-  const sofa = new THREE.Color(0x9a3d33), cush = new THREE.Color(0xc4574a);
-  bx(13.35, 0, 4.1, xi1, 0.4, 7.4, 'plain', { tint: sofa });
-  bx(13.95, 0.4, 4.1, xi1, 1.05, 7.4, 'plain', { tint: sofa });
-  bx(13.35, 0.4, 4.1, 13.95, 0.64, 4.38, 'plain', { tint: sofa }); bx(13.35, 0.4, 7.12, 13.95, 0.64, 7.4, 'plain', { tint: sofa });
-  for (let i = 0; i < 3; i++) bx(13.4, 0.4, 4.4 + i * 0.907, 13.93, 0.5, 4.4 + (i + 1) * 0.907 - 0.03, 'plain', { tint: cush, col: false });
-  bx(12.0, 0.34, 5.0, 12.8, 0.4, 6.5, 'wood');
-  for (const [x, z] of [[12.06, 5.06], [12.74, 5.06], [12.06, 6.44], [12.74, 6.44]]) bx(x - 0.03, 0, z - 0.03, x + 0.03, 0.34, z + 0.03, 'dark', { col: false });
-  for (const [x, z, c] of [[12.3, 5.4, 0xf0f2f2], [12.55, 6.05, 0x3fd3d6]]) deco(new THREE.CylinderGeometry(0.04, 0.034, 0.09, 10), 'plain', x, 0.445, z, 0, new THREE.Color(c));
-  // kitchen counter: coffee machine, microwave, bananas
-  bx(9.3, 0, zi0, 12.3, 0.85, 3.75, 'wood');
-  bx(9.25, 0.85, zi0, 12.35, 0.9, 3.8, 'white');
-  bx(9.6, 0.9, 3.2, 10.05, 1.38, 3.6, 'dark'); bx(9.74, 1.04, 3.6, 9.91, 1.1, 3.67, 'metal', { col: false }); bx(9.93, 1.26, 3.6, 9.98, 1.3, 3.61, 'glowG', { col: false });
+  // couch along the back wall (faces -x)
+  bx(13.35, 0, 4.1, xi1, 0.4, 7.4, null, { s: 'grass' }); bx(13.95, 0.4, 4.1, xi1, 1.05, 7.4, null, { s: 'grass' });
+  bx(13.35, 0.4, 4.1, 13.95, 0.64, 4.38, null, { s: 'grass' }); bx(13.35, 0.4, 7.12, 13.95, 0.64, 7.4, null, { s: 'grass' });
+  { const SO = 0x9a3d33, CU = 0xc4574a, K = LP.kit().add(LP.cbox(1.0, 0.26, 3.3, 0.05), SO, 0, 0.21, 0).add(LP.cbox(0.42, 0.68, 3.3, 0.08), SO, 0.29, 0.72, 0);
+    for (const a of [-1, 1]) { K.add(LP.cbox(1.0, 0.34, 0.28, 0.07), SO, 0, 0.55, a * 1.51); for (const b of [-1, 1]) K.add(LP.cbox(0.07, 0.08, 0.07, 0.015), 0x3a2416, a * 0.42, 0.04, b * 1.55); }
+    for (let i = -1; i <= 1; i++) K.add(LP.cbox(0.64, 0.16, 0.88, 0.06), CU, -0.14, 0.42, i * 0.91).add(LP.cbox(0.2, 0.46, 0.86, 0.07), CU, -0.02, 0.76, i * 0.91, 1, 1, 1, 0, 0, -0.12);
+    K.add(LP.cbox(0.12, 0.3, 0.3, 0.06), 0xf2d23a, -0.08, 0.66, -1.12, 1, 1, 1, 0.2, 0.3, -0.25);
+    LP.bake(K, 13.86, 0, 5.75); }
+  // coffee table with mugs and magazines
+  bx(12.0, 0.34, 5.0, 12.8, 0.4, 6.5, null, { s: 'wood' });
+  { const K = LP.kit().add(LP.cbox(0.8, 0.06, 1.5, 0.02), 0x9a6a3e, 0, 0.37, 0).add(LP.box(), 0x8a5c33, 0, 0.12, 0, 0.66, 0.03, 1.36);
+    for (const a of [-1, 1]) for (const b of [-1, 1]) K.add(LP.cbox(0.06, 0.34, 0.06, 0.01), 0x5e3d22, a * 0.34, 0.17, b * 0.69);
+    K.add(LP.box(), 0x3f72b8, 0.05, 0.145, -0.3, 0.26, 0.02, 0.34, 0, 0.2, 0).add(LP.box(), 0xd8302a, -0.04, 0.165, -0.24, 0.26, 0.02, 0.34, 0, -0.15, 0);
+    for (const [x, z, c] of [[-0.1, -0.35, 0xf0f2f2], [0.15, 0.3, 0x3fd3d6]]) K.add(LP.cyl(8), c, x, 0.445, z, 0.042, 0.09, 0.042).add(LP.tor(0.026, 0.008, 4, 8), c, x + 0.048, 0.445, z).add(LP.cyl(8), 0x3a2416, x, 0.486, z, 0.034, 0.004, 0.034);
+    K.add(LP.box(), 0xf5f1e6, 0.05, 0.405, 0.05, 0.22, 0.01, 0.3, 0, 0.4, 0);
+    LP.bake(K, 12.4, 0, 5.75); }
+  // kitchen counter: cabinets, coffee machine, microwave, bananas (faces +z)
+  bx(9.3, 0, zi0, 12.3, 0.85, 3.75, null, { s: 'wood' }); bx(9.25, 0.85, zi0, 12.35, 0.9, 3.8, null, { s: 'tile' });
+  bx(9.6, 0.9, 3.2, 10.05, 1.38, 3.6, null, { s: 'metal' }); bx(11.3, 0.9, 3.2, 11.95, 1.26, 3.64, null, { s: 'metal' });
+  { const zc = (zi0 + 3.75) / 2, K = LP.kit().add(LP.cbox(3.0, 0.78, 0.6, 0.02), 0x8a5c33, 10.8, 0.46, zc - 0.01).add(LP.box(), 0x2a1d12, 10.8, 0.04, zc, 2.96, 0.08, 0.56)
+      .add(LP.cbox(3.1, 0.05, 0.68, 0.015), 0xe8e8e8, 10.8, 0.875, (zi0 + 3.8) / 2);
+    for (let i = 0; i < 4; i++) K.add(LP.cbox(0.7, 0.66, 0.03, 0.01), 0x9a6a3e, 9.69 + i * 0.74, 0.47, 3.735).metal(LP.box(), FC.chrome, 9.69 + i * 0.74 + (i % 2 ? -0.26 : 0.26), 0.66, 3.76, 0.03, 0.16, 0.025);
+    // coffee machine
+    K.add(LP.cbox(0.45, 0.48, 0.4, 0.03), FC.dark, 9.825, 1.14, 3.4).add(LP.cbox(0.3, 0.12, 0.26, 0.03), FC.steel, 9.8, 1.44, 3.38).add(LP.box(), 0x15171b, 9.8, 1.03, 3.601, 0.3, 0.2, 0.01)
+      .metal(LP.cyl(6), FC.chrome, 9.82, 1.11, 3.52, 0.02, 0.05, 0.02).glow(LP.box(), 0x5cff8a, 9.955, 1.28, 3.603, 0.04, 0.04, 0.01).add(LP.cyl(8), 0x3a2416, 9.82, 0.935, 3.5, 0.055, 0.05, 0.055);
+    // microwave
+    K.add(LP.cbox(0.65, 0.36, 0.44, 0.02), 0xe8e8e8, 11.625, 1.08, 3.42).add(LP.box(), 0x1d2733, 11.53, 1.08, 3.642, 0.4, 0.26, 0.01).add(LP.box(), FC.steel, 11.83, 1.08, 3.642, 0.13, 0.28, 0.01)
+      .glow(LP.box(), 0xffcf73, 11.83, 1.17, 3.648, 0.09, 0.035, 0.006).metal(LP.box(), FC.chrome, 11.745, 1.08, 3.655, 0.02, 0.22, 0.02);
+    for (let i = 0; i < 6; i++) K.add(LP.box(), 0x9aa3ad, 11.8 + (i % 2) * 0.05, 1.1 - Math.floor(i / 2) * 0.05, 3.648, 0.03, 0.025, 0.006);
+    // bananas
+    for (let i = 0; i < 3; i++) { const bx0 = 10.62 + i * 0.07, bz = 3.45 + i * 0.03; K.add(LP.tube([[bx0 - 0.1, 0.95, bz - 0.04], [bx0, 0.925, bz], [bx0 + 0.1, 0.95, bz + 0.05]], (u) => 0.012 + 0.02 * Math.sin(Math.PI * u), 6, 6), 0xf2d23a); }
+    K.add(LP.box(), 0x3a2416, 10.6, 0.955, 3.44, 0.02, 0.04, 0.02);
+    LP.bake(K); }
   deco(new THREE.CylinderGeometry(0.06, 0.06, 0.12, 10), 'glass', 9.82, 0.96, 3.5);
-  bx(11.3, 0.9, 3.2, 11.95, 1.26, 3.64, 'white'); bx(11.36, 0.96, 3.64, 11.72, 1.2, 3.65, 'dark', { col: false }); bx(11.78, 1.0, 3.64, 11.88, 1.16, 3.66, 'glowY', { col: false });
-  for (let i = 0; i < 3; i++) deco(new THREE.TorusGeometry(0.085, 0.022, 5, 10, 2.1).rotateX(Math.PI / 2).rotateY(0.3 + i * 0.25), 'plain', 10.7 + i * 0.035, 0.925 + i * 0.012, 3.5 + i * 0.02, 0, new THREE.Color(0xf2d23a));
-  // fridge, lockers, a plant
-  bx(13.3, 0, zi0, 14.3, 2.0, 3.85, 'white'); bx(13.38, 0.95, 3.85, 13.43, 1.6, 3.9, 'metal', { col: false }); bx(13.3, 1.36, 3.85, 14.3, 1.38, 3.86, 'dark', { col: false });
-  bx(9.3, 0, 7.85, 12.6, 2.05, zi1, 'locker');
-  cyl(8.98, 7.98, 0, 0.42, 0.2, 'red', true, 10); rock(8.98, 0.62, 7.98, 0.32, 'leaves', false, { sy: 1.2 }); rock(9.05, 0.92, 7.92, 0.2, 'leaves2', false);
-  // whiteboard and a poster
-  bx(9.55, 1.27, zi0, 12.05, 2.43, zi0 + 0.03, 'metal', { col: false });
+  // fridge (faces +z), with notes on the door and a cereal box on top
+  bx(13.3, 0, zi0, 14.3, 2.0, 3.85, null, { s: 'metal' });
+  { const fz = (zi0 + 3.85) / 2, K = LP.kit().add(LP.cbox(1.0, 1.96, 0.72, 0.05), 0xeef1f3, 13.8, 1.0, fz).add(LP.box(), 0x8a929c, 13.8, 1.37, 3.852, 0.98, 0.02, 0.01).add(LP.box(), 0x3b424b, 13.8, 0.04, 3.82, 0.9, 0.08, 0.04)
+      .metal(LP.cbox(0.05, 0.42, 0.05, 0.01), FC.chrome, 13.4, 1.66, 3.88).metal(LP.cbox(0.05, 0.5, 0.05, 0.01), FC.chrome, 13.4, 1.05, 3.88)
+      .add(LP.box(), 0xffe066, 13.95, 1.6, 3.853, 0.12, 0.12, 0.006, 0, 0, 0.1).add(LP.box(), 0xf4f4f4, 13.75, 0.95, 3.853, 0.22, 0.28, 0.006, 0, 0, -0.06).add(LP.box(), 0x3fd3d6, 13.68, 1.01, 3.857, 0.1, 0.05, 0.004)
+      .add(LP.ico(0), 0xd8302a, 13.95, 1.66, 3.86, 0.02).add(LP.cbox(0.2, 0.3, 0.08, 0.01), 0xd8302a, 14.0, 2.14, 3.4).add(LP.box(), 0xf2d23a, 14.0, 2.18, 3.441, 0.12, 0.08, 0.004);
+    LP.bake(K); }
+  // lockers (face -z) and a potted plant
+  bx(9.3, 0, 7.85, 12.6, 2.05, zi1, null, { s: 'metal' });
+  { const L = []; for (let i = 0; i < 4; i++) L.push([9.3 + 0.4125 + i * 0.825, 0, (7.85 + zi1) / 2, Math.PI, tint(0.92 + i % 2 * 0.08)]); LP.stamp(lockerKit(0x5a7a6a, 0.82, 2.05, zi1 - 7.85), L); }
+  colAdd({ t: 2, x: 8.98, z: 7.98, r: 0.2, y0: 0, y1: 0.42, s: 'tile' });
+  { const K = LP.kit().add(LP.cyl(8, 1.25), 0xc0653a, 0, 0.2, 0, 0.17, 0.4, 0.17).add(LP.cyl(8), 0xa8552f, 0, 0.42, 0, 0.225, 0.06, 0.225).add(LP.cyl(8), 0x3a2416, 0, 0.44, 0, 0.2, 0.02, 0.2);
+    const GR = [0x3f8a3a, 0x4fa83a, 0x2d6a2a];
+    for (let i = 0; i < 9; i++) { const a = i * 2.4, r = 0.06 + (i % 3) * 0.05, h = 0.5 + (i % 4) * 0.14; K.add(LP.cone(4), GR[i % 3], Math.cos(a) * r, 0.44 + h / 2, Math.sin(a) * r, 0.025, h, 0.07, 0, -a, -0.35); }
+    for (let i = 0; i < 4; i++) K.add(LP.ico(1), GR[i % 3], Math.cos(i * 1.6) * 0.1, 0.58 + i * 0.03, Math.sin(i * 1.6) * 0.1, 0.12);
+    LP.bake(K, 8.98, 0, 7.98); }
+  // whiteboard: aluminium frame, marker tray with markers
+  { const zf = zi0 + 0.03, K = LP.kit();
+    for (const y of [2.405, 1.295]) K.metal(LP.box(), FC.chrome, 10.8, y, zf, 2.5, 0.05, 0.04);
+    for (const x of [9.575, 12.025]) K.metal(LP.box(), FC.chrome, x, 1.85, zf, 0.05, 1.16, 0.04);
+    K.metal(LP.box(), FC.chrome, 10.8, 1.262, zf + 0.04, 1.0, 0.025, 0.08);
+    [0xd8302a, 0x3f72b8, 0x23262c].forEach((c, i) => K.add(LP.cyl(6), c, 10.55 + i * 0.16, 1.287, zf + 0.04, 0.013, 0.12, 0.013, 0, 0, Math.PI / 2));
+    K.add(LP.box(), FC.steel, 11.15, 1.29, zf + 0.04, 0.12, 0.03, 0.05).add(LP.box(), 0xd8d8d8, 11.15, 1.272, zf + 0.04, 0.12, 0.008, 0.05);
+    LP.bake(K); }
   const wb = makePanel(2.4, 1.06, 1024, 452, drawStaffBoard); placeObj(wb.mesh, 10.8, 1.85, zi0 + 0.035, 0);
   const po = makePanel(0.8, 1.0, 400, 500, drawStaffPoster); placeObj(po.mesh, xi1 - 0.02, 1.75, 5.75, -Math.PI / 2);
   setTimeout(() => po.redraw(), 3000);
@@ -5204,9 +5764,9 @@ function buildStaffRoom() {
   placeObj(makeSign('STAFF ONLY', 2.0, 0.5, '#1b1f26', '#ffd23a', 'Keypad entry', '#ff3a30').mesh, X0 - T / 2 - 0.01, 2.66, STAFF.dz, -Math.PI / 2);
   // sliding door (slides into the wall when it opens)
   const w = STAFF.z1 - STAFF.z0, dg = new THREE.Group();
-  dg.add(mk(GEO.box, pm(0x7a5230), 0, 1.15, 0, 0.1, 2.3, w));
-  dg.add(mk(GEO.box, pm(0x23262c), 0, 1.86, 0, 0.11, 0.36, w * 0.56));
-  for (const s of [-1, 1]) dg.add(mk(GEO.box, pm(0xc9ced6), s * 0.07, 1.0, -w / 2 + 0.16, 0.04, 0.05, 0.2));
+  { const K = LP.kit().add(LP.cbox(0.1, 2.3, w, 0.02), 0x7a5230, 0, 1.15, 0).add(LP.cbox(0.112, 0.4, w * 0.6, 0.015), 0x5e3d22, 0, 1.86, 0).add(LP.box(), 0x23262c, 0, 1.86, 0, 0.116, 0.32, w * 0.52);
+    for (const s of [-1, 1]) { K.add(LP.cbox(0.03, 0.85, w * 0.7, 0.012), 0x8a5e38, s * 0.05, 0.8, 0).metal(LP.cbox(0.04, 0.05, 0.2, 0.01), FC.chrome, s * 0.07, 1.0, -w / 2 + 0.16); }
+    dg.add(K.build()); }
   const plate = makePanel(0.62, 0.2, 310, 100, (g, pw, ph) => { g.fillStyle = '#ffd23a'; rrect(g, 3, 3, pw - 6, ph - 6, 16); g.fill(); g.fillStyle = '#1a1310'; g.textAlign = 'center'; g.textBaseline = 'middle'; fitD(g, 'STAFF', pw - 40, 64); g.fillText('STAFF', pw / 2, ph / 2 + 2); });
   plate.mesh.rotation.y = -Math.PI / 2; plate.mesh.position.set(-0.056, 1.45, 0); dg.add(plate.mesh);
   dg.position.set(X0, 0, STAFF.dz); scene.add(dg); STAFF.door = dg;
