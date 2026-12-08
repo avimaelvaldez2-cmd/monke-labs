@@ -442,9 +442,9 @@ const SND_VAR = { tap_wood: 4, tap_metal: 4, tap_rock: 4, tap_grass: 4, tap_tile
 const SND_GAIN = { tap_wood: 0.5, tap_metal: 0.42, tap_rock: 0.5, tap_grass: 0.55, tap_tile: 0.5, splash: 0.95, splash_small: 0.8, coin: 0.5, pickup: 0.5, buy: 0.6, error: 0.45, click: 0.5, grind: 0.55, hit: 0.75, break: 0.85, growl: 0.85, scare: 0.75, portal: 0.6, win: 0.6, tag: 0.6, whoosh: 0.5, alarm: 0.4, drip: 0.5, land: 0.6 };
 const SND_PITCH = { coin: 0.015, buy: 0.01, win: 0, tag: 0.01, alarm: 0, error: 0, click: 0.03, growl: 0.08, tap_metal: 0.05 };
 const BEDS = ['amb_forest', 'amb_lab', 'amb_cave', 'amb_pool', 'amb_backrooms', 'amb_arena'];
-const AMB_OF = { day: ['amb_forest', 0.55], lab: ['amb_lab', 0.6], arena: ['amb_arena', 0.55], backrooms: ['amb_backrooms', 0.42], school: ['amb_lab', 0.25], sel: ['amb_arena', 0.28], dead: ['amb_pool', 0.5], pool: ['amb_pool', 0.6], mine: ['amb_cave', 0.8], menu: ['amb_forest', 0.3] };
+const AMB_OF = { day: ['amb_forest', 0.55], hub: ['amb_lab', 0.28], lab: ['amb_lab', 0.6], arena: ['amb_arena', 0.55], backrooms: ['amb_backrooms', 0.42], school: ['amb_lab', 0.25], sel: ['amb_arena', 0.28], dead: ['amb_pool', 0.5], pool: ['amb_pool', 0.6], mine: ['amb_cave', 0.8], menu: ['amb_forest', 0.3] };
 const VERB = { out: [0.9, 0.22, 4500, 0.07], room: [1.1, 0.32, 6000, 0.16], hall: [2.4, 0.85, 5000, 0.26], tile: [3.2, 1.25, 7000, 0.36], cave: [3.4, 1.3, 3800, 0.34], carpet: [1.3, 0.4, 3200, 0.2], school: [1.8, 0.6, 5500, 0.22] };
-const VERB_OF = { day: 'out', lab: 'hall', arena: 'hall', backrooms: 'carpet', school: 'school', sel: 'room', dead: 'tile', pool: 'tile', mine: 'cave', menu: 'out' };
+const VERB_OF = { day: 'out', hub: 'hall', lab: 'hall', arena: 'hall', backrooms: 'carpet', school: 'school', sel: 'room', dead: 'tile', pool: 'tile', mine: 'cave', menu: 'out' };
 const AU = { ctx: null, master: null, sfx: null, mus: null, amb: null, send: null, cv: [null, null], cvG: [null, null], cvA: 0, verbKey: '', irs: {}, buf: {}, loading: false, files: 0, failed: 0, last: {}, voices: [], beds: {}, music: null, musicOn: false, wind: null, lpos: new V3(), lf: new V3(), lu: new V3(), dripT: 3 };
 let actx = null, master = null;
 function audioInit() {
@@ -667,6 +667,12 @@ const TEX = {
     g.fillStyle = 'rgba(60,140,130,.35)'; g.fillRect(0, h * 0.62 + 4, w, 10);
     for (let i = 0; i < 18; i++) { g.fillStyle = 'rgba(60,40,30,.12)'; g.beginPath(); g.ellipse(Math.random() * w, h - Math.random() * 60, 6 + Math.random() * 20, 3 + Math.random() * 30, 0, 0, TAU); g.fill(); }
   }),
+  labpanel: ctex(256, 256, (g, w, h) => {
+    g.fillStyle = '#dde5e9'; g.fillRect(0, 0, w, h); speckle(g, w, h, 0.03, 500, 2);
+    g.strokeStyle = 'rgba(80,100,112,.42)'; g.lineWidth = 3; g.strokeRect(1.5, 1.5, w - 3, h - 3);
+    g.fillStyle = 'rgba(40,168,170,.55)'; g.fillRect(0, h * 0.7, w, 9);
+    g.fillStyle = 'rgba(90,110,120,.55)'; for (const [x, y] of [[12, 12], [w - 12, 12], [12, h - 12], [w - 12, h - 12]]) { g.beginPath(); g.arc(x, y, 3.5, 0, TAU); g.fill(); }
+  }),
   labfloor: ctex(256, 256, (g, w, h) => {
     for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { g.fillStyle = (i + j) % 2 ? '#3b444c' : '#434d56'; g.fillRect(i * 64, j * 64, 64, 64); }
     speckle(g, w, h, 0.08, 1400, 3); g.strokeStyle = 'rgba(0,0,0,.5)'; g.lineWidth = 2;
@@ -698,13 +704,13 @@ const TEX = {
   locker: ctex(128, 256, (g, w, h) => { g.fillStyle = '#2f62a8'; g.fillRect(0, 0, w, h); g.strokeStyle = '#1d3f73'; g.lineWidth = 6; g.strokeRect(3, 3, w - 6, h - 6); g.fillStyle = '#1d3f73'; for (let i = 0; i < 6; i++) g.fillRect(28, 20 + i * 9, 72, 4); g.fillStyle = '#c9ced8'; g.fillRect(96, 130, 10, 26); speckle(g, w, h, 0.06, 400, 2); }),
   grate: ctex(128, 128, (g, w, h) => { g.fillStyle = '#25282e'; g.fillRect(0, 0, w, h); g.strokeStyle = '#3d424b'; g.lineWidth = 5; for (let i = 0; i <= 8; i++) { g.beginPath(); g.moveTo(i * 16, 0); g.lineTo(i * 16, h); g.moveTo(0, i * 16); g.lineTo(w, i * 16); g.stroke(); } }),
 };
-const UVS = { wallpaper: 2.4, carpet: 3, ceiltile: 2.4, schoolfloor: 2.4, schoolwall: 3.6, locker: 1.9, grass: 4, dirt: 4, wood: 2, bark: 2, metal: 2, labwall: 3.2, labfloor: 2.4, hazard: 1, tile: 1.6, tileblue: 1.6, rock: 3, crate: 1, concrete: 4, grate: 1.5 };
+const UVS = { wallpaper: 2.4, carpet: 3, ceiltile: 2.4, schoolfloor: 2.4, schoolwall: 3.6, locker: 1.9, grass: 4, dirt: 4, wood: 2, bark: 2, metal: 2, labwall: 3.2, labpanel: 2.6, labfloor: 2.4, hazard: 1, tile: 1.6, tileblue: 1.6, rock: 3, crate: 1, concrete: 4, grate: 1.5 };
 const lam = (map, color = 0xffffff, extra = {}) => new THREE.MeshLambertMaterial(Object.assign({ map, color, vertexColors: true }, extra));
 const bas = (color, extra = {}) => new THREE.MeshBasicMaterial(Object.assign({ color, vertexColors: true }, extra));
 const MAT = {
   grass: lam(TEX.grass), dirt: lam(TEX.dirt), wood: lam(TEX.wood), bark: lam(TEX.bark),
   leaves: lam(null, 0x3f8f3a, { flatShading: true }), leaves2: lam(null, 0x2e7433, { flatShading: true }),
-  metal: lam(TEX.metal), labwall: lam(TEX.labwall), labfloor: lam(TEX.labfloor), hazard: lam(TEX.hazard),
+  metal: lam(TEX.metal), labwall: lam(TEX.labwall), labpanel: lam(TEX.labpanel), labfloor: lam(TEX.labfloor), hazard: lam(TEX.hazard),
   tile: lam(TEX.tile), tileblue: lam(TEX.tile, 0xa8dde3), rock: lam(TEX.rock, 0xffffff, { flatShading: true }),
   crate: lam(TEX.crate), concrete: lam(TEX.concrete), grate: lam(TEX.grate),
   wallpaper: lam(TEX.wallpaper), carpet: lam(TEX.carpet), ceiltile: lam(TEX.ceiltile), schoolfloor: lam(TEX.schoolfloor), schoolwall: lam(TEX.schoolwall), locker: lam(TEX.locker),
@@ -713,7 +719,7 @@ const MAT = {
   glowW: bas(0xf4fbff), glowG: bas(0x5cff8a), glowR: bas(0xff3a30), glowY: bas(0xffcf73), glowB: bas(0x5cd2ff), glowP: bas(0xc46bff), lava: bas(0xff5a1a),
   liquid: bas(0x39d77a, { transparent: true, opacity: 0.55, depthWrite: false }),
 };
-const SURF = { wallpaper: 'wood', carpet: 'grass', ceiltile: 'tile', schoolfloor: 'tile', schoolwall: 'tile', locker: 'metal', grass: 'grass', wood: 'wood', bark: 'wood', crate: 'wood', leaves: 'grass', leaves2: 'grass', metal: 'metal', labwall: 'metal', labfloor: 'metal', hazard: 'metal', grate: 'metal', dark: 'metal', tile: 'tile', tileblue: 'tile', white: 'tile', glass: 'tile' };
+const SURF = { wallpaper: 'wood', carpet: 'grass', ceiltile: 'tile', schoolfloor: 'tile', schoolwall: 'tile', locker: 'metal', grass: 'grass', wood: 'wood', bark: 'wood', crate: 'wood', leaves: 'grass', leaves2: 'grass', metal: 'metal', labwall: 'metal', labpanel: 'metal', labfloor: 'metal', hazard: 'metal', grate: 'metal', dark: 'metal', tile: 'tile', tileblue: 'tile', white: 'tile', glass: 'tile' };
 // plain (non-batched) material cache
 const _mc = new Map();
 function pm(color, kind = 'l', extra) {
@@ -861,7 +867,7 @@ function normalMapOf(tex, strength) {
 // [roughness, metalness, bump strength]
 const PBR = {
   grass: [0.95, 0, 2.2], dirt: [0.95, 0, 2], wood: [0.62, 0, 1.6], bark: [0.92, 0, 3], leaves: [0.7, 0], leaves2: [0.7, 0],
-  metal: [0.4, 0.7, 1.6], labwall: [0.5, 0.15, 1.2], labfloor: [0.4, 0.35, 0.7], hazard: [0.55, 0.2, 0.6], tile: [0.14, 0, 1.4], tileblue: [0.12, 0, 1.4],
+  metal: [0.4, 0.7, 1.6], labwall: [0.5, 0.15, 1.2], labpanel: [0.42, 0.12, 0.9], labfloor: [0.4, 0.35, 0.7], hazard: [0.55, 0.2, 0.6], tile: [0.14, 0, 1.4], tileblue: [0.12, 0, 1.4],
   rock: [0.86, 0, 2.4], crate: [0.75, 0, 1.6], concrete: [0.82, 0, 2.2], grate: [0.42, 0.75, 2], wallpaper: [0.82, 0, 0.8], carpet: [1, 0, 2.4],
   ceiltile: [0.92, 0, 1.2], schoolfloor: [0.2, 0, 0.8], schoolwall: [0.7, 0, 0.6], locker: [0.36, 0.55, 1.2], dark: [0.48, 0.45], white: [0.42, 0],
   red: [0.5, 0.1], gold: [0.26, 0.95], plain: [0.65, 0], glass: [0.04, 0],
@@ -1158,7 +1164,7 @@ function pipe(axis, a0, a1, y, c, r, mk = 'metal') {
 const WATER = [], LAVA = [], ZONES = [];
 const inBox = (v, b, pad = 0) => v.x >= b.min[0] - pad && v.x <= b.max[0] + pad && v.y >= b.min[1] - pad && v.y <= b.max[1] + pad && v.z >= b.min[2] - pad && v.z <= b.max[2] + pad;
 function zoneAt(p) { for (const z of ZONES) if (inBox(p, z)) return z; return ZONES_DEFAULT; }
-const ZONES_DEFAULT = { name: 'Spawn', env: 'day', key: 'hub' };
+const ZONES_DEFAULT = { name: 'Spawn', env: 'hub', key: 'hub' };
 
 // ---------- world layout ----------
 const PT = {
@@ -1201,51 +1207,63 @@ function tree(x, z, h = 8, ry = 0) {
 
 function buildHub() {
   R = mulberry(2026);
-  bx(-16.5, -0.5, -16.5, 16.5, 0, 11, 'grass');
-  bx(-16.5, -0.5, 11, -2, 0, 16.5, 'grass');
-  bx(2, -0.5, 11, 16.5, 0, 16.5, 'grass');
-  bx(-2, -0.5, 15, 2, 0, 16.5, 'grass');
-  // far ground (decor only)
+  // spawn is the front hall of the lab: concrete floor, panel walls, a lit ceiling, doors out to every mode
+  const W = 16.5, CH = 7;
+  bx(-W, -0.5, -W, W, 0, 11, 'concrete', { s: 'tile' });
+  bx(-W, -0.5, 11, -2, 0, W, 'concrete', { s: 'tile' });
+  bx(2, -0.5, 11, W, 0, W, 'concrete', { s: 'tile' });
+  bx(-2, -0.5, 15, 2, 0, W, 'concrete', { s: 'tile' });
+  // far ground (decor only, under the other buildings)
   bx(-17, -0.6, -130, 130, -0.05, -17, 'grass', { col: false });
   bx(-17, -0.6, 17, 130, -0.05, 130, 'grass', { col: false });
   bx(17, -0.6, -17, 130, -0.05, 17, 'grass', { col: false });
   bx(-400, -2.1, -130, -17, -1.5, 130, 'grass', { col: false });
-  // cliffs with gates
-  const CH = 6.5;
-  wall('z', -17, -17.5, 17.5, 0, CH, 1, 'rock', [[-2, 2, 3.6]]);
-  wall('z', 17, -17.5, 17.5, 0, CH, 1, 'rock');
-  wall('x', 17, -16.5, 16.5, 0, CH, 1, 'rock', [[-2, 2, 3.6]]);
-  wall('x', -17, -16.5, 16.5, 0, CH, 1, 'rock', [[-2, 2, 3.6]]);
-  bx(-18, CH, -18, 18, 40, -16.5, null); bx(-18, CH, 16.5, 18, 40, 18, null);
-  bx(-18, CH, -16.5, -16.5, 40, 16.5, null); bx(16.5, CH, -16.5, 18, 40, 16.5, null);
-  for (let a = -15; a <= 15; a += 2.4) {
-    if (Math.abs(a) > 3.4) {
-      rock(a, rr(0.1, 0.5), -16.2, rr(0.7, 1.3)); rock(16.2, rr(0.1, 0.5), a, rr(0.7, 1.3)); rock(-16.2, rr(0.1, 0.5), a, rr(0.7, 1.3));
-    }
-    rock(a, rr(0.1, 0.5), 16.2, rr(0.7, 1.3));
-    rock(a + rr(-1, 1), CH + rr(-0.3, 0.6), -17.5, rr(1.2, 2.2), 'rock', false); rock(a + rr(-1, 1), CH + rr(-0.3, 0.6), 17.5, rr(1.2, 2.2), 'rock', false);
-    rock(-17.5, CH + rr(-0.3, 0.6), a + rr(-1, 1), rr(1.2, 2.2), 'rock', false); rock(17.5, CH + rr(-0.3, 0.6), a + rr(-1, 1), rr(1.2, 2.2), 'rock', false);
+  // walls with doorways (north: the Lab, east: Be the Monster, west: Don't Splash)
+  wall('z', -17, -17.5, 17.5, 0, CH, 1, 'labpanel', [[-2, 2, 3.6]]);
+  wall('z', 17, -17.5, 17.5, 0, CH, 1, 'labpanel');
+  wall('x', 17, -16.5, 16.5, 0, CH, 1, 'labpanel', [[-2, 2, 3.6]]);
+  wall('x', -17, -16.5, 16.5, 0, CH, 1, 'labpanel', [[-2, 2, 3.6]]);
+  bx(-17.5, CH, -17.5, 17.5, CH + 0.3, 17.5, 'metal');
+  // doorway frames: hazard stripes and a light bar over each door
+  const frame = (axis, c, s) => {
+    const o = c + s * 0.06;
+    if (axis === 'z') { bx(-2.3, 0, o - 0.05, -2, 3.9, o + 0.05, 'hazard', { col: false }); bx(2, 0, o - 0.05, 2.3, 3.9, o + 0.05, 'hazard', { col: false }); bx(-2.3, 3.6, o - 0.05, 2.3, 3.9, o + 0.05, 'hazard', { col: false }); bx(-1.6, 3.98, o - 0.04, 1.6, 4.06, o + 0.04, 'glowB', { col: false }); }
+    else { bx(o - 0.05, 0, -2.3, o + 0.05, 3.9, -2, 'hazard', { col: false }); bx(o - 0.05, 0, 2, o + 0.05, 3.9, 2.3, 'hazard', { col: false }); bx(o - 0.05, 3.6, -2.3, o + 0.05, 3.9, 2.3, 'hazard', { col: false }); bx(o - 0.04, 3.98, -1.6, o + 0.04, 4.06, 1.6, 'glowB', { col: false }); }
+  };
+  frame('z', -W, 1); frame('x', W, -1); frame('x', -W, 1);
+  // ceiling: beams and big light panels
+  for (const c of [-8, 0, 8]) { bx(c - 0.25, CH - 0.45, -W, c + 0.25, CH, W, 'dark', { col: false }); bx(-W, CH - 0.45, c - 0.25, W, CH, c + 0.25, 'dark', { col: false }); }
+  for (const x of [-12, -4, 4, 12]) for (const z of [-12, -4, 4, 12]) bx(x - 1.6, CH - 0.08, z - 1.6, x + 1.6, CH - 0.02, z + 1.6, 'glowW', { col: false });
+  // walls: columns, a dark base strip, pipes up high
+  for (const a of [-13.8, -8.2, 8.2, 13.8]) {
+    bx(a - 0.3, 0, -W, a + 0.3, CH, -W + 0.45, 'metal'); bx(a - 0.3, 0, W - 0.45, a + 0.3, CH, W, 'metal');
+    bx(-W, 0, a - 0.3, -W + 0.45, CH, a + 0.3, 'metal'); bx(W - 0.45, 0, a - 0.3, W, CH, a + 0.3, 'metal');
   }
-  // distant forest ring (decor)
-  for (let i = 0; i < 46; i++) {
-    const ang = (i / 46) * TAU + rr(-0.05, 0.05), d = rr(24, 40), x = Math.cos(ang) * d, z = Math.sin(ang) * d;
-    if (x < -18 && Math.abs(z) < 11) continue; if (Math.abs(x) < 12 && z < -16 && z > -50) continue; if (x > 16 && x < 58 && Math.abs(z) < 14) continue;
-    const h = rr(9, 15); deco(new THREE.CylinderGeometry(0.35, 0.6, h, 7), 'bark', x, h / 2 - 0.1, z);
-    deco(new THREE.ConeGeometry(rr(2.4, 3.4), h * 0.8, 8), i % 2 ? 'leaves' : 'leaves2', x, h * 0.75, z);
-  }
-  tree(-13, -13, 8, Math.PI / 4); tree(13, -13, 8.5, (3 * Math.PI) / 4); tree(-13, 13, 8, -Math.PI / 4); tree(13, 13, 8.2, (-3 * Math.PI) / 4);
-  for (let i = 0; i < 22; i++) { const x = rr(-15, 15), z = rr(-15, 15); if ((Math.abs(x) < 10 && Math.abs(z) < 10) || (x > 2 && x < 14 && z > -10.8 && z < -7.4) || (x < -9 && z > -7 && z < -1.5) || (x > 7.4 && x < 15.6 && z > 2 && z < 9.6)) continue; rock(x, 0.1, z, rr(0.35, 0.7), i % 2 ? 'leaves' : 'leaves2', false, { rough: 0.3, sy: 0.7 }); }
-  // paths and center deck
-  bx(-1.3, 0, -16.4, 1.3, 0.012, -5, 'dirt', { col: false });
-  bx(-16.4, 0, -1.3, -3, 0.012, 1.3, 'dirt', { col: false });
-  bx(3, 0, -1.3, 16.4, 0.012, 1.3, 'dirt', { col: false });
-  bx(-1.3, 0, 1, 1.3, 0.012, 10.6, 'dirt', { col: false });
-  bx(-3, 0, -5, 3, 0.15, 1, 'wood');
+  bx(-W, 0, -W, W, 0.22, -W + 0.06, 'dark', { col: false }); bx(-W, 0, W - 0.06, W, 0.22, W, 'dark', { col: false });
+  bx(-W, 0, -W, -W + 0.06, 0.22, W, 'dark', { col: false }); bx(W - 0.06, 0, -W, W, 0.22, W, 'dark', { col: false });
+  pipe('x', -W, W, 6.1, -W + 0.25, 0.16); pipe('x', -W, W, 5.7, -W + 0.25, 0.09, 'red');
+  pipe('x', -W, W, 6.1, W - 0.25, 0.16); pipe('z', -W, W, 6.1, -W + 0.25, 0.16); pipe('z', -W, W, 6.1, W - 0.25, 0.16);
+  // specimen tubes in the corners
+  tube(-13.4, -13.4); tube(13.4, -13.4); tube(-13.4, 13.4); tube(13.4, 13.4);
+  // walkways (metal plates with glowing edges) and the center platform
+  const walk = (x0, z0, x1, z1) => {
+    bx(x0, 0, z0, x1, 0.014, z1, 'labfloor', { col: false });
+    if (x1 - x0 > z1 - z0) { bx(x0, 0, z0, x1, 0.02, z0 + 0.06, 'glowB', { col: false }); bx(x0, 0, z1 - 0.06, x1, 0.02, z1, 'glowB', { col: false }); }
+    else { bx(x0, 0, z0, x0 + 0.06, 0.02, z1, 'glowB', { col: false }); bx(x1 - 0.06, 0, z0, x1, 0.02, z1, 'glowB', { col: false }); }
+  };
+  walk(-1.3, -16.4, 1.3, -5); walk(-16.4, -1.3, -3, 1.3); walk(3, -1.3, 16.4, 1.3); walk(-1.3, 1, 1.3, 10.6);
+  bx(-3, 0, -5, 3, 0.15, 1, 'metal');
+  bx(-3.04, 0, -5.04, 3.04, 0.16, -4.96, 'hazard', { col: false }); bx(-3.04, 0, 0.96, 3.04, 0.16, 1.04, 'hazard', { col: false });
+  bx(-3.04, 0, -5.04, -2.96, 0.16, 1.04, 'hazard', { col: false }); bx(2.96, 0, -5.04, 3.04, 0.16, 1.04, 'hazard', { col: false });
   deco(new THREE.CylinderGeometry(1.25, 1.25, 0.04, 28), 'concrete', 0, 0.02, 7);
   deco(new THREE.TorusGeometry(1.1, 0.05, 6, 32).rotateX(Math.PI / 2), 'glowB', 0, 0.05, 7);
+  // a few crates and consoles against the walls
+  crate(-15.4, 0, 6.5, 1.1); crate(-15.4, 0, 7.7, 1.0); crate(-15.45, 1.1, 7.0, 0.9); crate(15.4, 0, -12, 1.1); crate(14.3, 0, -12.2, 0.9);
+  for (const z of [-11, -7]) { bx(-16.2, 0, z - 0.7, -15.4, 1.0, z + 0.7, 'dark'); bx(-15.42, 0.75, z - 0.6, -15.38, 1.0, z + 0.6, 'glowG', { col: false }); }
   // mine hole: fence + shaft
-  bx(-2.3, 0, 10.7, -2.1, 0.55, 15.3, 'wood'); bx(2.1, 0, 10.7, 2.3, 0.55, 15.3, 'wood'); bx(-2.3, 0, 15.1, 2.3, 0.55, 15.3, 'wood');
-  bx(-2.3, 0, 10.7, -1.1, 0.55, 10.9, 'wood'); bx(1.1, 0, 10.7, 2.3, 0.55, 10.9, 'wood');
+  bx(-2.3, 0, 10.7, -2.1, 0.5, 15.3, 'metal'); bx(2.1, 0, 10.7, 2.3, 0.5, 15.3, 'metal'); bx(-2.3, 0, 15.1, 2.3, 0.5, 15.3, 'metal');
+  bx(-2.3, 0, 10.7, -1.1, 0.5, 10.9, 'metal'); bx(1.1, 0, 10.7, 2.3, 0.5, 10.9, 'metal');
+  for (const [x0, z0, x1, z1] of [[-2.32, 10.68, -2.08, 15.32], [2.08, 10.68, 2.32, 15.32], [-2.32, 15.08, 2.32, 15.32], [-2.32, 10.68, -1.08, 10.92], [1.08, 10.68, 2.32, 10.92]]) bx(x0, 0.5, z0, x1, 0.56, z1, 'hazard', { col: false });
   bx(-2.6, -14, 10.4, -2, -0.5, 15.6, 'rock'); bx(2, -14, 10.4, 2.6, -0.5, 15.6, 'rock');
   bx(-2, -14, 10.4, 2, -0.5, 11, 'rock'); bx(-2, -14, 15, 2, -0.5, 15.6, 'rock');
   for (let y = -2.2; y > -13.5; y -= 2.3) {
@@ -1267,7 +1285,18 @@ function buildHub() {
   placeObj(makeSign("DON'T SPLASH", 4.2, 1.1, '#e9f7f7', '#127a86', 'It hears the water', '#3fd3d6').mesh, -16.45, 4.7, 0, Math.PI / 2);
   bx(-3.05, 0, 10.95, -2.95, 1.5, 11.05, 'wood');
   placeObj(makeSign('THE MINES', 1.6, 0.6, '#2a1d12', '#ffcf73', 'Ores → scraps', '#ffb02e').mesh, -3, 1.75, 10.94, Math.PI);
+  // wall art: the logo and a safety board
+  const logo = makePanel(6, 3.01, 1024, 514, (g, w, h) => { if (artReady(ART.logo)) g.drawImage(ART.logo, 0, 0, w, h); }, { transparent: true });
+  placeObj(logo.mesh, -9.5, 4.55, -W + 0.03); setTimeout(() => logo.redraw(), 1500); setTimeout(() => logo.redraw(), 5000);
+  placeObj(makePanel(4.6, 1.5, 1024, 334, drawSafetyBoard).mesh, 9.5, 4.4, -W + 0.03);
   ZONES_DEFAULT.name = 'Spawn';
+}
+function drawSafetyBoard(g, w, h) {
+  g.fillStyle = '#1b1f26'; rrect(g, 0, 0, w, h, 26); g.fill();
+  g.fillStyle = '#ffd23a'; for (let x = -40; x < w + 40; x += 60) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 30, 0); g.lineTo(x - 10, 26); g.lineTo(x - 40, 26); g.fill(); }
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = '#fff'; fitD(g, 'DAYS SINCE LAST MONKE INCIDENT', w - 80, 60); g.fillText('DAYS SINCE LAST MONKE INCIDENT', w / 2, 92);
+  gBox(g, w / 2 - 110, 150, 220, 150, 20, '#0b1210', 0, 5); g.fillStyle = '#ff3a30'; g.font = `400 130px ${FONT_D}`; g.fillText('0', w / 2, 230);
 }
 
 function tube(x, z, broken) {
@@ -3300,6 +3329,7 @@ function makeWrist() {
 // ---------- environment by area ----------
 const ENV = {
   day: { ei: 1, fog: 0xbfe3f5, near: 30, far: 170, hs: 0xdff2ff, hg: 0x6a5a3a, hi: 2.1, si: 1.9, li: 0, ag: 0.035, af: 520 },
+  hub: { ei: 0.7, fog: 0xd3dfe4, near: 24, far: 95, hs: 0xf3f8ff, hg: 0x76828a, hi: 2.25, si: 0, li: 0.35, ag: 0.03, af: 400 },
   lab: { ei: 0.35, fog: 0x0c1719, near: 4, far: 30, hs: 0xa4dccd, hg: 0x1b2224, hi: 1.55, si: 0.2, li: 1.2, ag: 0.09, af: 160 },
   arena: { ei: 0.3, fog: 0x140708, near: 5, far: 38, hs: 0xff8a7a, hg: 0x1a0a0a, hi: 1.3, si: 0.12, li: 1.0, ag: 0.08, af: 120 },
   backrooms: { ei: 0.45, fog: 0xcbbd78, near: 3, far: 26, hs: 0xfff2b8, hg: 0x8a7a40, hi: 2.0, si: 0, li: 0, ag: 0.07, af: 1500 },
@@ -4070,7 +4100,7 @@ const BOT_COS = [['party'], ['tophat'], ['shades'], ['cowboy', 'stache'], ['prop
 const CTX = ['hub', 'bm', 'ds'];
 const BOTS = { list: [], nextN: 0 };
 const NAV = [];
-const HUB_WP = [[0, 5], [-4, 8], [5, 4], [-5, -6], [6, -4], [-11, 0], [11, -2], [0, -11], [-8, 9], [9, 8], [3, -6], [-3, -2], [12, -6], [-12, -9], [-6, 2], [7, 1]];
+const HUB_WP = [[0, 5], [-4, 8], [5, 4], [-5, -6], [6, -4], [-11, 0], [11, -2], [0, -11], [-8, 9], [6.5, 11.8], [3, -6], [-3, -2], [12, -6], [-12, -9], [-6, 2], [7, 1]];
 function makeBot(ctx, n) { return { inv: 0, abCd: 4, leap: null, out: false, id: '#b' + n, n, ctx, x: 0, y: 0, z: 0, yaw: 0, mon: false, caught: false, done: false, water: false, mt: 'crawler', dest: null, dist: null, think: 0, repath: 0, pause: 0, st: 'wait', t: 0, k: 0, pi: -1, from: new V3(), to: new V3(), dur: 1, h: 0.6, target: 0, placed: false, fleeing: false }; }
 function initHubBots() { for (let i = 0; i < 3; i++) { const b = makeBot('hub', i), w = HUB_WP[(i * 5) % HUB_WP.length]; b.x = w[0]; b.z = w[1]; BOTS.list.push(b); } }
 function clearBots(ctx) { BOTS.list = BOTS.list.filter((b) => b.ctx !== ctx); }
@@ -5130,10 +5160,10 @@ function buildStaffRoom() {
   const X0 = 8.5, X1 = 14.5, Z0 = 3.0, Z1 = 8.5, H = 3.0, T = 0.25;
   const xi0 = X0 + T / 2, xi1 = X1 - T / 2, zi0 = Z0 + T / 2, zi1 = Z1 - T / 2, top = H - 0.06;
   // shell: lab walls, a door gap facing spawn, flat roof
-  wall('x', X0, Z0, Z1, 0, H, T, 'labwall', [[STAFF.z0, STAFF.z1, 2.3]]);
-  wall('x', X1, Z0, Z1, 0, H, T, 'labwall');
-  wall('z', Z0, X0 - T / 2, X1 + T / 2, 0, H, T, 'labwall');
-  wall('z', Z1, X0 - T / 2, X1 + T / 2, 0, H, T, 'labwall');
+  wall('x', X0, Z0, Z1, 0, H, T, 'labpanel', [[STAFF.z0, STAFF.z1, 2.3]]);
+  wall('x', X1, Z0, Z1, 0, H, T, 'labpanel');
+  wall('z', Z0, X0 - T / 2, X1 + T / 2, 0, H, T, 'labpanel');
+  wall('z', Z1, X0 - T / 2, X1 + T / 2, 0, H, T, 'labpanel');
   bx(X0 - 0.3, H, Z0 - 0.3, X1 + 0.3, H + 0.18, Z1 + 0.3, 'dark');
   bx(X0 - 0.32, H + 0.18, Z0 - 0.32, X1 + 0.32, H + 0.26, Z1 + 0.32, 'metal', { col: false });
   bx(X0 - 1.0, 0, STAFF.z0, X0 - T / 2, 0.015, STAFF.z1, 'plain', { col: false, tint: new THREE.Color(0x2f5a3a) });
@@ -5169,7 +5199,7 @@ function buildStaffRoom() {
   const wb = makePanel(2.4, 1.06, 1024, 452, drawStaffBoard); placeObj(wb.mesh, 10.8, 1.85, zi0 + 0.035, 0);
   const po = makePanel(0.8, 1.0, 400, 500, drawStaffPoster); placeObj(po.mesh, xi1 - 0.02, 1.75, 5.75, -Math.PI / 2);
   setTimeout(() => po.redraw(), 3000);
-  ZONES.push({ name: 'Staff Room', env: 'day', key: 'staff', min: [xi0, -1, zi0], max: [xi1, H, zi1] });
+  ZONES.push({ name: 'Staff Room', env: 'hub', key: 'staff', min: [xi0, -1, zi0], max: [xi1, H, zi1] });
   // sign over the door
   placeObj(makeSign('STAFF ONLY', 2.0, 0.5, '#1b1f26', '#ffd23a', 'Keypad entry', '#ff3a30').mesh, X0 - T / 2 - 0.01, 2.66, STAFF.dz, -Math.PI / 2);
   // sliding door (slides into the wall when it opens)
