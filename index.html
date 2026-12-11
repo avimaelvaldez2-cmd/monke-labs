@@ -816,16 +816,17 @@ function probeAt(p, out) {
 }
 // materials for moving things: baked ambient (SH) per object + a multiplier for direct light (sun shadow)
 const DYNMATS = new Set();
-function dynMat(params, kind = 'std') {
+function dynMat(params, kind = 'std', extra = null) {
   const m = kind === 'std' ? new THREE.MeshStandardMaterial(params) : new THREE.MeshLambertMaterial(params);
   m.userData.sh = [new V3(), new V3(), new V3(), new V3()]; m.userData.dir = { value: 1 };
   m.onBeforeCompile = (s) => {
+    if (extra) extra.fn(s);
     s.uniforms.uSH = { value: m.userData.sh }; s.uniforms.uDirMul = m.userData.dir;
     s.fragmentShader = 'uniform vec3 uSH[4];\nuniform float uDirMul;\n' + s.fragmentShader
       .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n{ vec3 wn = inverseTransformDirection(normal, viewMatrix); irradiance += uSH[0] * 0.886227 + 1.023328 * (uSH[1] * wn.y + uSH[2] * wn.z + uSH[3] * wn.x); }')
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= uDirMul; reflectedLight.directSpecular *= uDirMul;');
   };
-  m.customProgramCacheKey = () => 'dyn' + kind;
+  m.customProgramCacheKey = () => 'dyn' + kind + (extra ? extra.key : '');
   return m;
 }
 const _shv = new Float32Array(16);
@@ -980,6 +981,16 @@ function drawTag(tag, name, color, sub) {
   g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.textAlign = 'left'; fitText(g, name, 250, 28, 800); g.fillText(name, 52, 32);
   if (sub) { g.fillStyle = '#ffb4a8'; g.font = `700 17px ${FONT}`; g.fillText(sub, 52, 58); }
   tag.tex.needsUpdate = true;
+}
+
+// index fingertip in world space (extrapolated past the last finger bone)
+const _ft0 = new V3(), _ft1 = new V3();
+let _tipIdx = null;
+function fingertip(g, i, out) {
+  if (!_tipIdx) { const n = PM.names; _tipIdx = ['L', 'R'].map((s) => [n.indexOf('Bone.014.' + s), n.indexOf('Bone.015.' + s)]); }
+  const [a, b] = _tipIdx[i]; if (a < 0 || b < 0) return out.copy(i ? HP[1] : HP[0]);
+  g.pm.bones[a].getWorldPosition(_ft0); g.pm.bones[b].getWorldPosition(_ft1);
+  return out.copy(_ft1).addScaledVector(_ft1.sub(_ft0), 0.9);
 }
 // ---------- the player model ("simons brother pack" by Gray!?, Tomzap27 and Klombogt) ----------
 // One skinned mesh posed every frame: the head turns with the headset, each arm bends (two-bone IK) so the
@@ -1399,14 +1410,14 @@ function useTarget(h) {
   if (!h) return;
   const a = h.object.userData.act;
   if (a.kind === 'btn') pressButton(a.b);
-  else if (a.kind === 'kb') { if (h.uv) { const k = keyAt(h.uv.x * KB_W, (1 - h.uv.y) * KB_H); if (k) compKey(a.comp, k.code); } }
+  else if (a.kind === 'kb3d') { const [ki] = keyUnder(a.comp, h.point); if (ki >= 0 && h.distance < 3) pressKey3d(a.comp, ki); }
   else if (a.kind === 'grab' && h.distance < 2.2) a.fn();
 }
 function hintFor(h) {
   if (!h) return '';
   const a = h.object.userData.act, k = isTouch ? 'Tap USE' : 'E';
   if (a.kind === 'btn') return k + ' · ' + (a.b.hint || 'Press');
-  if (a.kind === 'kb' && h.uv) { const kk = keyAt(h.uv.x * KB_W, (1 - h.uv.y) * KB_H); return kk ? k + ' · ' + (KLABEL[kk.code] || kk.code) + (isTouch ? '' : ' (or type)') : ''; }
+  if (a.kind === 'kb3d') { const [ki] = keyUnder(a.comp, h.point); return ki >= 0 && h.distance < 3 ? k + ' · ' + (KLABEL[KEY3D[ki].code] || KEY3D[ki].code) + (isTouch ? '' : ' (or type)') : ''; }
   if (a.kind === 'screen') return isTouch ? 'Tap the keys below' : 'Type on your keyboard · ↑↓ change page';
   if (a.kind === 'grab') return h.distance < 2.2 ? k + ' · ' + a.hint : '';
   return '';
@@ -1567,26 +1578,13 @@ function interact(dt, t) {
     if (b.box.distanceToPoint(head) > 2.4) { b.in[0] = b.in[1] = false; continue; }
     for (let i = 0; i < 2; i++) { const inside = b.box.containsPoint(HP[i]); if (inside && !b.in[i]) { pressButton(b); haptic(i); } b.in[i] = inside; }
   }
-  for (const comp of COMPUTERS) {
-    if (comp.hl && (comp.hlT -= dt) <= 0) { comp.hl = null; comp.kb.redraw(); }
-    if (comp.msgT > 0) { comp.msgT -= dt; if (comp.msgT <= 0) comp.scr.redraw(); }
-    comp.blink += dt;
-    if (!vr.on || comp.pos.distanceTo(head) > 2.3) continue;
-    for (let i = 0; i < 2; i++) {
-      _O.copy(HP[i]); comp.kb.mesh.worldToLocal(_O);
-      if (_O.z < 0.075 && _O.z > -0.07 && Math.abs(_O.x) < 0.7 && Math.abs(_O.y) < 0.25) {
-        const k = keyAt(((_O.x + 0.7) / 1.4) * KB_W, ((0.25 - _O.y) / 0.5) * KB_H), code = k ? k.code : null;
-        if (code && code !== comp.inKey[i]) { compKey(comp, code); haptic(i, 0.3, 20); }
-        comp.inKey[i] = code;
-      } else if (_O.z > 0.1 || Math.abs(_O.x) > 0.76 || Math.abs(_O.y) > 0.31) comp.inKey[i] = null;
-    }
-  }
+  updComputers(dt, t);
   screenT -= dt;
   if (screenT <= 0) { screenT = 0.5; for (const comp of COMPUTERS) if (comp.pos.distanceTo(head) < 6) comp.scr.redraw(); }
   if (!vr.on) {
     aimHit = aimAt();
     const a = aimHit && aimHit.object.userData.act;
-    lookComp = a && (a.kind === 'kb' || a.kind === 'screen') && aimHit.distance < 3 ? a.comp : null;
+    lookComp = a && (a.kind === 'kb3d' || a.kind === 'screen') && aimHit.distance < 3 ? a.comp : null;
     const hint = hintFor(aimHit); $('hint').textContent = hint; $('hint').hidden = !hint;
     if (useQ && P.useCd <= 0) { P.useCd = 0.2; useTarget(aimHit); }
   }
@@ -1897,78 +1895,235 @@ const KEYS = [];
 const keyAt = (px, py) => KEYS.find((k) => px >= k.x && px <= k.x + k.w && py >= k.y && py <= k.y + k.h);
 const KLABEL = { DEL: 'DEL', ENTER: 'ENTER', OPT1: 'OPT 1', OPT2: 'OPT 2', OPT3: 'OPT 3', UP: '▲ PAGE', DOWN: '▼ PAGE' };
 const PAGES = ['ROOM', 'NAME', 'COLOR', 'STATS', 'HELP'];
+// rounded box: a box surface pushed onto a rounded shell (radius r on every edge)
+function rboxGeo(sx, sy, sz, r, seg = 3) {
+  r = Math.min(r, sx / 2, sy / 2, sz / 2);
+  const H = [sx / 2, sy / 2, sz / 2], I = H.map((h) => Math.max(h - r, 0));
+  const stops = (h, i) => { const band = []; for (let k = 1; k <= seg; k++) band.push(i + r * Math.tan((k / seg) * Math.PI / 4)); return [...band.map((b) => -b).reverse(), -i, i, ...band]; };
+  const pos = [], nrm = [], uv = [], idx = [];
+  for (const [ax, sg, ua, va] of [[2, 1, 0, 1], [2, -1, 1, 0], [0, 1, 1, 2], [0, -1, 2, 1], [1, 1, 2, 0], [1, -1, 0, 2]]) {
+    const us = stops(H[ua], I[ua]), vs = stops(H[va], I[va]), base = pos.length / 3;
+    for (const v of vs) for (const u of us) {
+      const p = [0, 0, 0]; p[ax] = sg * H[ax]; p[ua] = u; p[va] = v;
+      const q = p.map((x, k) => clamp(x, -I[k], I[k])), d = p.map((x, k) => x - q[k]), l = Math.hypot(...d) || 1;
+      const n = Math.hypot(...d) > 1e-9 ? d.map((x) => x / l) : [ax === 0 ? sg : 0, ax === 1 ? sg : 0, ax === 2 ? sg : 0];
+      pos.push(q[0] + n[0] * r, q[1] + n[1] * r, q[2] + n[2] * r); nrm.push(...n); uv.push((u / H[ua] + 1) / 2, (v / H[va] + 1) / 2);
+    }
+    const nu = us.length;
+    for (let j = 0; j < vs.length - 1; j++) for (let i = 0; i < nu - 1; i++) {
+      const a = base + j * nu + i, b = a + 1, c = a + nu, d = c + 1;
+      // wind so the face points outward
+      const ax_ = pos.slice(a * 3, a * 3 + 3), bx_ = pos.slice(b * 3, b * 3 + 3), dx_ = pos.slice(d * 3, d * 3 + 3), nn = nrm.slice(a * 3, a * 3 + 3);
+      const e1 = [bx_[0] - ax_[0], bx_[1] - ax_[1], bx_[2] - ax_[2]], e2 = [dx_[0] - ax_[0], dx_[1] - ax_[1], dx_[2] - ax_[2]];
+      const cr = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+      if (cr[0] * nn[0] + cr[1] * nn[1] + cr[2] * nn[2] >= 0) idx.push(a, b, d, a, d, c); else idx.push(a, d, b, a, c, d);
+    }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); return g;
+}
+// ---------- the computer: curved CRT screen + a real 3D keyboard (the casing, desk and tower are baked into the map) ----------
+const KBD = { W: 1.34, D: 0.44, PAD: 0.025, GAP: 0.012, KH: 0.028, BASE_H: 0.034, TILT: 0.12 };
+KBD.U = (KBD.W - 2 * KBD.PAD) / 10; KBD.RP = (KBD.D - 2 * KBD.PAD) / 5; KBD.TOP = KBD.BASE_H / 2 + KBD.KH;
+// layout in keyboard space: x across, z toward the player (row 0 is the back row)
+const KEY3D = [];
+KB_ROWS.forEach((row, ri) => { let u = 0; for (const [code, span = 1] of row) { const x0 = -KBD.W / 2 + KBD.PAD + u * KBD.U, z0 = -KBD.D / 2 + KBD.PAD + ri * KBD.RP; KEY3D.push({ code, span, ri, u, x0: x0 + KBD.GAP / 2, x1: x0 + span * KBD.U - KBD.GAP / 2, z0: z0 + KBD.GAP / 2, z1: z0 + KBD.RP - KBD.GAP / 2 }); u += span; } });
+const key3dAt = (x, z) => KEY3D.findIndex((k) => x >= k.x0 - 0.004 && x <= k.x1 + 0.004 && z >= k.z0 - 0.004 && z <= k.z1 + 0.004);
+const KEYCOL = (code) => code === 'ENTER' ? ['#4fd884', '#2a9a58'] : code === 'DEL' ? ['#ff7a68', '#c0473a'] : code.startsWith('OPT') ? ['#6cc2ff', '#3a86c0'] : code === 'UP' || code === 'DOWN' ? ['#b4bcc6', '#7e8792'] : ['#ece8dc', '#b9b3a2'];
+// keycap legends: one atlas laid out like the keyboard itself
+function keyAtlas() {
+  const W = 1024, H = 512, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  g.fillStyle = '#d8d2c2'; g.fillRect(0, 0, W, H);
+  for (const k of KEY3D) {
+    const x = 32 + k.u * 96, y = 16 + k.ri * 88, w = k.span * 96 - 8, h = 80; k.cell = [x, y, w, h];
+    const [top, side] = KEYCOL(k.code);
+    g.fillStyle = side; g.fillRect(x - 3, y - 3, w + 6, h + 6);
+    const gr = g.createRadialGradient(x + w / 2, y + h * 0.45, 4, x + w / 2, y + h / 2, w * 0.7); gr.addColorStop(0, top); gr.addColorStop(1, side);
+    g.fillStyle = gr; g.fillRect(x, y, w, h);
+    g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(x + 6, y + 5, w - 12, 3);
+    g.fillStyle = '#1c1a16'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const t = KLABEL[k.code] || k.code; fitText(g, t, w - 18, k.code.length > 1 ? 30 : 44, 900); g.fillText(t, x + w / 2, y + h / 2 + 2);
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+function keyGeometry() {
+  const pos = [], nrm = [], uv = [], kid = [], idx = []; const H = KBD.KH, IN = 0.007, y0 = KBD.BASE_H / 2;
+  KEY3D.forEach((k, ki) => {
+    const [cx, cy, cw, ch] = k.cell, u0 = cx / 1024, u1 = (cx + cw) / 1024, v0 = 1 - cy / 512, v1 = 1 - (cy + ch) / 512, su = (cx + 2) / 1024, sv = 1 - (cy - 1) / 512;
+    const bx0 = k.x0, bx1 = k.x1, bz0 = k.z0, bz1 = k.z1, tx0 = bx0 + IN, tx1 = bx1 - IN, tz0 = bz0 + IN, tz1 = bz1 - IN, yt = y0 + H;
+    const quad = (a, b, c2, d, n, uvs) => { const s0 = pos.length / 3; for (const p of [a, b, c2, d]) { pos.push(...p); nrm.push(...n); kid.push(ki); } uv.push(...uvs); idx.push(s0, s0 + 1, s0 + 2, s0, s0 + 2, s0 + 3); };
+    const side = [su, sv, su, sv, su, sv, su, sv];
+    quad([tx0, yt, tz1], [tx1, yt, tz1], [tx1, yt, tz0], [tx0, yt, tz0], [0, 1, 0], [u0, v1, u1, v1, u1, v0, u0, v0]);          // top (legend)
+    const sl = (IN / H);
+    quad([bx0, y0, bz1], [bx1, y0, bz1], [tx1, yt, tz1], [tx0, yt, tz1], [0, sl, 1], side);                                         // front
+    quad([bx1, y0, bz0], [bx0, y0, bz0], [tx0, yt, tz0], [tx1, yt, tz0], [0, sl, -1], side);                                        // back
+    quad([bx1, y0, bz1], [bx1, y0, bz0], [tx1, yt, tz0], [tx1, yt, tz1], [1, sl, 0], side);                                         // right
+    quad([bx0, y0, bz0], [bx0, y0, bz1], [tx0, yt, tz1], [tx0, yt, tz0], [-1, sl, 0], side);                                        // left
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('keyId', new THREE.Float32BufferAttribute(kid, 1));
+  g.setIndex(idx); g.computeBoundingSphere(); return g;
+}
+const CRT_VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+const CRT_FS = `uniform sampler2D map; uniform float t; uniform float on; varying vec2 vUv;
+  void main(){
+    vec2 cc = vUv - 0.5; float r2 = dot(cc, cc); vec2 uv = 0.5 + cc * (1.0 + 0.03 * r2);
+    vec3 c = vec3(0.0);
+    if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
+      c = texture2D(map, uv).rgb;
+      vec2 px = vec2(1.6 / 800.0, 1.6 / 500.0);
+      vec3 gl = (texture2D(map, uv + vec2(px.x, 0.0)).rgb + texture2D(map, uv - vec2(px.x, 0.0)).rgb + texture2D(map, uv + vec2(0.0, px.y)).rgb + texture2D(map, uv - vec2(0.0, px.y)).rgb) * 0.25;
+      c = c * 0.85 + gl * 0.55;                                   // phosphor bloom
+      c *= 0.86 + 0.14 * sin(uv.y * 500.0 * 3.14159);            // scanlines
+      c *= 0.93 + 0.07 * sin(uv.y * 5.0 - t * 1.7);              // slow rolling bar
+      c *= 0.55 + 0.45 * smoothstep(0.78, 0.42, length(cc * vec2(1.0, 1.25)));  // gentle tube vignette
+    }
+    c *= on;
+    float refl = smoothstep(0.12, 0.0, abs(vUv.y - 0.82 + vUv.x * 0.32)) * 0.045 + smoothstep(0.5, 0.0, length(cc - vec2(-0.3, 0.3))) * 0.03;
+    gl_FragColor = vec4(c * 1.45 + refl, 1.0);
+    #include <colorspace_fragment>
+  }`;
 function makeComputer(x, y, z, r) {
-  const comp = { page: 0, input: '', ch: 0, msg: '', msgT: 0, hl: null, hlT: 0, inKey: [null, null], blink: 0 };
-  comp.kb = makePanel(1.4, 0.5, KB_W, KB_H, (g) => drawKB(g, comp));
-  comp.scr = makePanel(1.44, 0.9, 640, 400, (g, w, h) => drawScreen(g, w, h, comp));
-  comp.kb.mesh.material.fog = comp.scr.mesh.material.fog = false;
-  const grp = new THREE.Group(); grp.position.set(x, y, z); grp.rotation.y = r; scene.add(grp);
-  // keyboard tilted up toward a monke's eyes, screen just above it
-  comp.kb.mesh.rotation.x = -Math.PI / 2 + 0.55; comp.kb.mesh.position.set(0, 0.5, 0.1);
-  comp.scr.mesh.position.set(0, 0.92, -0.215);
-  grp.add(comp.kb.mesh, comp.scr.mesh); grp.updateMatrixWorld(true);
-  comp.pos = new V3(x, y + 0.8, z);
-  comp.kb.mesh.userData.act = { kind: 'kb', comp }; comp.scr.mesh.userData.act = { kind: 'screen', comp };
-  RAYT.push(comp.kb.mesh, comp.scr.mesh);
+  const comp = { page: 0, input: '', ch: 0, msg: '', msgT: 0, hl: null, hlT: 0, inKey: [null, null], blink: 0, press: new Float32Array(48), boot: 0 };
+  const grp = new THREE.Group(); grp.position.set(x, y, z); grp.rotation.y = r; scene.add(grp); comp.grp = grp;
+  // screen: curved glass showing the OS canvas with CRT scanlines and glow
+  comp.scr = makePanel(1.38, 0.88, 800, 500, (g, w, h) => drawScreen(g, w, h, comp));
+  const sg = new THREE.PlaneGeometry(1.38, 0.88, 24, 16), sp = sg.attributes.position;
+  for (let i = 0; i < sp.count; i++) { const u = sp.getX(i) / 0.69, v = sp.getY(i) / 0.44; sp.setZ(i, 0.03 * (1 - u * u * 0.7) * (1 - v * v * 0.7)); }
+  sg.computeVertexNormals();
+  comp.scrU = { map: { value: comp.scr.tex }, t: { value: 0 }, on: { value: 1 } };
+  comp.scr.mesh.geometry.dispose(); comp.scr.mesh.geometry = sg;
+  comp.scr.mesh.material = new THREE.ShaderMaterial({ uniforms: comp.scrU, vertexShader: CRT_VS, fragmentShader: CRT_FS, toneMapped: false, fog: false });
+  comp.scr.mesh.position.set(0, 0.97, 0.004); grp.add(comp.scr.mesh);
+  // keyboard: beige case + 46 real keycaps in one mesh; pressed keys sink and light up
+  comp.kbg = new THREE.Group(); comp.kbg.position.set(0, 0.305 + 0.04, 0.27); comp.kbg.rotation.x = KBD.TILT; grp.add(comp.kbg);
+  const caseMat = dynMat({ map: null, color: 0xdcd2b8, roughness: 0.6 });
+  const base = new THREE.Mesh(rboxGeo(KBD.W + 0.03, KBD.BASE_H, KBD.D + 0.03, 0.012, 3), caseMat); comp.kbg.add(base);
+  const feet = new THREE.Mesh(new THREE.BoxGeometry(KBD.W * 0.9, 0.04, 0.05), caseMat); feet.position.set(0, -0.03, -KBD.D / 2 + 0.04); comp.kbg.add(feet);
+  const press = { value: comp.press };
+  const keyMat = dynMat({ map: keyAtlas(), roughness: 0.5 }, 'std', { key: 'kb', fn: (s) => {
+    s.uniforms.uPress = press;
+    s.vertexShader = 'attribute float keyId;\nuniform float uPress[48];\nvarying float vPress;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvPress = uPress[int(keyId + 0.5)];\ntransformed.y -= vPress * 0.014;');
+    s.fragmentShader = 'varying float vPress;\n' + s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.86, 0.3), clamp(vPress, 0.0, 1.0) * 0.55);');
+  } });
+  comp.keys = new THREE.Mesh(keyGeometry(), keyMat); comp.kbg.add(comp.keys);
+  comp.mats = [caseMat, keyMat];
+  // stickers: a MONKE OS badge on the bezel and two sticky notes with tips
+  const sticker = (w, h, pw, ph, draw, px, py, pz, rz) => { const p = makePanel(w, h, pw, ph, draw, { transparent: true }); p.mesh.material = dynMat({ map: p.tex, transparent: true, roughness: 0.8 }, 'lambert'); p.mesh.position.set(px, py, pz); p.mesh.rotation.z = rz; grp.add(p.mesh); comp.mats.push(p.mesh.material); return p; };
+  sticker(0.34, 0.07, 340, 70, (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = '#6b5f4a'; g.font = `400 46px ${FONT_D}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('MONKE OS', w / 2, h / 2 + 2); }, 0, 0.41, 0.001, 0);
+  const note = (lines, col) => (g, w, h) => { g.fillStyle = col; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(0,0,0,.08)'; g.fillRect(0, 0, w, 16); g.fillStyle = '#2a2a3a'; g.textAlign = 'left'; g.textBaseline = 'top'; g.font = `italic 800 30px ${FONT}`; lines.forEach((t, i) => g.fillText(t, 14, 26 + i * 38)); };
+  sticker(0.2, 0.2, 256, 256, note(['ROOM CODE?', 'type it +', 'ENTER!'], '#ffe873'), -0.74, 1.4, 0.006, 0.08);
+  sticker(0.18, 0.18, 256, 256, note(['UP/DOWN', '= pages', 'OPT1 =', 'public'], '#9be8ff'), 0.76, 0.48, 0.006, -0.12);
+  grp.updateMatrixWorld(true);
+  comp.pos = new V3(x, y + 0.8, z).add(new V3(0, 0, 0.4).applyAxisAngle(UP, r));
+  comp.keys.userData.act = { kind: 'kb3d', comp }; comp.scr.mesh.userData.act = { kind: 'screen', comp }; base.userData.act = { kind: 'kb3d', comp };
+  RAYT.push(comp.keys, base, comp.scr.mesh);
+  DYN_OBJS.push({ mats: comp.mats, pos: new V3(x, y + 0.5, z).add(new V3(0, 0, 0.4).applyAxisAngle(UP, r)) });
   COMPUTERS.push(comp); return comp;
 }
-function drawKB(g, comp) {
-  g.fillStyle = '#15181d'; rrect(g, 0, 0, KB_W, KB_H, 26); g.fill();
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  for (const k of KEYS) {
-    let bg = '#e8ebef', fg = '#16181c';
-    if (k.code === 'ENTER') { bg = '#3ecf7a'; fg = '#04210f'; } else if (k.code === 'DEL') { bg = '#ff6b5a'; fg = '#2a0603'; }
-    else if (k.code.startsWith('OPT')) { bg = '#5cb8ff'; fg = '#04182a'; } else if (k.code === 'UP' || k.code === 'DOWN') { bg = '#9aa3b0'; fg = '#0d0f12'; }
-    if (comp.hl === k.code && comp.hlT > 0) bg = '#ffd23a';
-    g.fillStyle = 'rgba(0,0,0,.45)'; rrect(g, k.x, k.y + 5, k.w, k.h, 12); g.fill();
-    g.fillStyle = bg; rrect(g, k.x, k.y, k.w, k.h - 3, 12); g.fill();
-    g.fillStyle = fg; const t = KLABEL[k.code] || k.code; fitText(g, t, k.w - 12, 34, 800); g.fillText(t, k.x + k.w / 2, k.y + k.h / 2);
-  }
+// which key is under a world-space point (or -1); also returns the height above the key tops
+const _kl = new V3();
+function keyUnder(comp, p) {
+  _kl.copy(p); comp.kbg.worldToLocal(_kl);
+  if (Math.abs(_kl.x) > KBD.W / 2 + 0.01 || Math.abs(_kl.z) > KBD.D / 2 + 0.01) return [-1, 9];
+  return [key3dAt(_kl.x, _kl.z), _kl.y - KBD.TOP];
 }
-function drawScreen(g, w, h, comp) {
-  g.fillStyle = '#04100a'; g.fillRect(0, 0, w, h);
-  g.fillStyle = 'rgba(125,255,176,.05)'; for (let y = 0; y < h; y += 4) g.fillRect(0, y, w, 1);
-  const pg = PAGES[comp.page], mono = 'ui-monospace, Menlo, Consolas, monospace';
-  g.fillStyle = '#7dffb0'; g.fillRect(0, 0, w, 40); g.fillStyle = '#04100a'; g.font = `800 22px ${mono}`; g.textBaseline = 'middle'; g.textAlign = 'left';
-  g.fillText('MONKE OS', 16, 21); g.textAlign = 'right'; g.fillText('GROVE TERMINAL', w - 16, 21);
-  g.textAlign = 'left'; let tx = 16;
-  for (let i = 0; i < PAGES.length; i++) {
-    g.font = `800 17px ${mono}`; const tw = g.measureText(PAGES[i]).width + 18;
-    if (i === comp.page) { g.fillStyle = '#7dffb0'; g.fillRect(tx, 50, tw, 28); g.fillStyle = '#04100a'; } else g.fillStyle = '#3f9a68';
-    g.fillText(PAGES[i], tx + 9, 65); tx += tw + 6;
+function pressKey3d(comp, ki) { if (ki < 0) return; comp.press[ki] = 1; compKey(comp, KEY3D[ki].code); }
+function updComputers(dt, t) {
+  const tip = _O;
+  for (const comp of COMPUTERS) {
+    comp.scrU.t.value = t;
+    for (let i = 0; i < comp.press.length; i++) if (comp.press[i] > 0) comp.press[i] = Math.max(0, comp.press[i] - dt * 4);
+    if (comp.msgT > 0) { comp.msgT -= dt; if (comp.msgT <= 0) comp.scr.redraw(); }
+    comp.blink += dt;
+    if (!vr.on || comp.pos.distanceTo(head) > 2.5) { comp.inKey[0] = comp.inKey[1] = null; continue; }
+    // VR: poke keys with your index fingertips
+    for (let i = 0; i < 2; i++) {
+      fingertip(me, i, tip);
+      const [ki, dy] = keyUnder(comp, tip);
+      if (ki >= 0 && dy < 0.012 && dy > -0.07) {
+        if (comp.inKey[i] !== ki) { comp.inKey[i] = ki; pressKey3d(comp, ki); haptic(i, 0.35, 18); }
+        comp.press[ki] = Math.max(comp.press[ki], 0.8);
+      } else if (ki < 0 || dy > 0.035) comp.inKey[i] = null;
+    }
   }
-  const L = [], cur = (Math.floor(comp.blink * 2) % 2) ? '_' : ' ';
-  if (pg === 'ROOM') {
-    L.push(['CURRENT ROOM:', net.rc.slice(6).toUpperCase()]); L.push(['PLAYERS HERE:', String(roomPlayers().length)]);
-    L.push(['TYPE A CODE:', comp.input + cur, '#ffffff']); L.push(['']);
-    L.push(['ENTER = JOIN CODE']); L.push(['OPT1  = JOIN PUBLIC']);
-  } else if (pg === 'NAME') {
-    L.push(['YOUR NAME:', save.name]); L.push(['NEW NAME:', comp.input + cur, '#ffffff']); L.push(['']); L.push(['ENTER = SAVE NAME']); L.push(['DEL   = ERASE']);
-  } else if (pg === 'COLOR') {
-    const nm = ['RED', 'GREEN', 'BLUE'];
-    for (let i = 0; i < 3; i++) L.push([(comp.ch === i ? '> ' : '  ') + nm[i], '■'.repeat(save.col[i]) + '□'.repeat(9 - save.col[i]) + ' ' + save.col[i], comp.ch === i ? '#ffffff' : null]);
-    L.push(['']); L.push(['OPT1/2/3 = PICK RED/GREEN/BLUE']); L.push(['TYPE 0-9 = SET AMOUNT']);
-    g.fillStyle = '#' + colorOf(save.col).getHexString(); g.fillRect(w - 130, 100, 100, 100); g.strokeStyle = '#7dffb0'; g.lineWidth = 3; g.strokeRect(w - 130, 100, 100, 100);
-  } else if (pg === 'STATS') {
-    L.push(['ESCAPES:', String(save.escapes | 0)]); L.push(['TIMES CAUGHT:', String(save.caught | 0)]); L.push(['FUSES PLUGGED IN:', String(save.fuses | 0)]);
-    L.push(['FASTEST ESCAPE:', save.best ? fmtTime(save.best) : '--:--']);
-  } else if (pg === 'HELP') {
-    L.push(['THE LAB IS THROUGH THE BUNKER DOOR.']); L.push(['FIND 3 FUSES IN THE DARK.']); L.push(['PLUG THEM INTO THE GENERATOR.']);
-    L.push(['THEN RIDE THE ELEVATOR OUT.']); L.push(['IF A MONSTER TOUCHES YOU: CAUGHT.']); L.push(['FLASHLIGHT: F  /  VR: X BUTTON']);
-  }
-  let y = 110;
-  for (const row of L) {
-    g.fillStyle = row[2] || '#7dffb0'; g.font = `800 21px ${mono}`; g.textAlign = 'left'; g.fillText(row[0], 22, y);
-    if (row[1]) { g.textAlign = 'right'; g.fillText(row[1], pg === 'COLOR' ? w - 150 : w - 22, y); }
-    y += 36;
-  }
-  if (comp.msg && comp.msgT > 0) { g.fillStyle = '#ffd23a'; g.fillRect(0, h - 44, w, 44); g.fillStyle = '#1a1200'; g.textAlign = 'center'; g.font = `800 20px ${mono}`; g.fillText(comp.msg, w / 2, h - 22); }
-  else { g.fillStyle = '#3f9a68'; g.textAlign = 'center'; g.font = `700 17px ${mono}`; g.fillText('▲ ▼ = CHANGE PAGE', w / 2, h - 20); }
 }
 function fmtTime(s) { s = Math.round(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
 function compMsg(comp, m) { comp.msg = m; comp.msgT = 2.5; comp.scr.redraw(); }
+// MONKE OS: green phosphor terminal, big type so it reads in VR
+const PAGE_ICON = { ROOM: '⌂', NAME: '✎', COLOR: '◐', STATS: '★', HELP: '?' };
+function drawScreen(g, w, h, comp) {
+  const mono = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace', G = '#7dffb0', D = '#2f8a58', BG = '#021208';
+  const bg = g.createRadialGradient(w / 2, h / 2, 40, w / 2, h / 2, w * 0.65); bg.addColorStop(0, '#06261a'); bg.addColorStop(1, BG);
+  g.fillStyle = bg; g.fillRect(0, 0, w, h);
+  // header: pixel monke + title, room on the right
+  g.fillStyle = G; g.fillRect(0, 0, w, 52);
+  const px = (x, y, c) => { g.fillStyle = c; g.fillRect(14 + x * 4, 6 + y * 4, 4, 4); };
+  const MK = ['..XXXX..', '.XXXXXX.', 'XX.XX.XX', 'X.O..O.X', 'X......X', '.X.XX.X.', '..XXXX..', '........', '........', '........'];
+  MK.forEach((row, yy) => [...row].forEach((ch, xx) => { if (ch === 'X') px(xx, yy, '#04210f'); else if (ch === 'O') px(xx, yy, '#ffffff'); }));
+  g.fillStyle = '#04210f'; g.textBaseline = 'middle'; g.textAlign = 'left'; g.font = `900 30px ${mono}`; g.fillText('MONKE OS', 60, 27);
+  g.font = `800 18px ${mono}`; g.fillText('v3.0', 222, 29);
+  g.textAlign = 'right'; g.font = `800 20px ${mono}`; g.fillText('ROOM ' + net.rc.slice(6).toUpperCase() + ' · ' + roomPlayers().length + ' ONLINE', w - 16, 27);
+  // tabs
+  let tx = 16;
+  for (let i = 0; i < PAGES.length; i++) {
+    const label = PAGE_ICON[PAGES[i]] + ' ' + PAGES[i]; g.font = `900 20px ${mono}`; const tw = g.measureText(label).width + 24;
+    if (i === comp.page) { g.fillStyle = G; rrect(g, tx, 64, tw, 34, 8); g.fill(); g.fillStyle = BG; }
+    else { g.strokeStyle = D; g.lineWidth = 2; rrect(g, tx, 64, tw, 34, 8); g.stroke(); g.fillStyle = D; }
+    g.textAlign = 'left'; g.fillText(label, tx + 12, 82); tx += tw + 8;
+  }
+  const pg = PAGES[comp.page], cur = (Math.floor(comp.blink * 2) % 2) ? '█' : ' ';
+  const rows = [];
+  const field = (label, val) => rows.push({ label, val, box: true });
+  if (pg === 'ROOM') {
+    rows.push({ label: 'CURRENT ROOM', val: net.rc.slice(6).toUpperCase() });
+    rows.push({ label: 'PLAYERS HERE', val: String(roomPlayers().length) });
+    field('TYPE A CODE', comp.input + cur);
+    rows.push({ hint: 'ENTER = JOIN THAT CODE   ·   OPT1 = BACK TO PUBLIC' });
+    rows.push({ hint: 'FRIENDS WHO TYPE THE SAME CODE LAND WITH YOU' });
+  } else if (pg === 'NAME') {
+    rows.push({ label: 'YOUR NAME', val: save.name });
+    field('NEW NAME', comp.input + cur);
+    rows.push({ hint: 'ENTER = SAVE   ·   DEL = ERASE' });
+  } else if (pg === 'COLOR') {
+    const nm = ['RED', 'GREEN', 'BLUE'];
+    for (let i = 0; i < 3; i++) rows.push({ label: (comp.ch === i ? '▶ ' : '  ') + nm[i], bar: save.col[i], sel: comp.ch === i });
+    rows.push({ hint: 'OPT1/2/3 = PICK   ·   TYPE 0-9 = AMOUNT' });
+  } else if (pg === 'STATS') {
+    rows.push({ label: 'ESCAPES', val: String(save.escapes | 0) }); rows.push({ label: 'TIMES CAUGHT', val: String(save.caught | 0) });
+    rows.push({ label: 'FUSES PLUGGED IN', val: String(save.fuses | 0) }); rows.push({ label: 'FASTEST ESCAPE', val: save.best ? fmtTime(save.best) : '--:--' });
+  } else if (pg === 'HELP') {
+    ['THE LAB IS BEHIND THE BUNKER DOOR.', 'FIND 3 FUSES IN THE DARK.', 'PLUG THEM INTO THE GENERATOR.', 'THEN RIDE THE ELEVATOR OUT.', 'DON\'T LET THEM TOUCH YOU.', 'FLASHLIGHT: F  ·  VR: X BUTTON'].forEach((t) => rows.push({ text: t }));
+  }
+  let y = 140;
+  for (const r of rows) {
+    g.textAlign = 'left';
+    if (r.hint) { g.fillStyle = D; g.font = `800 19px ${mono}`; g.fillText(r.hint, 30, y); y += 36; continue; }
+    if (r.text) { g.fillStyle = G; g.font = `900 25px ${mono}`; g.fillText(r.text, 30, y); y += 44; continue; }
+    g.fillStyle = r.sel === false ? D : G; g.font = `900 25px ${mono}`; g.fillText(r.label, 30, y);
+    if (r.box) { g.strokeStyle = G; g.lineWidth = 3; rrect(g, 330, y - 22, w - 360, 44, 8); g.stroke(); g.fillStyle = '#ffffff'; g.fillText(r.val, 346, y + 1); y += 62; continue; }
+    if (r.bar !== undefined) {
+      for (let k = 0; k < 9; k++) { g.fillStyle = k < r.bar ? (r.sel ? '#ffffff' : G) : 'rgba(125,255,176,.15)'; g.fillRect(300 + k * 30, y - 14, 24, 28); }
+      g.fillStyle = r.sel ? '#ffffff' : G; g.textAlign = 'right'; g.fillText(String(r.bar), 600, y); y += 50; continue;
+    }
+    g.textAlign = 'right'; g.fillStyle = '#ffffff'; g.fillText(r.val, w - 30, y); y += 50;
+  }
+  if (pg === 'COLOR') {
+    // live preview swatch with a little monke silhouette
+    const cx = w - 110, cy = 220, col = '#' + colorOf(save.col).getHexString();
+    g.fillStyle = col; g.beginPath(); g.arc(cx, cy, 56, 0, TAU); g.fill(); g.beginPath(); g.arc(cx - 50, cy - 30, 20, 0, TAU); g.arc(cx + 50, cy - 30, 20, 0, TAU); g.fill();
+    g.fillStyle = '#c9b9a0'; g.beginPath(); g.ellipse(cx, cy + 10, 36, 32, 0, 0, TAU); g.fill();
+    g.fillStyle = '#111'; g.beginPath(); g.arc(cx - 14, cy, 6, 0, TAU); g.arc(cx + 14, cy, 6, 0, TAU); g.fill();
+    g.strokeStyle = G; g.lineWidth = 3; g.beginPath(); g.arc(cx, cy, 78, 0, TAU); g.stroke();
+  }
+  // footer: message bar or key hints
+  if (comp.msg && comp.msgT > 0) { g.fillStyle = '#ffd23a'; g.fillRect(0, h - 50, w, 50); g.fillStyle = '#1a1200'; g.textAlign = 'center'; g.font = `900 24px ${mono}`; g.fillText(comp.msg, w / 2, h - 25); }
+  else {
+    g.fillStyle = 'rgba(125,255,176,.08)'; g.fillRect(0, h - 46, w, 46);
+    g.fillStyle = D; g.textAlign = 'center'; g.font = `800 19px ${mono}`; g.fillText('▲ ▼  CHANGE PAGE   ·   POKE THE KEYS WITH YOUR FINGER', w / 2, h - 23);
+  }
+}
 function compKey(comp, code) {
-  comp.hl = code; comp.hlT = 0.15; comp.kb.redraw(); sfx('click', comp.pos, 0.8);
+  sfx('click', comp.pos, 0.8); const ki = KEY3D.findIndex((k) => k.code === code); if (ki >= 0) comp.press[ki] = 1;
   const pg = PAGES[comp.page], isChar = code.length === 1;
   if (code === 'UP') { comp.page = (comp.page + PAGES.length - 1) % PAGES.length; comp.input = ''; }
   else if (code === 'DOWN') { comp.page = (comp.page + 1) % PAGES.length; comp.input = ''; }
@@ -3018,18 +3173,18 @@ function buildDust() {
     vertexShader: `attribute float ph; uniform vec3 c; uniform float t; uniform float px; varying vec3 vW; varying float vA;
       void main(){ vec3 p = position + vec3(sin(t * 0.13 + ph) * 0.6, sin(t * 0.07 + ph * 1.3) * 0.4 - t * 0.02, cos(t * 0.11 + ph) * 0.6);
         p = mod(p - c + 6.0, 12.0) - 6.0 + c; p.y = c.y + mod(p.y - c.y + 3.0, 6.0) - 3.0;
-        vW = p; vec4 mv = viewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = px * 2.2 / max(0.3, -mv.z) * 40.0 * 0.04; vA = 1.0; }`,
-    fragmentShader: `uniform vec3 fPos; uniform vec3 fDir; uniform float fPow; uniform vec2 fCos; uniform float mode; uniform vec3 sunCol; varying vec3 vW;
+        vW = p; vec4 mv = viewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv; float dz = -mv.z; gl_PointSize = min(px * 3.5 / max(0.5, dz), 14.0); vA = smoothstep(0.35, 1.2, dz); }`,
+    fragmentShader: `uniform vec3 fPos; uniform vec3 fDir; uniform float fPow; uniform vec2 fCos; uniform float mode; uniform vec3 sunCol; varying vec3 vW; varying float vA;
       void main(){ vec2 q = gl_PointCoord - 0.5; float r = 1.0 - smoothstep(0.1, 0.5, length(q)); vec3 col;
         if (mode < 0.5) { vec3 L = vW - fPos; float d = length(L); float s = smoothstep(fCos.x, fCos.y, dot(L / d, fDir)); col = vec3(1.0, 0.95, 0.85) * s * fPow * 0.35 / (0.5 + d * d * 0.15); }
         else col = sunCol * 0.25;
-        gl_FragColor = vec4(col * r, 1.0); }`,
+        gl_FragColor = vec4(col * r * vA, 1.0); }`,
   });
   FX.dust = new THREE.Points(geo, mat); FX.dust.frustumCulled = false; scene.add(FX.dust);
 }
 // soft halos around lamps that follow the flicker groups (one batch of points per map)
 function buildHalos(map) {
-  const L = (map.lights || []).filter((l) => l[3] !== undefined); if (!L.length) return;
+  const L = (map.lights || []).filter((l) => l[3] !== undefined && l[4] !== 0); if (!L.length) return;
   const n = L.length, pos = new Float32Array(n * 3), col = new Float32Array(n * 3), sz = new Float32Array(n), grp = new Float32Array(n);
   L.forEach(([x, y, z, g], i) => {
     pos.set([x, y + 0.18, z], i * 3); const c = new THREE.Color(g === 2 ? 0xff3020 : g === 1 ? 0xd8ffe8 : g === 0 ? 0xeef6ff : 0xfff0d0);
@@ -3041,7 +3196,7 @@ function buildHalos(map) {
     uniforms: { gInt: { value: GROUPS.int }, px: { value: 1 }, tex: { value: GLOW_TEX } },
     vertexShader: `attribute float sz; attribute float grp; uniform vec3 gInt; uniform float px; varying vec3 vC;
       void main(){ float k = grp < -0.5 ? 0.12 : grp < 0.5 ? gInt.x * 0.35 : grp < 1.5 ? gInt.y * 0.35 : gInt.z * 0.35; vC = color * k;
-        vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = k > 0.005 ? sz * px / max(0.2, -mv.z) : 0.0; }`,
+        vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = k > 0.005 ? min(sz * px / max(0.2, -mv.z), 220.0) : 0.0; }`,
     fragmentShader: `uniform sampler2D tex; varying vec3 vC; void main(){ gl_FragColor = vec4(vC * texture2D(tex, gl_PointCoord).r, 1.0); }`,
   });
   const pts = new THREE.Points(geo, mat); pts.frustumCulled = false; map.grp.add(pts); FX.halos.push(pts);
