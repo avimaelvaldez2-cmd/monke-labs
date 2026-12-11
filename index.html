@@ -112,6 +112,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
   <p><b>Computer:</b> WASD to move, Space to jump, mouse to look, E or click to use, F for your flashlight.</p>
   <p><b>Phone:</b> left thumb moves, drag to look, buttons to jump, use and light.</p>
   <p><b>The Lab:</b> go through the bunker door at spawn. Find <b>3 fuses</b>, plug them into the generator, then ride the elevator out. Monsters hunt you in the dark. If one touches you, you're caught.</p>
+  <p><b>Be the Monster:</b> walk down the path to the bunker and press the button on any specimen tank to become that monster. You hunt the monkes in the lab (bots join when you're on your own). Each monster has a power: <b>Q</b> or <b>F</b> on a computer, <b>A/B</b> in VR, <b>POWER</b> on a phone. Touch a monke with your claws to catch it. Press <b>BE A MONKE</b> by the tanks to change back.</p>
   <p>Change your <b>name, color and room</b> at the computer in the treehouse.</p>
   <button class="big close disp" id="howClose">GOT IT</button>
 </div></div>
@@ -628,6 +629,13 @@ const FLASH = { on: false, pos: new V3(), dir: new V3(0, 0, -1), col: new THREE.
 const GROUPS = { col: [new THREE.Color(1, 1, 1), new THREE.Color(1, 1, 1), new THREE.Color(1, 1, 1)], int: new V3(1, 1, 1), base: [1, 1, 1], ev: [0, 0, 0], mode: ['steady', 'steady', 'steady'] };
 const ENVU = { fogCol: new THREE.Color(0, 0, 0), fogDen: 0.02, fogHeight: 0, exposure: 1, sat: 1 };
 const ROUGH = new Float32Array(32);
+// blackouts (the Shade): up to 4 spots where every baked light is dimmed (x, z, radius, strength 0..1)
+const BO = [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 1, 0));
+// monster vision: tint (rgb) and how much of it (a)
+const GRADE = new THREE.Vector4(1, 1, 1, 0);
+// night vision (monsters only): flat ambient light added to every surface
+const NV = new V3(0, 0, 0);
+function boDim(x, z) { let k = 1; for (const b of BO) { if (b.w <= 0) continue; const d = Math.hypot(x - b.x, z - b.y); if (d < b.z) k = Math.min(k, 1 - b.w * 0.96 * clamp((b.z - d) / (b.z * 0.35), 0, 1)); } return k; }
 
 const WORLD_VS = /* glsl */`
 precision highp float;
@@ -644,7 +652,7 @@ precision highp float; precision highp sampler2DArray;
 uniform sampler2DArray tAlb; uniform sampler2DArray tNrm; uniform sampler2D tLM; uniform sampler2D tLF;
 uniform float lmMax; uniform float hasLF; uniform vec3 gCol[3]; uniform vec3 gInt;
 uniform vec3 fPos; uniform vec3 fDir; uniform vec3 fCol; uniform vec2 fCos; uniform float fRange;
-uniform vec3 fogCol; uniform float fogDen; uniform float exposure; uniform float rough[32]; uniform float time;
+uniform vec3 fogCol; uniform float fogDen; uniform float exposure; uniform float rough[32]; uniform float time; uniform vec4 bo[4]; uniform vec4 grade; uniform vec3 nv;
 varying vec3 vW; varying vec3 vN; varying vec2 vUV; varying vec2 vL; varying float vLay; varying vec3 vTint; varying vec4 vVL; varying vec4 vVF; varying float vEm;
 vec3 srgbDec(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
 void main() {
@@ -664,7 +672,10 @@ void main() {
   else { M = texture(tLM, vL).rgb * lmMax; F = hasLF > 0.5 ? texture(tLF, vL).rgb * lmMax : vec3(0.0); }
   M += F.x * gCol[0] * gInt.x + F.y * gCol[1] * gInt.y + F.z * gCol[2] * gInt.z;
   M *= 0.72 + 0.28 * clamp(tn.z * 1.15, 0.0, 1.0);  // crevices in the detail map catch less light
-  vec3 col = alb * M;
+  float bk = 1.0;
+  for (int i = 0; i < 4; i++) { if (bo[i].w > 0.0) { float d = length(vW.xz - bo[i].xy); bk = min(bk, 1.0 - bo[i].w * 0.96 * clamp((bo[i].z - d) / (bo[i].z * 0.35), 0.0, 1.0)); } }
+  M *= bk;
+  vec3 col = alb * (M + nv);
   // flashlight (lights the detail map + a little shine)
   if (fCol.r + fCol.g + fCol.b > 0.0) {
     vec3 Lv = fPos - vW; float d = length(Lv); Lv /= d;
@@ -682,11 +693,12 @@ void main() {
   }
   // glowing surfaces (lamps, screens, signs)
   float code = floor(vVF.w * 255.0 + 0.5);
-  if (code > 0.5) { float k = code < 3.5 ? (code < 1.5 ? gInt.x : code < 2.5 ? gInt.y : gInt.z) : 1.0; col += vTint * vEm * k; }
+  if (code > 0.5) { float k = code < 3.5 ? (code < 1.5 ? gInt.x : code < 2.5 ? gInt.y : gInt.z) : 1.0; col += vTint * vEm * k * bk; }
   // fog
   float fd = length(vW - cameraPosition);
   float f = 1.0 - exp(-fd * fogDen);
   col = mix(col, fogCol, clamp(f, 0.0, 1.0));
+  if (grade.a > 0.0) col = mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))) * grade.rgb * 1.6, grade.a);
   gl_FragColor = vec4(col * exposure, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -699,7 +711,7 @@ function makeWorldMaterial(lm, lf, maxm) {
       tAlb: { value: WORLD.tAlb }, tNrm: { value: WORLD.tNrm }, tLM: { value: lm }, tLF: { value: lf || lm },
       lmMax: { value: maxm }, hasLF: { value: lf ? 1 : 0 }, gCol: { value: GROUPS.col }, gInt: { value: GROUPS.int },
       fPos: { value: FLASH.pos }, fDir: { value: FLASH.dir }, fCol: { value: new THREE.Color(0, 0, 0) }, fCos: { value: new THREE.Vector2(FLASH.cosO, FLASH.cosI) }, fRange: { value: FLASH.range },
-      fogCol: { value: ENVU.fogCol }, fogDen: { value: ENVU.fogDen }, exposure: { value: 1 }, rough: { value: ROUGH }, time: { value: 0 },
+      fogCol: { value: ENVU.fogCol }, fogDen: { value: ENVU.fogDen }, exposure: { value: 1 }, rough: { value: ROUGH }, time: { value: 0 }, bo: { value: BO }, grade: { value: GRADE }, nv: { value: NV },
     },
   });
 }
@@ -832,11 +844,13 @@ function dynMat(params, kind = 'std', extra = null) {
 const _shv = new Float32Array(16);
 function lightDyn(mats, pos, dirMul = 1) {
   probeAt(pos, _shv);
+  const bd = boDim(pos.x, pos.z); if (bd < 1) for (let k = 0; k < 15; k++) _shv[k] *= bd;
   const gi = GROUPS.int;
   for (const m of mats) {
     const sh = m.userData.sh; if (!sh) continue;
     for (let k = 0; k < 4; k++) sh[k].set(_shv[k * 3], _shv[k * 3 + 1], _shv[k * 3 + 2]);
     for (let g = 0; g < 3; g++) { const v = _shv[12 + g] * 3.5449 * (g === 0 ? gi.x : g === 1 ? gi.y : gi.z); sh[0].x += v * GROUPS.col[g].r; sh[0].y += v * GROUPS.col[g].g; sh[0].z += v * GROUPS.col[g].b; }
+    if (NV.x + NV.y + NV.z > 0) sh[0].addScaledVector(NV, 2.2);
     m.userData.dir.value = dirMul;
   }
 }
@@ -1154,6 +1168,7 @@ const P = {
   vel: new V3(), lastHead: new V3(), lastPos: new V3(), hist: [], hand: [mkHand(), mkHand()],
   groundT: -9, wallT: -9, wallN: new V3(), inWater: false, waterDist: 0, yaw: 0, pitch: 0,
   zone: null, tpCd: 0, useCd: 0, caught: false, light: true, inWater: false,
+  webT: 0, webCd: 0, stunT: 0, lightKill: 0, caughtBy: '',
 };
 const HEAD_R = 0.17, BODY_R = 0.27, BODY_OFF = 0.36, HAND_R = 0.05;
 const GT = { maxArm: 1.5, unstick: 1.0, velLimit: 0.4, jumpMul: 1.1, maxJump: 6.5, slide: 0.03 };
@@ -1214,7 +1229,8 @@ function haptic(i, k = 0.4, ms = 30) {
 
 // GorillaLocomotion port (hand-stick movement)
 function vrStep(dt) {
-  GT.jumpMul = 1.1; GT.maxJump = 6.5;
+  const mm = moveMul(), lock = moveLocked();
+  GT.jumpMul = 1.1 * Math.min(1.12, Math.sqrt(mm)); GT.maxJump = 6.5 * mm;
   const free = P.caught;
   bodyStep(dt);
   syncRig();
@@ -1231,6 +1247,7 @@ function vrStep(dt) {
   }
   const both = (P.hand[0].col || P.hand[0].was) && (P.hand[1].col || P.hand[1].was);
   _mv.copy(_f0).add(_f1); if (both) _mv.multiplyScalar(0.5);
+  if (lock) { _mv.set(0, 0, 0); P.vel.x = 0; P.vel.z = 0; } else if (P.stunT > 0) _mv.multiplyScalar(0.35);
   if (_mv.lengthSq() > 1e-10) {
     _T.copy(head).add(_mv);
     if (sweep(P.lastHead, _T, HEAD_R, _O, GT.slide)) _mv.copy(_O).sub(P.lastHead);
@@ -1244,7 +1261,7 @@ function vrStep(dt) {
   }
   _T.copy(rig.position).sub(P.lastPos).multiplyScalar(1 / Math.max(dt, 1e-3)); P.lastPos.copy(rig.position);
   P.hist.push(_T.clone()); if (P.hist.length > 6) P.hist.shift();
-  if (!free && (P.hand[0].col || P.hand[1].col)) {
+  if (!free && !lock && (P.hand[0].col || P.hand[1].col)) {
     _avg.set(0, 0, 0); for (const v of P.hist) _avg.add(v); _avg.multiplyScalar(1 / P.hist.length);
     const sp = _avg.length();
     if (sp > GT.velLimit) { if (sp * GT.jumpMul > GT.maxJump) P.vel.copy(_avg).multiplyScalar(GT.maxJump / sp); else P.vel.copy(_avg).multiplyScalar(GT.jumpMul); }
@@ -1263,7 +1280,7 @@ function vrStep(dt) {
 const keys = {}; let jumpQ = false, useQ = false, walkPh = 0, punchT = 0;
 const touchMove = { x: 0, y: 0 };
 function flatStep(dt) {
-  const sp = P.caught ? 0 : 4.3;
+  const lock = moveLocked(), sp = P.caught || lock ? 0 : 4.3 * moveMul();
   let ix = 0, iz = 0;
   if (!lookComp) {
     if (keys.KeyW || keys.ArrowUp) iz -= 1; if (keys.KeyS || keys.ArrowDown) iz += 1;
@@ -1274,11 +1291,11 @@ function flatStep(dt) {
   const s = Math.sin(P.yaw), c = Math.cos(P.yaw);
   const wx = (c * ix + s * iz) * sp, wz = (-s * ix + c * iz) * sp;
   const grounded = now() - P.groundT < 0.12;
-  const k = grounded ? 12 : l > 0.01 ? 2.5 : 0.3;
+  const k = BM.lunge > 0 ? 0.4 : grounded ? 12 : l > 0.01 ? 2.5 : 0.3;
   P.vel.x += (wx - P.vel.x) * Math.min(1, k * dt); P.vel.z += (wz - P.vel.z) * Math.min(1, k * dt);
   if (jumpQ) {
-    if (grounded && !P.caught) { P.vel.y = 5.0; P.groundT = -9; sfx('tap:' + (P.hand[0].surf || 'rock'), head, 0.5); }
-    else if (now() - P.wallT < 0.3) { P.vel.y = 4.9; P.vel.x += P.wallN.x * 1.5; P.vel.z += P.wallN.z * 1.5; P.wallT = -9; sfx('tap:rock', head, 0.6); }
+    if (grounded && !P.caught && !lock) { P.vel.y = 5.0; P.groundT = -9; sfx('tap:' + (P.hand[0].surf || 'rock'), head, 0.5); }
+    else if (now() - P.wallT < 0.3 && !lock) { P.vel.y = 4.9; P.vel.x += P.wallN.x * 1.5; P.vel.z += P.wallN.z * 1.5; P.wallT = -9; sfx('tap:rock', head, 0.6); }
   }
   jumpQ = false;
   camera.rotation.set(P.pitch, P.yaw, 0, 'YXZ');
@@ -1299,7 +1316,7 @@ function flatHands(dt, moving, grounded) {
     const h = P.hand[i], side = i ? 1 : -1, ph = walkPh + i * Math.PI;
     const sw = moving > 0.1 && grounded ? Math.sin(ph) * 0.22 : Math.sin(ph) * 0.03;
     let fx = 0.36 + sw, up = -0.5 + (grounded ? Math.abs(Math.cos(ph)) * 0.08 : 0.3) + P.pitch * 0.25, lx = side * 0.27;
-    if (i === 1 && punchT > 0) { fx = 0.6; up = -0.08 + P.pitch * 0.5; lx = 0.12; }
+    if ((i === 1 || BM.type) && punchT > 0) { fx = BM.type ? 0.78 : 0.6; up = -0.08 + P.pitch * 0.5; lx = side * (BM.type ? 0.16 : 0.12); }
     _C.set(head.x + lx * c - fx * s, head.y + up, head.z - lx * s - fx * c);
     resolveSphere(_C, HAND_R, 1);
     h.vis.lerp(_C, 1 - Math.exp(-dt * 18)); h.last.copy(h.vis); h.prev.copy(h.cur); h.cur.copy(h.vis); h.hasQ = false;
@@ -1434,7 +1451,8 @@ addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (e.code === 'Space') { jumpQ = true; e.preventDefault(); }
   if (e.code === 'KeyE') useQ = true;
-  if (e.code === 'KeyF') toggleLight();
+  if (e.code === 'KeyF') { if (BM.type) useAbility(); else toggleLight(); }
+  if (e.code === 'KeyQ' && BM.type) useAbility();
   if (e.code === 'KeyM') { if (save.vol > 0) { save.volPrev = save.vol; save.vol = 0; } else save.vol = save.volPrev || 0.8; setVolumes(); markSave(); toast(save.vol ? 'Sound on' : 'Sound off', 'Press M to toggle', save.vol ? '♪' : '×'); }
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
@@ -1478,7 +1496,7 @@ function updLockMsg() { $('lockmsg').hidden = isTouch || vr.on || state !== 'pla
     b.addEventListener('touchstart', (e) => { b.classList.add('down'); vib(8); fn(); e.preventDefault(); }, { passive: false });
     for (const ev of ['touchend', 'touchcancel']) b.addEventListener(ev, () => b.classList.remove('down'));
   };
-  press('tJump', () => { jumpQ = true; }); press('tUse', () => { useQ = true; }); press('tLight', () => toggleLight());
+  press('tJump', () => { jumpQ = true; }); press('tUse', () => { useQ = true; }); press('tLight', () => { if (BM.type) useAbility(); else toggleLight(); });
   cvs.addEventListener('touchstart', (e) => { if (state !== 'play') return; const t = e.changedTouches[0]; lid = t.identifier; ll = [t.clientX, t.clientY]; lmove = 0; }, { passive: true });
   addEventListener('touchmove', (e) => {
     for (const t of e.changedTouches) {
@@ -1513,17 +1531,18 @@ for (let i = 0; i < 2; i++) {
 
 // ---------- flashlight ----------
 function toggleLight() {
-  if (state !== 'play') return;
+  if (state !== 'play' || BM.type) return;
+  if (P.lightKill > 0) { sfx('click', head, 0.6); toastOnce('Your flashlight died', 'Get out of the dark first'); return; }
   P.light = !P.light; sfx('click', head, 0.9); haptic(1, 0.2, 15);
 }
 const _fq = new THREE.Quaternion(), _fd = new V3();
 function updFlash(dt) {
   const inLab = P.zone && P.zone.key === 'lab';
-  const want = inLab && P.light && !P.caught ? 1 : 0;
+  const want = inLab && P.light && !P.caught && !BM.type && !(P.lightKill > 0) ? 1 : 0;
   FLASH.target = want;
   FLASH.v = (FLASH.v || 0) + (want - (FLASH.v || 0)) * Math.min(1, dt * 12);
   // torch flickers a tiny bit, dims when a monster is right on you
-  const fl = 1 - (GAME.dread || 0) * 0.35 * (Math.random() < 0.3 ? 1 : 0);
+  const fl = (1 - (GAME.dread || 0) * 0.35 * (Math.random() < 0.3 ? 1 : 0)) * (P.stunT > 0 && Math.random() < 0.5 ? 0.1 : 1);
   FLASH.power = FLASH.v * 5.2 * fl;
   FLASH.on = FLASH.power > 0.01;
   camera.getWorldPosition(FLASH.pos); camera.getWorldQuaternion(_fq);
@@ -1559,8 +1578,12 @@ function updEnv(dt, t) {
   const z = zoneAt(head);
   if (z !== P.zone) { P.zone = z; applyZoneEnv(z, true); }
   const k = 1 - Math.exp(-dt * 2);
-  const den = ENV_T.den * (P.zone.key === 'lab' ? (GAME.power ? 0.55 : 1) : 1);
-  ENVU.fogCol.lerp(ENV_T.fog, k); ENVU.fogDen += (den - ENVU.fogDen) * k; ENVU.exposure += (ENV_T.exp - ENVU.exposure) * k;
+  // a monster sees in the dark: brighter, thinner fog, its own tint
+  const mv = !!BM.type && P.zone.key === 'lab';
+  const den = ENV_T.den * (P.zone.key === 'lab' ? (GAME.power ? 0.55 : 1) : 1) * (mv ? 0.4 : 1);
+  ENVU.fogCol.lerp(ENV_T.fog, k); ENVU.fogDen += (den - ENVU.fogDen) * k; ENVU.exposure += (ENV_T.exp * (mv ? 1.25 : 1) - ENVU.exposure) * k;
+  if (mv) { const c = MON[BM.type].vis; GRADE.set(c[0], c[1], c[2], GRADE.w + (0.45 - GRADE.w) * k); } else GRADE.w = Math.max(0, GRADE.w - dt * 2);
+  if (GRADE.w > 0.001 && BM.type) { const c = MON[BM.type].vis; NV.set(c[0], c[1], c[2]).multiplyScalar(0.22 * GRADE.w); } else NV.set(0, 0, 0);
   scene.fog.color.copy(ENVU.fogCol); scene.fog.density = ENVU.fogDen;
   renderer.toneMappingExposure = ENVU.exposure;
   if (SKY.mesh) { SKY.mesh.position.copy(head); SKY.u.t.value = t; }
@@ -1629,7 +1652,7 @@ async function netStart() {
 // Every player connects to the same set of free relay servers. Each message is sent through all
 // of them and the copies are de-duplicated, so the game keeps working if one server is down.
 const BROKERS = window.__BROKERS || ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt', 'wss://test.mosquitto.org:8081/mqtt', 'wss://mqtt.eclipseprojects.io:443/mqtt'];
-const MQ_ROOT = 'monkelabs/v3/', MQ_LOBBY = MQ_ROOT + 'lobby';
+const MQ_ROOT = 'monkelabs/v4/', MQ_LOBBY = MQ_ROOT + 'lobby';
 const _te = new TextEncoder(), _td = new TextDecoder();
 function mqStr(s) { const b = typeof s === 'string' ? _te.encode(s) : s; const o = new Uint8Array(2 + b.length); o[0] = (b.length >> 8) & 255; o[1] = b.length & 255; o.set(b, 2); return o; }
 function mqPacket(type, flags, parts) {
@@ -1708,7 +1731,7 @@ function relayMsg(topic, bytes) {
   const s = +m.s || 0, prev = RELAY.last.get(m.id) || 0;
   if (s <= prev && prev - s < 1000) return;
   RELAY.last.set(m.id, s);
-  const st = m.st; if (!st || st.v !== 2) return;
+  const st = m.st; if (!st || st.v !== 3) return;
   RELAY.lobby.set(m.id, { rc: st.rc, t: now() });
   if (st.rc === net.rc) net.peers.set(m.id, { st, t: now() }); else net.peers.delete(m.id);
 }
@@ -1767,7 +1790,7 @@ let MYST = null;
 function myState() {
   const q = (h) => h.hasQ ? [r3(h.q.x), r3(h.q.y), r3(h.q.z), r3(h.q.w)] : 0;
   const st = {
-    v: 2, rc: state === 'play' ? net.rc : '~menu', n: cleanName(save.name), c: save.col.slice(0, 3),
+    v: 3, rc: state === 'play' ? net.rc : '~menu', n: cleanName(save.name), c: save.col.slice(0, 3),
     h: [r2(head.x), r2(head.y), r2(head.z), r3(headQ.x), r3(headQ.y), r3(headQ.z), r3(headQ.w)],
     l: [r2(HP[0].x), r2(HP[0].y), r2(HP[0].z)], r: [r2(HP[1].x), r2(HP[1].y), r2(HP[1].z)],
     lq: q(P.hand[0]), rq2: q(P.hand[1]), fc: P.fc.map((v) => Math.round(clamp(v, 0, 1) * 9)),
@@ -1775,6 +1798,19 @@ function myState() {
     gp: GAME.mine,
   };
   st.gs = GAME.isHost ? GAME.gs : null;
+  if (BM.type) {
+    const r1 = (v) => Math.round(v * 10) / 10;
+    st.mo = BM.type; st.ab = [BM.abSeq, BM.abKind]; st.esc = save.escapes | 0;
+    if (BM.type === 'mimic') { st.dg = BM.disg ? 1 : 0; st.dn = BM.fakeName; st.dc = BM.fakeCol; }
+    if (BM.type === 'porcelain') { st.fz = BM.frozen ? 1 : 0; st.ps = BM.pose; }
+    if (BM.type === 'crawler') st.hd = BM.hidden ? 1 : 0;
+    if (BM.bo) st.bo = [r1(BM.bo.x), r1(BM.bo.z), BM.bo.r, r1(BM.bo.t)];
+    if (BM.webs.length) st.wb = BM.webs.map((w) => [r2(w.x), r2(w.y), r2(w.z)]);
+    if (BM.actT > 0) st.ax = 1;
+    st.lt = 0;
+  }
+  if (P.webT > 0) st.stk = 1;
+  if (P.caught && P.caughtBy) st.cb = P.caughtBy;
   return st;
 }
 function publish() {
@@ -1784,10 +1820,10 @@ function publish() {
 }
 function roomPlayers() {
   const zn = (z) => (z === 'lab' ? 'The Lab' : 'Grove');
-  const out = [{ id: net.myId || 'me', name: cleanName(save.name), color: '#' + colorOf(save.col).getHexString(), esc: save.escapes | 0, zone: P.caught ? 'Caught' : zn(P.zone ? P.zone.key : 'spawn'), me: true }];
+  const out = [{ id: net.myId || 'me', name: cleanName(save.name), color: '#' + colorOf(save.col).getHexString(), esc: save.escapes | 0, zone: P.caught ? 'Caught' : BM.type ? MON[BM.type].name : zn(P.zone ? P.zone.key : 'spawn'), me: true, mo: BM.type }];
   for (const [id, p] of net.peers) {
     const st = p.st, c = Array.isArray(st.c) ? st.c.map((v) => clamp(v | 0, 0, 9)) : [5, 5, 5];
-    out.push({ id, name: cleanName(st.n), color: '#' + colorOf(c).getHexString(), esc: clamp(st.esc | 0, 0, 99999), zone: st.cg ? 'Caught' : zn(st.z), me: false });
+    out.push({ id, name: cleanName(st.n), color: '#' + colorOf(c).getHexString(), esc: clamp(st.esc | 0, 0, 99999), zone: st.cg ? 'Caught' : st.mo && MON[st.mo] ? MON[st.mo].name : zn(st.z), me: false, mo: st.mo });
   }
   return out;
 }
@@ -1808,7 +1844,7 @@ function ensureAv(id) {
   }
   return a;
 }
-function removeAv(id) { const a = AV.get(id); if (!a) return; removeMonke(a.g); scene.remove(a.tag.sp); AV.delete(id); }
+function removeAv(id) { const a = AV.get(id); if (!a) return; freeBeastAv(a); removeMonke(a.g); scene.remove(a.tag.sp); AV.delete(id); }
 function clearAvatars() { for (const id of [...AV.keys()]) removeAv(id); }
 const num = (v, d = 0) => (typeof v === 'number' && isFinite(v) ? v : d);
 function updAvatar(a, st, dt, t) {
@@ -1823,15 +1859,20 @@ function updAvatar(a, st, dt, t) {
   else { const k = 1 - Math.exp(-dt * 16); a.hp.lerp(a.th, k); a.hq.slerp(a.tq, k); a.lp.lerp(a.tl, k); a.rp.lerp(a.tr, k); a.lq.slerp(a.tlq, k); a.rq.slerp(a.trq, k); }
   if (hl && !a.hasLq) a.lq.copy(a.tlq); if (hr && !a.hasRq) a.rq.copy(a.trq); a.hasLq = hl; a.hasRq = hr;
   const col = Array.isArray(st.c) ? [0, 1, 2].map((i) => clamp(num(st.c[i], 5) | 0, 0, 9)) : [5, 5, 5], ck = col.join(',');
-  if (ck !== a.col) { a.col = ck; setColor(a.g, colorOf(col)); }
+  if (ck !== a.col && st.mo !== 'mimic') { a.col = ck; setColor(a.g, colorOf(col)); }
   // only draw players in the same area as you (the grove and the lab are far apart)
   const sameZone = (st.z === 'lab') === (P.zone && P.zone.key === 'lab');
   const vis = sameZone && !st.cg;
-  a.g.root.visible = vis; a.tag.sp.visible = sameZone; a.g.shadow.visible = vis;
-  if (vis) poseMonke(a.g, a.hp, a.hq, a.lp, a.rp, t, a.hasLq ? a.lq : null, a.hasRq ? a.rq : null, !!st.lt && st.z === 'lab');
+  // players wearing a monster get its body instead of the monke (the Mimic keeps the monke)
+  const keepMonke = updBeastAvatar(a, st, dt, t, vis);
+  a.g.root.visible = vis && keepMonke; a.tag.sp.visible = sameZone && !(st.mo === 'crawler' && st.hd); a.g.shadow.visible = vis && keepMonke;
+  if (vis && keepMonke) poseMonke(a.g, a.hp, a.hq, a.lp, a.rp, t, a.hasLq ? a.lq : null, a.hasRq ? a.rq : null, !!st.lt && st.z === 'lab' && !st.mo);
   else a.g.beam.visible = false;
-  drawTag(a.tag, cleanName(st.n), '#' + colorOf(col).getHexString(), st.cg ? 'CAUGHT' : '');
-  a.tag.sp.position.set(a.hp.x, a.hp.y + 0.36, a.hp.z);
+  if (st.mo === 'mimic' && st.dg) { const fc = Array.isArray(st.dc) ? st.dc.map((v) => clamp(num(v) | 0, 0, 9)) : col; drawTag(a.tag, cleanName(st.dn), '#' + colorOf(fc).getHexString(), ''); }
+  else drawTag(a.tag, cleanName(st.n), '#' + colorOf(col).getHexString(), st.cg ? 'CAUGHT' : st.mo && MON[st.mo] ? MON[st.mo].short : '');
+  if (a.beast && a.beast.M.root.visible) a.tag.sp.position.set(a.hp.x, a.beast.M.root.position.y + MON[st.mo].hY + 0.55, a.hp.z);
+  else a.tag.sp.position.set(a.hp.x, a.hp.y + 0.36, a.hp.z);
+  heatGlow(a.g, !!BM.type && P.zone && P.zone.key === 'lab' && !st.mo);
   a.st = st;
 }
 function netUpdate(dt, t) {
@@ -1841,7 +1882,7 @@ function netUpdate(dt, t) {
     for (const p of arr) {
       if (p.sameTab) { net.myId = p.peer; continue; }
       if (p.kind !== 'viewer') continue;
-      const st = p.presence; if (!st || st.v !== 2 || typeof st.rc !== 'string') continue;
+      const st = p.presence; if (!st || st.v !== 3 || typeof st.rc !== 'string') continue;
       net.lobby.push(st.rc);
       if (st.rc !== net.rc) continue;
       seen.add(p.peer); const old = net.peers.get(p.peer);
@@ -2091,8 +2132,9 @@ function drawScreen(g, w, h, comp) {
   } else if (pg === 'STATS') {
     rows.push({ label: 'ESCAPES', val: String(save.escapes | 0) }); rows.push({ label: 'TIMES CAUGHT', val: String(save.caught | 0) });
     rows.push({ label: 'FUSES PLUGGED IN', val: String(save.fuses | 0) }); rows.push({ label: 'FASTEST ESCAPE', val: save.best ? fmtTime(save.best) : '--:--' });
+    rows.push({ label: 'CAUGHT AS A MONSTER', val: String(save.bites | 0) });
   } else if (pg === 'HELP') {
-    ['THE LAB IS BEHIND THE BUNKER DOOR.', 'FIND 3 FUSES IN THE DARK.', 'PLUG THEM INTO THE GENERATOR.', 'THEN RIDE THE ELEVATOR OUT.', 'DON\'T LET THEM TOUCH YOU.', 'FLASHLIGHT: F  ·  VR: X BUTTON'].forEach((t) => rows.push({ text: t }));
+    ['FIND 3 FUSES, POWER THE GENERATOR,', 'RIDE THE ELEVATOR OUT. DON\'T GET CAUGHT.', 'BE THE MONSTER: PRESS A TANK BUTTON', 'BY THE BUNKER. POWER: Q · VR: A/B', 'FLASHLIGHT: F  ·  VR: X BUTTON'].forEach((t) => rows.push({ text: t }));
   }
   let y = 140;
   for (const r of rows) {
@@ -2254,11 +2296,14 @@ function buildMonsterTextures() {
   // bump from the same noise
   const bump = (g, w, h) => { const im = g.createImageData(w, h); for (let i = 0; i < w * h; i++) { const x = i % w, y = (i / w) | 0; const a = n[y * w + ((x + 1) % w)] - n[y * w + ((x + w - 1) % w)], b = n[((y + 1) % h) * w + x] - n[((y + h - 1) % h) * w + x]; im.data[i * 4] = 128 - a * 300; im.data[i * 4 + 1] = 128 - b * 300; im.data[i * 4 + 2] = 255; im.data[i * 4 + 3] = 255; } g.putImageData(im, 0, 0); };
   MTEX.nrm = paintTex(W, W, bump); MTEX.nrm.colorSpace = THREE.NoColorSpace;
+  buildBeastTextures();
 }
 
 // ---------- geometry helpers ----------
 // tube along a Catmull-Rom curve through pts with a radius per point (smoothly interpolated)
+let GEO_LOD = 1;
 function tubeGeo(pts, radii, seg = 10, rings = 18, capEnds = true) {
+  seg = Math.max(4, Math.round(seg * GEO_LOD)); rings = Math.max(3, Math.round(rings * GEO_LOD));
   const curve = new THREE.CatmullRomCurve3(pts.map((p) => new V3(...p)), false, 'centripetal');
   const fr = curve.computeFrenetFrames(rings, false);
   const pos = [], nrm = [], uv = [], idx = [];
@@ -2275,6 +2320,7 @@ function tubeGeo(pts, radii, seg = 10, rings = 18, capEnds = true) {
   return g;
 }
 function ellip(rx, ry, rz, ws = 20, hs = 14, bumpAmt = 0, seed = 1) {
+  ws = Math.max(5, Math.round(ws * GEO_LOD)); hs = Math.max(4, Math.round(hs * GEO_LOD));
   const g = new THREE.SphereGeometry(1, ws, hs); const p = g.attributes.position;
   const rnd = mulberry(seed); const K = [0, 1, 2].map(() => [rnd() * 6, rnd() * 6, rnd() * 6]);
   for (let i = 0; i < p.count; i++) {
@@ -2468,37 +2514,51 @@ function jumpscare(type, done) {
   if (JS.on) return;
   JS.on = true; JS.t = 0; JS.type = type; JS.done = done;
   while (JS.grp.children.length) JS.grp.remove(JS.grp.children[0]);
-  const M = type === 'crawler' ? makeCrawler() : makeStalker();
+  if (JS.M) { freeMon(JS.M); JS.M = null; }
+  const T = MON[type] || MON.stalker, M = makeMon(type);
   JS.M = M;
   // only the head + arms are close to the camera; light it harshly from below so it reads in the dark
   const L1 = new THREE.PointLight(0xd8e6ff, 2.4, 3, 1.5); L1.position.set(0, -0.4, -0.12); JS.grp.add(L1);
   const L2 = new THREE.PointLight(0xff2010, 1.2, 3, 1.5); L2.position.set(0.35, 0.3, -0.9); JS.grp.add(L2);
-  JS.grp.add(M.root);
+  if (M.isPM) { setMimicLook(M, 1, colorOf([5, 5, 5])); M.g.shadow.visible = false; M.g.root.traverse((o) => { o.frustumCulled = false; }); }
+  else JS.grp.add(M.root);
   for (const m of M.mats) { const sh = m.userData.sh; if (sh) { sh[0].set(0.25, 0.2, 0.2); sh[1].set(0, 0, 0); sh[2].set(0, 0, 0); sh[3].set(0, 0, 0); } }
-  M.root.traverse((o) => { o.frustumCulled = false; if (o.material && o.material.fog !== undefined) o.material.fog = false; });
+  if (!M.isPM) M.root.traverse((o) => { o.frustumCulled = false; if (o.material && o.material.fog !== undefined && !o.material.isShaderMaterial) o.material.fog = false; });
   JS.grp.visible = true;
   // the scream: recorded scare + synthesized shriek layers
   sfx('scare', null, 1.6); scream(type);
   redFlash(); haptic(0, 1, 400); haptic(1, 1, 400);
   if (!vr.on) shakeT = 1.1;
 }
-let shakeT = 0; const _jsv = new V3();
+let shakeT = 0; const _jsv = new V3(), _jsc = new V3(), _jsq = new THREE.Quaternion(), _jsf = new V3(), _jsl = new V3(), _jsr = new V3();
+const SCARE_Z = { stalker: 0.13, crawler: 0.1, shade: 0.12, screecher: 0.16, porcelain: 0.1, weaver: 0.1, watcher: 0.18 };
 function updJumpscare(dt, t) {
   if (!JS.on) return;
-  JS.t += dt; const k = JS.t, M = JS.M;
+  JS.t += dt; const k = JS.t, M = JS.M, T = MON[M.type] || MON.stalker;
   const lunge = clamp(k / (M.type === 'stalker' ? 0.35 : 0.3), 0, 1) ** 0.5;
-  if (M.type === 'stalker') {
-    animStalker(M, { speed: 0, ph: 0, jaw: clamp(k * 4, 0, 1), reach: clamp(k * 3, 0, 1), twitch: 1, lean: -0.2 }, dt, t);
-    M.j.head.rotation.x = -0.05; M.j.head.rotation.z = Math.sin(k * 40) * 0.12;
-  } else animCrawler(M, { speed: 6, ph: k * 30, rear: 1, jaw: 1 }, dt, t);
-  // put the face right in front of your eyes: move the whole body so its head lands at the target
-  M.root.rotation.set(0, 0, 0); M.root.position.set(0, 0, 0); JS.grp.updateMatrixWorld(true);
-  const hd = M.type === 'stalker' ? M.j.head : M.j.head; hd.getWorldPosition(_jsv); JS.grp.worldToLocal(_jsv);
-  const tz = lerp(-1.0, M.type === 'stalker' ? -0.34 : -0.42, lunge);
-  M.root.position.set(-_jsv.x + Math.sin(k * 47) * 0.012, -_jsv.y - 0.04 + Math.sin(k * 31) * 0.01, -_jsv.z + tz - (M.type === 'stalker' ? 0.13 : 0.1));
+  if (M.isPM) {
+    // the Mimic: a monke face that splits open right in front of you
+    camera.getWorldPosition(_jsc); camera.getWorldQuaternion(_jsq);
+    _jsf.set(Math.sin(k * 47) * 0.01, -0.03, -lerp(1.0, T.scare, lunge)).applyQuaternion(_jsq).add(_jsc);
+    const q = _jsq.clone().multiply(new THREE.Quaternion().setFromAxisAngle(UP, Math.PI)).multiply(new THREE.Quaternion().setFromAxisAngle(new V3(0, 0, 1), Math.sin(k * 40) * 0.08));
+    _jsl.set(-0.22, -0.12, -0.18).applyQuaternion(_jsq).add(_jsc); _jsr.set(0.22, -0.1, -0.18).applyQuaternion(_jsq).add(_jsc);
+    M.g.root.visible = true; poseMonke(M.g, _jsf, q, _jsl, _jsr, t, null, null); poseMimicFace(M, _jsf, q);
+    for (const m of M.mats) { const sh = m.userData.sh; if (sh) sh[0].set(0.25, 0.2, 0.2); }
+  } else {
+    const a = { speed: 0, ph: 0, jaw: clamp(k * 4, 0, 1), reach: clamp(k * 3, 0, 1), twitch: 1, lean: -0.2, act: clamp(k * 3, 0, 1), pose: 0, target: camera.getWorldPosition(_jsc), rear: 1 };
+    if (M.type === 'stalker') { animStalker(M, a, dt, t); M.j.head.rotation.x = -0.05; M.j.head.rotation.z = Math.sin(k * 40) * 0.12; }
+    else if (M.type === 'crawler') animCrawler(M, { speed: 6, ph: k * 30, rear: 1, jaw: 1 }, dt, t);
+    else if (M.type === 'weaver') animWeaver(M, Object.assign(a, { speed: 4, ph: k * 25, rear: 0.35, act: clamp(k * 2, 0, 0.7) }), dt, t);
+    else { monAnim(M, a, dt, t); if (M.j.head) M.j.head.rotation.z += Math.sin(k * 40) * 0.1; }
+    // put the face right in front of your eyes: move the whole body so its head lands at the target
+    M.root.rotation.set(0, 0, 0); M.root.position.set(0, 0, 0); JS.grp.updateMatrixWorld(true);
+    const hd = monFace(M); hd.getWorldPosition(_jsv); JS.grp.worldToLocal(_jsv);
+    const tz = lerp(-1.0, -T.scare, lunge), zo = SCARE_Z[M.type] ?? 0.12;
+    M.root.position.set(-_jsv.x + Math.sin(k * 47) * 0.012, -_jsv.y - 0.04 + Math.sin(k * 31) * 0.01, -_jsv.z + tz - zo);
+  }
   if (k > 1.25 && fadeTarget < 1) fadeTarget = 1;
   if (k > 1.9) {
-    JS.on = false; JS.grp.visible = false; JS.grp.remove(M.root);
+    JS.on = false; JS.grp.visible = false; if (!M.isPM) JS.grp.remove(M.root); freeMon(M); JS.M = null;
     if (JS.done) JS.done();
   }
 }
@@ -2507,8 +2567,9 @@ function scream(type) {
   const ctx = AU.ctx; if (!ctx) return;
   const t = ctx.currentTime, g = ctx.createGain(); g.connect(AU.sfx);
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.9, t + 0.03); g.gain.setValueAtTime(0.9, t + 0.9); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
-  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = type === 'crawler' ? 2600 : 1400; f.Q.value = 0.7; f.connect(g);
-  const base = type === 'crawler' ? 520 : 240;
+  const SC = { stalker: [240, 1400], crawler: [520, 2600], shade: [150, 900], screecher: [720, 3200], mimic: [330, 1800], porcelain: [400, 2200], weaver: [560, 2800], watcher: [170, 1100] }[type] || [240, 1400];
+  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = SC[1]; f.Q.value = 0.7; f.connect(g);
+  const base = SC[0];
   for (const d of [1, 1.013, 0.987, 1.5, 2.02]) {
     const o = ctx.createOscillator(); o.type = 'sawtooth';
     o.frequency.setValueAtTime(base * d, t); o.frequency.exponentialRampToValueAtTime(base * d * 2.6, t + 0.25); o.frequency.exponentialRampToValueAtTime(base * d * 1.7, t + 1.5);
@@ -2522,7 +2583,7 @@ function scream(type) {
 // short positional monster noises (synth, so they always work)
 function monsterNoise(kind, pos, vol = 1) {
   const ctx = AU.ctx; if (!ctx || !pos) return;
-  const d = AU.lpos.distanceTo(pos); if (d > 30) return;
+  const d = AU.lpos.distanceTo(pos); if (d > (kind === 'shriek' ? 45 : 30)) return;
   const t = ctx.currentTime, g = ctx.createGain(), p = ctx.createPanner();
   p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 1.5; p.rolloffFactor = 1.3; setPos(p, pos.x, pos.y, pos.z);
   g.connect(p); p.connect(AU.sfx); const sg = ctx.createGain(); sg.gain.value = 0.6; p.connect(sg); sg.connect(AU.send);
@@ -2545,8 +2606,19 @@ function monsterNoise(kind, pos, vol = 1) {
     nz(1.3, 'bandpass', 600, 0.6, 0, 0.4);
   }
   else if (kind === 'whisper') { for (let i = 0; i < 4; i++) nz(0.35, 'bandpass', 3000 + Math.random() * 1500, 3, i * 0.4, 0.18); }
+  else if (kind === 'crack') { for (let i = 0; i < 4; i++) nz(0.04, 'highpass', 2500 + Math.random() * 3000, 0.8, i * 0.05 + Math.random() * 0.03, 0.55); nz(0.3, 'bandpass', 380, 3, 0.02, 0.35); }
+  else if (kind === 'scrape') { nz(0.55, 'bandpass', 900 + Math.random() * 400, 6, 0, 0.3); nz(0.08, 'highpass', 4000, 1, 0.3, 0.3); }
+  else if (kind === 'twang') { const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.setValueAtTime(190, t); o.frequency.exponentialRampToValueAtTime(120, t + 0.6); const e = ctx.createGain(); e.gain.setValueAtTime(0.0001, t); e.gain.exponentialRampToValueAtTime(0.5 * vol, t + 0.01); e.gain.exponentialRampToValueAtTime(0.0001, t + 0.8); o.connect(e); e.connect(g); o.start(t); o.stop(t + 0.85); nz(0.15, 'bandpass', 2400, 4, 0, 0.25); }
+  else if (kind === 'hum') { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 52; const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 7; lg.gain.value = 0.4; const e = ctx.createGain(); e.gain.setValueAtTime(0.0001, t); e.gain.exponentialRampToValueAtTime(0.4 * vol, t + 0.3); e.gain.exponentialRampToValueAtTime(0.0001, t + 2.2); const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 400; o.connect(f); f.connect(e); lfo.connect(lg); lg.connect(e.gain); e.connect(g); o.start(t); o.stop(t + 2.3); lfo.start(t); lfo.stop(t + 2.3); nz(1.8, 'bandpass', 3200, 2, 0.2, 0.08); }
+  else if (kind === 'giggle') { for (let i = 0; i < 5; i++) nz(0.09, 'bandpass', 1100 + (i % 2) * 250, 9, i * 0.13, 0.4); }
+  else if (kind === 'hiss') { nz(1.3, 'bandpass', 2200, 0.7, 0, 0.32); nz(0.9, 'lowpass', 300, 1, 0.1, 0.3); }
+  else if (kind === 'powerdown') { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(420, t); o.frequency.exponentialRampToValueAtTime(35, t + 1.4); const e = ctx.createGain(); e.gain.setValueAtTime(0.0001, t); e.gain.exponentialRampToValueAtTime(0.3 * vol, t + 0.05); e.gain.exponentialRampToValueAtTime(0.0001, t + 1.5); const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1200; o.connect(f); f.connect(e); e.connect(g); o.start(t); o.stop(t + 1.55); nz(0.25, 'highpass', 3000, 0.7, 0, 0.4); }
+  else if (kind === 'shriek') {
+    for (const fr of [820, 1240, 1660]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(fr * 0.7, t); o.frequency.exponentialRampToValueAtTime(fr * 1.4, t + 0.2); o.frequency.exponentialRampToValueAtTime(fr, t + 1.4); const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 31; lg.gain.value = fr * 0.06; lfo.connect(lg); lg.connect(o.frequency); const e = ctx.createGain(); e.gain.setValueAtTime(0.0001, t); e.gain.exponentialRampToValueAtTime(0.28 * vol, t + 0.04); e.gain.setValueAtTime(0.28 * vol, t + 1.0); e.gain.exponentialRampToValueAtTime(0.0001, t + 1.6); const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2200; f.Q.value = 0.9; o.connect(f); f.connect(e); e.connect(g); o.start(t); o.stop(t + 1.65); lfo.start(t); lfo.stop(t + 1.65); }
+    nz(0.5, 'highpass', 2500, 0.7, 0, 0.5);
+  }
   else if (kind === 'buzz') { const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = 120; const e = ctx.createGain(); e.gain.setValueAtTime(0.06 * vol, t); e.gain.setValueAtTime(0.0001, t + 1.2); const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1500; o.connect(f); f.connect(e); e.connect(g); o.start(t); o.stop(t + 1.25); nz(1.2, 'highpass', 4000, 0.5, 0, 0.05); }
-  setTimeout(() => { try { g.disconnect(); p.disconnect(); sg.disconnect(); } catch (e) {} }, 2500);
+  setTimeout(() => { try { g.disconnect(); p.disconnect(); sg.disconnect(); } catch (e) {} }, 3000);
 }
 // ---------- the lab round: fuses, generator, elevator, monsters (host-simulated), scares ----------
 const GAME = { isHost: false, gs: null, mine: { hf: -1, ins: -1 }, power: false, dread: 0, round: 0, enterT: -99, runT: 0, hostId: null, lastGs: null, arrived: false };
@@ -2564,6 +2636,13 @@ function grateTex() {
 function buildLab() {
   const map = WORLD.maps.lab, mk = map.marks, H = map.hdr;
   LAB.nav = { nodes: H.nav.nodes, edges: H.nav.edges, adj: {} };
+  // the reception desk sits right across the lobby: walk around it (by the walls) instead of through it
+  { const ox = H.ox || 400, N = LAB.nav.nodes;
+    if (N.lobby && N.conn && !N.lobbySW) {
+      N.lobbySW = [ox - 4.4, 15.0]; N.lobbySE = [ox + 4.4, 15.0]; N.lobbyDW = [ox - 0.8, 14.6]; N.lobbyDE = [ox + 0.8, 14.6];
+      LAB.nav.edges = LAB.nav.edges.filter(([a, b]) => !((a === 'lobby' && b === 'conn') || (a === 'conn' && b === 'lobby')));
+      LAB.nav.edges.push(['lobbyW', 'lobbySW'], ['lobbySW', 'lobbyDW'], ['lobbyDW', 'conn'], ['lobbyE', 'lobbySE'], ['lobbySE', 'lobbyDE'], ['lobbyDE', 'conn'], ['lobbyDW', 'lobbyDE']);
+    } }
   for (const k in LAB.nav.nodes) LAB.nav.adj[k] = [];
   for (const [a, b] of LAB.nav.edges) { LAB.nav.adj[a].push(b); LAB.nav.adj[b].push(a); }
   LAB.spots = (mk.fuse || []).map((p) => new V3(p[0], p[1], p[2]));
@@ -2647,34 +2726,69 @@ function randomNode(allowVent, awayFrom, minD = 0) {
 }
 
 // ---------- host simulation ----------
-const SIM = { mons: [], round: 0, fuses: [], power: 0, powerT: 0, emptyT: 0, t: 0 };
+const SIM = { mons: [], round: 0, fuses: [], power: 0, powerT: 0, emptyT: 0, t: 0, lineup: [], bots: [], webs: [], bo: [], botsOn: false, escaped: 0, endT: 0, res: '', abSeen: {} };
+const arrV = (a, d) => (Array.isArray(a) && a.length >= 3 ? new V3(num(a[0]), num(a[1]), num(a[2])) : d.clone());
+// monkes still in play in the lab (players + bots); monster players are listed by labMonsters()
 function labPlayers() {
   const out = [];
-  if (P.zone && P.zone.key === 'lab' && !P.caught && state === 'play') out.push({ id: net.myId || 'me', pos: head.clone(), light: !!FLASH.target, dir: _v1.set(0, 0, -1).applyQuaternion(headQ).clone(), gp: GAME.mine, me: true });
+  if (P.zone && P.zone.key === 'lab' && !P.caught && state === 'play' && !BM.type) out.push({ id: net.myId || 'me', pos: head.clone(), light: !!FLASH.target, dir: _v1.set(0, 0, -1).applyQuaternion(headQ).clone(), gp: GAME.mine, me: true, stuck: P.webT > 0 });
   for (const [id, p] of net.peers) {
-    const st = p.st; if (st.z !== 'lab' || st.cg || !Array.isArray(st.h)) continue;
+    const st = p.st; if (st.z !== 'lab' || st.cg || st.mo || !Array.isArray(st.h)) continue;
     const q = new THREE.Quaternion(num(st.h[3]), num(st.h[4]), num(st.h[5]), num(st.h[6], 1));
-    out.push({ id, pos: new V3(num(st.h[0]), num(st.h[1]), num(st.h[2])), light: !!st.lt, dir: new V3(0, 0, -1).applyQuaternion(q), gp: st.gp || {}, me: false });
+    out.push({ id, pos: new V3(num(st.h[0]), num(st.h[1]), num(st.h[2])), light: !!st.lt, dir: new V3(0, 0, -1).applyQuaternion(q), gp: st.gp || {}, me: false, stuck: !!st.stk });
+  }
+  for (const b of SIM.bots) if (b.st === 0) out.push({ id: b.id, pos: new V3(b.pos.x, 0.63, b.pos.z), light: false, dir: new V3(Math.sin(b.yaw), -0.1, Math.cos(b.yaw)).normalize(), gp: b.gp, me: false, bot: true, stuck: b.stuck > 0 });
+  return out;
+}
+function humanMonkesInLab() {
+  let n = P.zone && P.zone.key === 'lab' && !P.caught && state === 'play' && !BM.type ? 1 : 0;
+  for (const [, p] of net.peers) if (p.st.z === 'lab' && !p.st.cg && !p.st.mo) n++;
+  return n;
+}
+// players who are wearing a monster, in the lab
+function labMonsters() {
+  const out = [];
+  if (BM.type && P.zone && P.zone.key === 'lab' && state === 'play') out.push({ id: net.myId || 'me', type: BM.type, h: head.clone(), l: HP[0].clone(), r: HP[1].clone(), dg: BM.disg ? 1 : 0, fz: BM.frozen ? 1 : 0, hd: BM.hidden ? 1 : 0, me: true, ab: BM.abSeq, abK: BM.abKind, wb: BM.webs.map((w) => [w.x, w.y, w.z]), pos: new V3(head.x, 0, head.z), visible: !(BM.disg || BM.hidden) });
+  for (const [id, p] of net.peers) {
+    const st = p.st; if (st.z !== 'lab' || !st.mo || !MON[st.mo] || !Array.isArray(st.h)) continue;
+    const h = new V3(num(st.h[0]), num(st.h[1]), num(st.h[2]));
+    out.push({ id, type: st.mo, h, l: arrV(st.l, h), r: arrV(st.r, h), dg: st.dg ? 1 : 0, fz: st.fz ? 1 : 0, hd: st.hd ? 1 : 0, me: false, ab: Array.isArray(st.ab) ? num(st.ab[0]) : 0, abK: Array.isArray(st.ab) ? String(st.ab[1] || '') : '', wb: Array.isArray(st.wb) ? st.wb.slice(0, 6) : [], pos: new V3(h.x, 0, h.z), visible: !(st.dg || st.hd) });
   }
   return out;
+}
+// does a monster player's claw (or face) touch this head?
+const _bt = new V3();
+function beastTouch(mp, hd) {
+  if (mp.dg || mp.fz || mp.hd) return false;
+  const R = (MON[mp.type] || MON.stalker).hand; _bt.copy(hd); _bt.y -= 0.36;
+  for (const h of [mp.l, mp.r]) if (h.distanceTo(hd) < R || h.distanceTo(_bt) < R + 0.08) return true;
+  return mp.h.distanceTo(hd) < 0.5;
+}
+function onAnyWeb(x, y, z, mons) {
+  for (const w of SIM.webs) if (Math.hypot(w.x - x, w.z - z) < 0.85 && y < 1.4) return true;
+  for (const mp of mons) for (const w of mp.wb || []) if (Array.isArray(w) && Math.hypot(num(w[0]) - x, num(w[2]) - z) < 0.85 && Math.abs(num(w[1]) - y) < 1.4) return true;
+  return false;
 }
 function newRound(from) {
   SIM.round = (from ? from.r : SIM.round) + 1; SIM.power = 0; SIM.powerT = 0; SIM.t = 0;
   const idx = [...LAB.spots.keys()].sort(() => Math.random() - 0.5).slice(0, 3);
   SIM.fuses = idx.map((s) => ({ s, h: '', i: 0, d: null }));
-  SIM.mons = [];
-  const far = randomNode(false, LAB.elev.car, 28);
-  SIM.mons.push(mkMon('stalker', LAB.nav.nodes[far]));
-  const hides = [...LAB.hides.keys()].sort(() => Math.random() - 0.5);
-  for (let k = 0; k < 2; k++) { const m = mkMon('crawler', [LAB.hides[hides[k]].pos.x, LAB.hides[hides[k]].pos.z]); m.st = 0; m.hide = hides[k]; m.cd = 6; SIM.mons.push(m); }
+  SIM.mons = []; SIM.bots = []; SIM.botsOn = false; SIM.webs = []; SIM.bo = []; SIM.escaped = 0; SIM.endT = 0; SIM.res = '';
+  SIM.lineup = pickLineup();
 }
-function mkMon(type, xz) { return { type, pos: new V3(xz[0], 0, xz[1]), yaw: Math.random() * TAU, st: 0, path: [], tgt: null, seen: null, t: 0, cd: 0, slow: 0, lunge: 0, hide: -1, roarT: 0, speed: 0 }; }
+function mkMon(type, xz) { return { type, pos: new V3(xz[0], 0, xz[1]), yaw: Math.random() * TAU, st: 0, path: [], tgt: null, seen: null, t: 0, cd: 0, slow: 0, lunge: 0, hide: -1, roarT: 0, speed: 0, ev: 0, p1: 0, p2: 0, abT: 0, unseen: 0, lit: 0, chase: 0, wind: 0, stare: 0, repath: 0, twitch: 0 }; }
 function adoptGs(gs) {
   SIM.round = gs.r; SIM.power = gs.p; SIM.fuses = gs.f.map((f) => ({ s: f.s, h: f.h, i: f.i, d: f.d ? f.d.slice() : null }));
-  SIM.mons = gs.m.map((a) => { const m = mkMon(a[0] === 1 ? 'crawler' : 'stalker', [a[1], a[2]]); m.yaw = a[3]; m.st = a[4]; m.hide = a[5]; return m; });
+  SIM.mons = (gs.m || []).map((a) => { const m = mkMon(monType(a[0]), [a[1], a[2]]); m.yaw = a[3]; m.st = a[4]; m.hide = a[5]; m.ev = a[9] | 0; m.p1 = a[10] ?? 0; m.p2 = a[11] ?? 0; if (m.type === 'mimic' && !m.p1) mimicDisguise(m); return m; });
+  SIM.lineup = Array.isArray(gs.lu) && gs.lu.length ? gs.lu.map(monType) : pickLineup();
+  SIM.bots = (gs.b || []).map((a) => ({ id: String(a[0]), n: a[1] | 0, c: a[2] | 0, pos: new V3(a[3], 0, a[4]), yaw: a[5], st: a[6], gp: { hf: a[7] ?? -1, ins: -1 }, stun: 0, stuck: 0, flee: 0, t: 0, cb: a[9] || '', speed: 0, wait: 0, path: [] }));
+  SIM.botsOn = SIM.bots.length > 0;
+  SIM.webs = (gs.w || []).map((a) => ({ x: a[0], z: a[1], t: a[2] }));
+  SIM.bo = (gs.bo || []).map((a) => ({ x: a[0], z: a[1], r: a[2], t: a[3] }));
+  SIM.res = gs.e || ''; SIM.endT = gs.et ? 3 : 0; SIM.escaped = 0; SIM.t = gs.t || 0;
 }
 function canSee(m, pl, range) {
-  _v1.set(m.pos.x, m.type === 'stalker' ? 1.9 : 0.5, m.pos.z); const d = _v1.distanceTo(pl.pos);
+  _v1.set(m.pos.x, (MON[m.type] || MON.stalker).hY, m.pos.z); const d = _v1.distanceTo(pl.pos);
   if (d > range) return false;
   // in front of it (wide cone) unless very close
   const fx = Math.sin(m.yaw), fz = Math.cos(m.yaw), dx = (pl.pos.x - m.pos.x) / Math.max(d, 0.01), dz = (pl.pos.z - m.pos.z) / Math.max(d, 0.01);
@@ -2756,6 +2870,15 @@ function simCrawler(m, dt, pls) {
   if (followPath(m, 4.8, dt, 0.3, 0.22) || m.t > 20) { m.st = 0; m.cd = 14 + Math.random() * 10; m.path = []; }
 }
 function hostStep(dt) {
+  const mons = labMonsters();
+  // while a player hunts as a monster the specimens stay in their cells, and bots come down to be hunted
+  if (mons.length) {
+    if (SIM.mons.length) SIM.mons = [];
+    if (!SIM.botsOn && !SIM.endT) { SIM.botsOn = true; spawnBots(Math.max(0, 3 - humanMonkesInLab())); }
+  } else {
+    if (SIM.botsOn) { SIM.botsOn = false; SIM.bots = []; }
+    if (!SIM.mons.length && !SIM.endT) { if (!SIM.lineup.length) SIM.lineup = pickLineup(); spawnLineup(); }
+  }
   const pls = labPlayers();
   SIM.t += dt;
   // fuses: claims, drops, inserts
@@ -2774,16 +2897,37 @@ function hostStep(dt) {
   }
   SIM.lastPos = SIM.lastPos || {}; for (const p of pls) SIM.lastPos[p.id] = p.pos.clone();
   if (!SIM.power && SIM.fuses.length && SIM.fuses.every((f) => f.i)) { SIM.power = 1; SIM.powerT = SIM.t; }
-  for (const m of SIM.mons) {
-    m.roar = 0;
-    if (m.type === 'stalker') simStalker(m, dt, pls); else simCrawler(m, dt, pls);
+  // what monster players do to the bots: shrieks freeze them, webs hold them, a touch catches them
+  for (const mp of mons) {
+    const last = SIM.abSeen[mp.id];
+    if (last === undefined) SIM.abSeen[mp.id] = mp.ab;
+    else if (mp.ab !== last) { SIM.abSeen[mp.id] = mp.ab; if (mp.abK === 'shriek') shriekBots(mp.h, 12); }
   }
+  for (const b of SIM.bots) {
+    if (b.st) continue;
+    b.webCd = Math.max(0, (b.webCd || 0) - dt);
+    if (b.stuck <= 0 && b.webCd <= 0 && onAnyWeb(b.pos.x, 0.05, b.pos.z, mons)) { b.stuck = 3; b.webCd = 6; }
+    _v1.set(b.pos.x, 0.63, b.pos.z);
+    for (const mp of mons) if (beastTouch(mp, _v1)) { b.st = 1; b.t = 0; b.cb = mp.id; break; }
+  }
+  if (SIM.bots.length) simBots(dt, [...mons, ...SIM.mons.map((m) => ({ pos: m.pos, visible: !((m.type === 'crawler' || m.type === 'mimic') && m.st === 0) }))]);
+  for (const m of SIM.mons) { m.roar = 0; simMon(m, dt, pls); }
+  for (const b of SIM.bo) b.t -= dt; SIM.bo = SIM.bo.filter((b) => b.t > 0);
+  for (const w of SIM.webs) w.t -= dt; SIM.webs = SIM.webs.filter((w) => w.t > 0);
+  // a hunt is over when every monke is caught or gone
+  if (mons.length && SIM.t > 6 && !SIM.endT && !pls.length) { SIM.endT = 6; SIM.res = SIM.power ? 'k' : 'm'; }
+  if (SIM.endT) { SIM.endT -= dt; if (SIM.endT <= 0) { SIM.endT = 0; newRound(); } }
   // nobody left in the lab: start fresh next time
-  if (!pls.length) { SIM.emptyT += dt; if (SIM.emptyT > (SIM.power ? 2 : 25)) { newRound(); SIM.emptyT = 0; } } else SIM.emptyT = 0;
+  if (!pls.length && !mons.length) { SIM.emptyT += dt; if (SIM.emptyT > (SIM.power ? 2 : 25)) { newRound(); SIM.emptyT = 0; } } else SIM.emptyT = 0;
   const r1 = (v) => Math.round(v * 10) / 10;
   GAME.gs = {
     r: SIM.round, p: SIM.power, f: SIM.fuses.map((f) => ({ s: f.s, h: f.h, i: f.i, d: f.d ? f.d.map(r1) : null })),
-    m: SIM.mons.map((m) => [m.type === 'crawler' ? 1 : 0, r1(m.pos.x), r1(m.pos.z), Math.round(m.yaw * 100) / 100, m.st, m.hide, r1(m.speed), m.roar ? 1 : 0, m.slow > 0 ? 1 : 0]),
+    m: SIM.mons.map((m) => [monIdx(m.type), r1(m.pos.x), r1(m.pos.z), Math.round(m.yaw * 100) / 100, m.st, m.hide, r1(m.speed), m.roar ? 1 : 0, m.slow > 0 ? 1 : 0, m.ev | 0, m.type === 'mimic' ? String(m.p1 || '') : m.p1 | 0, m.p2 | 0]),
+    lu: SIM.lineup.map(monIdx),
+    b: SIM.bots.map((b) => [b.id, b.n, b.c, r1(b.pos.x), r1(b.pos.z), Math.round(b.yaw * 100) / 100, b.st, b.gp.hf, r1(b.speed), b.cb, b.stuck > 0 ? 1 : 0]),
+    w: SIM.webs.map((w) => [r1(w.x), r1(w.z), Math.round(w.t)]),
+    bo: SIM.bo.map((b) => [r1(b.x), r1(b.z), b.r, r1(b.t)]),
+    e: SIM.res, et: SIM.endT > 0 ? 1 : 0,
     t: Math.round(SIM.t * 10) / 10,
   };
 }
@@ -2807,22 +2951,28 @@ function electHost() {
 const MV = [];  // monster visuals
 function monVis(i, type) {
   let v = MV[i];
-  if (v && v.type !== type) { scene.remove(v.M.root); v = null; }
+  if (v && v.type !== type) { freeMon(v.M); if (v.tag) scene.remove(v.tag.sp); v = null; }
   if (!v) {
-    const M = type === 'crawler' ? makeCrawler() : makeStalker();
-    scene.add(M.root); v = MV[i] = { M, type, pos: new V3(), yaw: 0, st: -1, ph: 0, init: false, stepT: 0, breathT: 3, a: { speed: 0, ph: 0, jaw: 0, reach: 0, twitch: 0, look: 0 }, last: null };
+    const M = makeMon(type);
+    if (!M.isPM) scene.add(M.root);
+    v = MV[i] = { M, type, pos: new V3(), yaw: 0, st: -1, ph: 0, init: false, stepT: 0, breathT: 3, a: { speed: 0, ph: 0, jaw: 0, reach: 0, twitch: 0, look: 0, act: 0, pose: 0 }, last: null, ev: 0, actT: 0, hp: new V3(), lp: new V3(), rp: new V3() };
+    if (M.isPM) { v.tag = makeTag(); v.g = M.g; }
   }
   return v;
 }
+function hideMonVis(v) { if (!v) return; if (v.M.isPM) { v.M.g.root.visible = false; v.M.g.shadow.visible = false; v.M.face.visible = false; v.tag.sp.visible = false; } else v.M.root.visible = false; }
+// where a fuse holder's hand is (players and bots)
+function holderHand(id) { const a = AV.get(id); if (a) return a.rp; const b = BOTV.get(id); if (b && b.st === 0) return b.rp; return null; }
 let caughtLock = 0;
 function updLabView(dt, t) {
   const gs = GAME.isHost ? GAME.gs : GAME.lastGs;
   const inLab = P.zone && P.zone.key === 'lab';
   GAME.dread = 0;
-  if (!gs || !inLab) { for (const v of MV) if (v) v.M.root.visible = false; for (const f of LAB.fuses) f.g.visible = false; GAME.power = false; return; }
+  if (!gs || !inLab) { for (const v of MV) hideMonVis(v); for (const f of LAB.fuses) f.g.visible = false; GAME.power = false; updBots([], dt, t); return; }
   if (gs.r !== GAME.round) { onNewRound(gs); GAME.round = gs.r; }
   if (gs.p && !GAME.power) onPowerOn();
   GAME.power = !!gs.p;
+  if (gs.e && GAME.resSeen !== gs.r) { GAME.resSeen = gs.r; sfx(gs.e === 'm' ? 'scare' : 'win', null, 0.6); toast(gs.e === 'm' ? 'THE MONSTERS WIN' : 'THE MONKES ESCAPED', 'Next round in a few seconds'); }
   // fuses
   let inserted = 0;
   gs.f.forEach((f, i) => {
@@ -2832,11 +2982,11 @@ function updLabView(dt, t) {
     const mineNow = GAME.mine.hf === i && (!f.h || f.h === (net.myId || 'me'));
     if (GAME.mine.hf === i && f.h && f.h !== (net.myId || 'me')) GAME.mine.hf = -1;  // someone else got it first
     if (mineNow) { F.g.position.copy(HP[1]); F.g.quaternion.copy(headQ); }
-    else if (f.h) { const a = AV.get(f.h); if (a) { F.g.position.copy(a.rp); } else F.g.visible = false; }
+    else if (f.h) { const hp = holderHand(f.h); if (hp) F.g.position.copy(hp); else F.g.visible = false; }
     else { const p = f.d ? _v1.fromArray(f.d) : LAB.spots[f.s]; F.g.position.set(p.x, p.y + 0.1 + Math.sin(t * 2 + i) * 0.03, p.z); F.g.rotation.y += dt; F.g.userData.glow.material.opacity = 0.55 + Math.sin(t * 3 + i) * 0.2; }
     F.pos.copy(F.g.position);
-    // pick up: touch it with a hand (VR) or walk up to it
-    if (!f.h && GAME.mine.hf < 0 && !P.caught) {
+    // pick up: touch it with a hand (VR) or walk up to it (monsters can't carry fuses)
+    if (!f.h && GAME.mine.hf < 0 && !P.caught && !BM.type) {
       const near = vr.on ? Math.min(HP[0].distanceTo(F.pos), HP[1].distanceTo(F.pos)) < 0.28 : head.distanceTo(F.pos) < 1.25;
       if (near) { GAME.mine.hf = i; sfx('pickup', F.pos); toast('Got a fuse!', 'Plug it into the generator in the north-west room'); haptic(1, 0.5, 40); }
     }
@@ -2846,47 +2996,142 @@ function updLabView(dt, t) {
   if (GAME.mine.hf >= 0 && head.distanceTo(LAB.gen) < 2.2) {
     if (GAME.mine.ins !== GAME.mine.hf) { GAME.mine.ins = GAME.mine.hf; sfx('hit', LAB.gen, 1); monsterNoise('clatter', LAB.gen, 0.6); save.fuses++; markSave(); toast('Fuse plugged in', (inserted + 1) + ' of 3'); haptic(1, 0.6, 60); }
   }
-  // monsters
-  gs.m.forEach((a, i) => {
-    const type = a[0] === 1 ? 'crawler' : 'stalker', v = monVis(i, type), M = v.M;
-    const tx = a[1], tz = a[2], tyaw = a[3], st = a[4], hide = a[5], spd = a[6];
-    if (!v.init) { v.pos.set(tx, 0, tz); v.yaw = tyaw; v.init = true; }
-    const k = 1 - Math.exp(-dt * 10); v.pos.x += (tx - v.pos.x) * k; v.pos.z += (tz - v.pos.z) * k; v.yaw = lerpAngle(v.yaw, tyaw, k);
-    const hidden = type === 'crawler' && st === 0;
-    M.root.visible = !hidden;
-    if (type === 'crawler' && v.st === 0 && st === 1) burstFx(hide, v.pos);
-    if (type === 'stalker' && st === 1 && v.st !== 1) { monsterNoise('roar', _v1.set(v.pos.x, 2, v.pos.z), 1); }
-    if (a[7]) monsterNoise('roar', _v1.set(v.pos.x, 2, v.pos.z), 0.8);
-    v.st = st;
-    if (hidden) return;
-    M.root.position.copy(v.pos); M.root.rotation.y = v.yaw;
-    v.a.speed = spd; v.a.ph += dt * (type === 'crawler' ? 4 + spd * 3.2 : 1.6 + spd * 1.9);
-    const dMe = Math.hypot(head.x - v.pos.x, head.z - v.pos.z);
-    v.a.reach += ((dMe < 3 && st === 1 ? 1 : 0) - v.a.reach) * Math.min(1, dt * 6);
-    v.a.jaw += ((st === 1 ? 0.7 + Math.sin(t * 9) * 0.3 : 0.1) - v.a.jaw) * Math.min(1, dt * 5);
-    v.a.twitch = Math.max(0, v.a.twitch - dt * 2); if (a[8] || Math.random() < dt * 0.15) v.a.twitch = 1;
-    v.a.look = Math.sin(t * 0.4 + i) * (st === 0 ? 0.6 : 0.1);
-    if (type === 'crawler') animCrawler(M, v.a, dt, t); else animStalker(M, v.a, dt, t);
-    lightDyn(M.mats, _v1.set(v.pos.x, 1.2, v.pos.z), 1);
-    // footsteps / skitters / breathing
-    v.stepT -= dt * (0.5 + spd * 0.6);
-    if (spd > 0.2 && v.stepT <= 0) { v.stepT = type === 'crawler' ? 0.18 : 0.55; monsterNoise(type === 'crawler' ? 'skitter' : 'step', _v1.set(v.pos.x, 0.2, v.pos.z), type === 'crawler' ? 0.8 : 1); }
-    v.breathT -= dt; if (v.breathT <= 0 && dMe < 9) { v.breathT = 3 + Math.random() * 3; monsterNoise(type === 'crawler' ? 'skitter' : 'breath', _v1.set(v.pos.x, 1.8, v.pos.z), 0.7); }
-    // dread: how close the danger is
-    const dz = clamp(1 - (dMe - 1.5) / 9, 0, 1) * (st === 1 ? 1 : 0.5);
-    GAME.dread = Math.max(GAME.dread, dz);
-    // caught?
-    if (!P.caught && caughtLock <= 0 && state === 'play') {
-      const reach = type === 'crawler' ? 0.75 : 1.0, hy = head.y - (type === 'crawler' ? 0.2 : 1.3);
-      if (dMe < reach && Math.abs(hy) < 1.2 && (type === 'crawler' ? st === 1 || st === 2 : true)) getCaught(type);
+  (gs.m || []).forEach((a, i) => updMonVis(a, i, dt, t));
+  for (let i = (gs.m || []).length; i < MV.length; i++) hideMonVis(MV[i]);
+  updBots(gs.b || [], dt, t);
+}
+const _mq = new THREE.Quaternion(), _me = new THREE.Euler();
+const ROAR_OF = { stalker: 'roar', crawler: 'screech', shade: 'hiss', screecher: 'screech', mimic: 'giggle', porcelain: 'crack', weaver: 'skitter', watcher: 'hum' };
+function updMonVis(a, i, dt, t) {
+  const type = monType(a[0]), v = monVis(i, type), M = v.M, T = MON[type];
+  const tx = a[1], tz = a[2], tyaw = a[3], st = a[4], hide = a[5], spd = a[6], ev = a[9] | 0, p1 = a[10], p2 = a[11] | 0;
+  if (!v.init) { v.pos.set(tx, 0, tz); v.yaw = tyaw; v.init = true; v.ev = ev; v.st = st; v.pose = p1 | 0; }
+  // Porcelain: you never see it move. While you look at it, the doll stays exactly where it was
+  let frozenView = false;
+  if (type === 'porcelain') {
+    _v1.set(v.pos.x, 1.3, v.pos.z); _v2.subVectors(_v1, head); const d = _v2.length(); _v2.multiplyScalar(1 / Math.max(d, 0.01));
+    _v3.set(0, 0, -1).applyQuaternion(headQ);
+    frozenView = _v2.dot(_v3) > 0.5 && d < 30 && rayHit(head, _v1, 0.04) < 0;
+    if (!frozenView) {
+      if (Math.hypot(tx - v.pos.x, tz - v.pos.z) > 0.05 && (!v.movedT || t - v.movedT > 0.8)) { v.movedT = t; monsterNoise(Math.random() < 0.6 ? 'scrape' : 'crack', _v1.set(tx, 0.4, tz), 0.55); }
+      v.pos.set(tx, 0, tz); v.yaw = tyaw; v.pose = p1 | 0;
     }
-  });
-  for (let i = gs.m.length; i < MV.length; i++) if (MV[i]) MV[i].M.root.visible = false;
+  } else { const k = 1 - Math.exp(-dt * 10); v.pos.x += (tx - v.pos.x) * k; v.pos.z += (tz - v.pos.z) * k; v.yaw = lerpAngle(v.yaw, tyaw, k); }
+  if (ev !== v.ev) { v.ev = ev; monEvent(type, v, frozenView); }
+  const hidden = type === 'crawler' && st === 0;
+  if (type === 'crawler' && v.st === 0 && st === 1) burstFx(hide, v.pos);
+  const growl = () => monsterNoise(ROAR_OF[type] || 'roar', _v1.set(v.pos.x, T.hY, v.pos.z), 1);
+  if (st === 1 && v.st !== 1 && type !== 'porcelain' && type !== 'crawler') growl();
+  if (a[7] && type !== 'porcelain') growl();
+  v.st = st;
+  if (hidden) { hideMonVis(v); return; }
+  const dMe = Math.hypot(head.x - v.pos.x, head.z - v.pos.z);
+  v.actT = Math.max(0, v.actT - dt);
+  if (M.isPM) {
+    // the Mimic: a monke walking like a monke, until it isn't
+    const revealed = st >= 1;
+    setMimicLook(M, revealed ? 1 : 0, colorOf(botColor(p2)));
+    v.g.root.visible = true; v.g.shadow.visible = true;
+    v.yawW = v.yaw; poseWalker(v, spd, false, dt, t, revealed && dMe < 4 ? 1 : 0, revealed && st === 1);
+    poseMimicFace(M, v.hp, v.hq);
+    v.tag.sp.visible = !revealed && !BM.type;
+    if (!revealed) { drawTag(v.tag, cleanName(String(p1 || 'MONKE')), '#' + colorOf(botColor(p2)).getHexString(), ''); v.tag.sp.position.set(v.hp.x, v.hp.y + 0.36, v.hp.z); }
+  } else {
+    M.root.visible = true; M.root.position.copy(v.pos); M.root.rotation.y = v.yaw;
+    const A = v.a;
+    A.speed = spd; A.ph += dt * (type === 'crawler' ? 4 + spd * 3.2 : type === 'weaver' ? 3 + spd * 2.6 : 1.6 + spd * 1.9);
+    A.reach += ((dMe < 3 && st === 1 ? 1 : 0) - A.reach) * Math.min(1, dt * 6);
+    A.jaw += ((st === 1 ? 0.7 + Math.sin(t * 9) * 0.3 : 0.1) - A.jaw) * Math.min(1, dt * 5);
+    A.twitch = Math.max(0, A.twitch - dt * 2); if (a[8] || Math.random() < dt * 0.15) A.twitch = 1;
+    A.look = Math.sin(t * 0.4 + i) * (st === 0 ? 0.6 : 0.1);
+    A.act = type === 'screecher' ? (st === 3 ? 1 : v.actT > 0 ? v.actT : 0) : type === 'watcher' ? Math.max(p1 ? 0.8 : 0, v.actT) : clamp(v.actT, 0, 1);
+    A.pose = v.pose; A.frozenPose = type === 'porcelain'; A.target = type === 'watcher' && (st === 1 || v.actT > 0) ? head : null;
+    if (type === 'porcelain') { if (!frozenView || M.pose < 0) animPorcelain(M, A, dt, t); }
+    else monAnim(M, A, dt, t);
+  }
+  lightDyn(M.mats, _v1.set(v.pos.x, Math.min(T.hY, 1.4), v.pos.z), 1);
+  // footsteps / skitters / breathing
+  if (type !== 'porcelain' && !(type === 'mimic' && st === 0)) {
+    v.stepT -= dt * (0.5 + spd * 0.6);
+    if (spd > 0.2 && v.stepT <= 0) { v.stepT = type === 'crawler' || type === 'weaver' ? 0.18 : 0.55; monsterNoise(type === 'crawler' || type === 'weaver' ? 'skitter' : 'step', _v1.set(v.pos.x, 0.2, v.pos.z), type === 'shade' ? 0.25 : type === 'crawler' ? 0.8 : 1); }
+    v.breathT -= dt; if (v.breathT <= 0 && dMe < 9) { v.breathT = 3 + Math.random() * 3; monsterNoise(type === 'crawler' || type === 'weaver' ? 'skitter' : type === 'shade' ? 'whisper' : 'breath', _v1.set(v.pos.x, T.hY, v.pos.z), 0.7); }
+  }
+  // dread: how close the danger is
+  if (!(type === 'mimic' && st === 0)) { const dz = clamp(1 - (dMe - 1.5) / 9, 0, 1) * (st === 1 || st === 3 ? 1 : 0.5); GAME.dread = Math.max(GAME.dread, dz); }
+  // caught?
+  if (!P.caught && caughtLock <= 0 && state === 'play' && !BM.type) {
+    const low = type === 'crawler' || type === 'weaver', hy = head.y - (low ? 0.2 : type === 'mimic' ? 0.62 : 1.3);
+    let can = true;
+    if (type === 'crawler') can = st === 1 || st === 2;
+    if (type === 'mimic') can = st >= 1;
+    if (type === 'porcelain') can = !frozenView && !p2;
+    if (can && dMe < T.reach && Math.abs(hy) < (low ? 1.0 : 1.3)) getCaught(type);
+  }
+}
+// a specimen used its power: what you hear and what it does to you
+function monEvent(type, v, frozenView) {
+  const pos = _v1.set(v.pos.x, (MON[type] || MON.stalker).hY, v.pos.z), meIn = P.zone && P.zone.key === 'lab' && !P.caught && state === 'play' && !BM.type;
+  if (type === 'shade') { v.actT = 1.2; monsterNoise('powerdown', pos, 1); monsterNoise('hiss', pos, 1); }
+  else if (type === 'screecher') {
+    v.actT = 0.9; monsterNoise('shriek', pos, 1.3);
+    if (meIn) { const d = head.distanceTo(pos); if (d < 13 && (d < 5 || rayHit(pos, head, 0.04) < 0)) stunMe(2.5); }
+  }
+  else if (type === 'mimic') { monsterNoise('screech', pos, 1.2); if (head.distanceTo(pos) < 7) { redFlash(); haptic(0, 0.8, 120); haptic(1, 0.8, 120); } }
+  else if (type === 'porcelain') { if (!frozenView) monsterNoise('crack', pos, 0.9); }
+  else if (type === 'weaver') { v.actT = 0.8; monsterNoise('twang', pos, 0.9); }
+  else if (type === 'watcher') { v.actT = 1.6; monsterNoise('hum', pos, 1.2); if (meIn) sensedMe('The Watcher'); }
+}
+// a monke (bot, or the Mimic in disguise) walking on its knuckles: head, hands, a little hop
+const _pw = { q: new THREE.Quaternion(), e: new THREE.Euler(0, 0, 0, 'YXZ') };
+function poseWalker(o, spd, stuck, dt, t, reach = 0, rear = false) {
+  o.ph += dt * (spd > 0.2 ? 5 + spd * 1.6 : 1.2);
+  const s = Math.sin(o.ph), c = Math.cos(o.ph), mv = clamp(spd / 3.5, 0, 1), yaw = o.yawW !== undefined ? o.yawW : o.yaw;
+  o.hp.set(o.pos.x, 0.63 + Math.abs(s) * 0.1 * mv + (rear ? 0.12 : 0), o.pos.z);
+  _pw.e.set(-0.12 * mv + (rear ? 0.25 : 0), yaw + Math.PI, stuck ? Math.sin(t * 14) * 0.15 : 0); _pw.q.setFromEuler(_pw.e);
+  o.hq = o.hq || new THREE.Quaternion(); o.hq.copy(_pw.q);
+  const fx = Math.sin(yaw), fz = Math.cos(yaw), lx = Math.cos(yaw), lz = -Math.sin(yaw), sw = s * 0.32 * mv;
+  const up = stuck ? 0.45 + Math.sin(t * 18) * 0.12 : 0, fw = 0.2 + reach * 0.3;
+  o.lp.set(o.pos.x + lx * 0.26 + fx * (fw + sw), 0.12 + Math.max(0, c) * 0.22 * mv + up + reach * 0.4, o.pos.z + lz * 0.26 + fz * (fw + sw));
+  o.rp.set(o.pos.x - lx * 0.26 + fx * (fw - sw), 0.12 + Math.max(0, -c) * 0.22 * mv + up + reach * 0.4, o.pos.z - lz * 0.26 + fz * (fw - sw));
+  poseMonke(o.g, o.hp, o.hq, o.lp, o.rp, t, null, null);
+}
+// ---------- bots (drawn on every client from the host's list) ----------
+const BOTV = new Map();
+function updBots(list, dt, t) {
+  const seen = new Set(), myId = net.myId || 'me';
+  for (const a of list) {
+    const id = String(a[0]), n = a[1] | 0, c = a[2] | 0, x = a[3], z = a[4], yaw = a[5], st = a[6], spd = a[8], cb = a[9], stk = a[10];
+    seen.add(id);
+    let b = BOTV.get(id);
+    if (!b) { b = { g: makeMonke(false), tag: makeTag(), pos: new V3(x, 0, z), yaw, ph: Math.random() * 6, st, hp: new V3(), lp: new V3(), rp: new V3(), hq: new THREE.Quaternion(), name: BOT_NAMES[n % BOT_NAMES.length], col: '#' + colorOf(botColor(c)).getHexString(), stk: 0 }; setColor(b.g, colorOf(botColor(c))); BOTV.set(id, b); }
+    const k = 1 - Math.exp(-dt * 10); b.pos.x += (x - b.pos.x) * k; b.pos.z += (z - b.pos.z) * k; b.yaw = lerpAngle(b.yaw, yaw, k);
+    if (st === 1 && b.st === 0) {
+      monsterNoise('screech', _v1.set(b.pos.x, 0.6, b.pos.z), 0.5); burst(_v1, 0x8a6a50, 14, 2, true);
+      if (cb === myId) onCaughtMonke(b.name, true);
+    }
+    if (st === 2 && b.st === 0 && BM.type) toastOnce(b.name + ' escaped!', 'A bot got out in the elevator');
+    if (stk && !b.stk && P.zone.key === 'lab' && BM.type === 'weaver') toast(b.name + ' is stuck!', 'One of your webs caught something');
+    b.st = st; b.stk = stk;
+    const vis = st === 0 && P.zone && P.zone.key === 'lab';
+    b.g.root.visible = vis; b.g.shadow.visible = vis; b.tag.sp.visible = vis;
+    if (!vis) { b.g.beam.visible = false; continue; }
+    poseWalker(b, spd, !!stk, dt, t);
+    drawTag(b.tag, b.name, b.col, 'BOT'); b.tag.sp.position.set(b.hp.x, b.hp.y + 0.36, b.hp.z);
+    heatGlow(b.g, !!BM.type);
+  }
+  for (const [id, b] of BOTV) if (!seen.has(id)) { removeMonke(b.g); scene.remove(b.tag.sp); if (b.xr) b.xr = null; BOTV.delete(id); }
+}
+// what's loose in the lab right now: a player hunting as a monster, or tonight's specimens
+function looseText(gs) {
+  const hunters = [...net.peers.values()].filter((p) => p.st.mo && p.st.z === 'lab' && MON[p.st.mo]);
+  if (hunters.length) return (hunters.length > 1 ? hunters.length + ' players are' : cleanName(hunters[0].st.n) + ' is') + ' hunting as ' + (hunters.length > 1 ? 'monsters' : MON[hunters[0].st.mo].name);
+  return gs && Array.isArray(gs.lu) && gs.lu.length ? 'Loose tonight: ' + gs.lu.map((k) => MON[monType(k)].name).join(', ') : 'Something is down here with you';
 }
 function onNewRound(gs) {
   GAME.mine.hf = -1; GAME.mine.ins = -1; GAME.power = false;
   for (const v of LAB.vents) { v.flung = false; v.mesh.position.copy(v.home); v.mesh.rotation.set(0, v.rot, 0); }
   for (const l of LAB.lockers) { l.open = 0; l.want = 0; }
+  if (P.zone && P.zone.key === 'lab' && GAME.round && !BM.type) setTimeout(() => toast('New round', looseText(gs)), 1200);
 }
 function onPowerOn() {
   sfx('win', head, 0.9); monsterNoise('roar', _v1.set(LAB.gen.x, 2, LAB.gen.z), 0.6);
@@ -2916,7 +3161,7 @@ function updLabProps(dt, t) {
   E.open += (want - E.open) * Math.min(1, dt * (want ? 1.5 : 7));
   E.panels[0].position.x = E.door.x - 0.875 - E.open * 1.6; E.panels[1].position.x = E.door.x + 0.875 + E.open * 1.6;
   E.col.active = E.open < 0.5 && !(inCar && !GAME.slammed);
-  if (GAME.power && inCar && !P.caught && !GAME.leaving) escapeLab();
+  if (GAME.power && inCar && !P.caught && !GAME.leaving && !BM.type) escapeLab();
   // lights follow the power
   if (P.zone.key === 'lab') {
     if (GAME.power) { GROUPS.base = [1, 0.9, 1]; GROUPS.mode = ['steady', 'flicker', 'strobe']; }
@@ -2928,7 +3173,7 @@ function updLabProps(dt, t) {
 // ---------- fake-outs (only you see these) ----------
 const FAKE = { t: 25, mimic: null, mimicT: 0, mimicPos: new V3(), tile: null };
 function updFakeouts(dt, t) {
-  if (P.zone.key !== 'lab' || P.caught || state !== 'play') { if (FAKE.mimic) { FAKE.mimic.root.visible = false; FAKE.mimic.eyes.visible = false; } return; }
+  if (P.zone.key !== 'lab' || P.caught || state !== 'play' || BM.type) { if (FAKE.mimic) { FAKE.mimic.root.visible = false; FAKE.mimic.eyes.visible = false; } return; }
   FAKE.t -= dt;
   if (FAKE.t <= 0 && GAME.dread < 0.3 && now() - GAME.enterT > 15) {
     FAKE.t = 22 + Math.random() * 30;
@@ -2988,9 +3233,9 @@ function updDrone(dt) {
     DRONE.f = f;
   }
   const inLab = P.zone && P.zone.key === 'lab' && state === 'play';
-  const target = inLab ? 0.25 + GAME.dread * 0.6 : 0;
+  const target = inLab ? (BM.type ? 0.18 : 0.25 + GAME.dread * 0.6) : 0;
   DRONE.g.gain.setTargetAtTime(target, ctx.currentTime, 0.6); DRONE.f.frequency.setTargetAtTime(160 + GAME.dread * 500, ctx.currentTime, 0.4);
-  if (inLab && GAME.dread > 0.25) {
+  if (inLab && GAME.dread > 0.25 && !BM.type) {
     DRONE.hb -= dt * (0.8 + GAME.dread * 1.6);
     if (DRONE.hb <= 0) { DRONE.hb = 1; heartbeat(GAME.dread); }
   }
@@ -3010,12 +3255,15 @@ function enterLab() {
   if (!LAB.ready || GAME.leaving) return;
   GAME.leaving = true; sfx('whoosh'); monsterNoise('buzz', head, 0.5);
   fadeTarget = 1;
+  if (BM.type) { setTimeout(() => { monsterSpawn(); GAME.leaving = false; }, 600); return; }
   setTimeout(() => {
     const pts = WORLD.maps.lab.marks.startpt || [];
     const p = LAB.elev.car.clone(); p.x += (Math.random() - 0.5) * 1.6; p.z += (Math.random() - 0.5) * 0.8;
     teleport(p, 0); P.zone = ZONES.lab; applyZoneEnv(ZONES.lab, true);
     GAME.enterT = now(); GAME.arrived = true; GAME.slammed = false; GAME.runT = now(); P.light = true; GAME.leaving = false;
-    fadeTarget = 0; toast('The Lab', 'Something is down here with you');
+    fadeTarget = 0;
+    const gs = GAME.isHost ? GAME.gs : GAME.lastGs;
+    toast('The Lab', looseText(gs));
     setTimeout(() => sfx('alarm', head, 0.3), 600);
   }, 600);
 }
@@ -3025,13 +3273,13 @@ function toSpawn(cb) {
   teleport(new V3(p[0], p[1], p[2]), s0[3]); P.zone = ZONES.spawn; applyZoneEnv(ZONES.spawn, true);
   GAME.arrived = false; GAME.mine.hf = -1; GAME.mine.ins = -1; if (cb) cb();
 }
-function getCaught(type) {
-  P.caught = true; caughtLock = 4; GAME.mine.hf = -1; GAME.mine.ins = -1; P.vel.set(0, 0, 0);
+function getCaught(type, by) {
+  P.caught = true; P.caughtBy = by || ''; caughtLock = 4; GAME.mine.hf = -1; GAME.mine.ins = -1; P.vel.set(0, 0, 0); P.webT = 0; P.stunT = 0;
   save.caught++; markSave();
   jumpscare(type, () => {
     setTimeout(() => {
-      toSpawn(); P.caught = false; fadeTarget = 0;
-      toast('You were caught', (type === 'crawler' ? 'The Crawler' : 'The Stalker') + ' got you. Try again!');
+      toSpawn(); P.caught = false; P.caughtBy = ''; fadeTarget = 0;
+      toast('You were caught', ((MON[type] && MON[type].name) || 'Something') + (by ? ' (a player)' : '') + ' got you. Try again!');
     }, 900);
   });
 }
@@ -3043,6 +3291,7 @@ function escapeLab() {
 }
 function gameRoomChanged() { GAME.lastGs = null; GAME.isHost = false; GAME.round = 0; if (P.zone && P.zone.key === 'lab') toSpawn(); }
 function objectiveText() {
+  if (BM.type) return monsterObjective();
   if (!P.zone || P.zone.key === 'spawn') return ['Monke Grove', 'Enter the bunker door to go down into the lab · ' + (save.escapes | 0) + ' escapes'];
   if (P.caught) return ['Caught!', ''];
   const gs = GAME.isHost ? GAME.gs : GAME.lastGs;
@@ -3058,7 +3307,7 @@ function updGame(dt, t) {
   if (!LAB.ready) return;
   electHost();
   if (GAME.isHost) { hostAcc += dt; while (hostAcc > 1 / 30) { hostStep(1 / 30); hostAcc -= 1 / 30; } }
-  updLabView(dt, t); updLabProps(dt, t); updFakeouts(dt, t); updJumpscare(dt, t); updDrone(dt);
+  updLabView(dt, t); updLabProps(dt, t); updFakeouts(dt, t); updJumpscare(dt, t); updDrone(dt); updBeasts(dt, t);
   // lab door at spawn
   if (P.zone.key === 'spawn' && LABDOOR.pos && !GAME.leaving && !P.caught) {
     const d = Math.hypot(head.x - LABDOOR.pos.x, head.z - LABDOOR.pos.z);
@@ -3193,9 +3442,11 @@ function buildHalos(map) {
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setAttribute('sz', new THREE.BufferAttribute(sz, 1)); geo.setAttribute('grp', new THREE.BufferAttribute(grp, 1));
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexColors: true,
-    uniforms: { gInt: { value: GROUPS.int }, px: { value: 1 }, tex: { value: GLOW_TEX } },
-    vertexShader: `attribute float sz; attribute float grp; uniform vec3 gInt; uniform float px; varying vec3 vC;
-      void main(){ float k = grp < -0.5 ? 0.12 : grp < 0.5 ? gInt.x * 0.35 : grp < 1.5 ? gInt.y * 0.35 : gInt.z * 0.35; vC = color * k;
+    uniforms: { gInt: { value: GROUPS.int }, px: { value: 1 }, tex: { value: GLOW_TEX }, bo: { value: BO } },
+    vertexShader: `attribute float sz; attribute float grp; uniform vec3 gInt; uniform float px; uniform vec4 bo[4]; varying vec3 vC;
+      void main(){ float k = grp < -0.5 ? 0.12 : grp < 0.5 ? gInt.x * 0.35 : grp < 1.5 ? gInt.y * 0.35 : gInt.z * 0.35;
+        for (int i = 0; i < 4; i++) { if (bo[i].w > 0.0) { float d = length(position.xz - bo[i].xy); k *= 1.0 - bo[i].w * clamp((bo[i].z - d) / (bo[i].z * 0.35), 0.0, 1.0); } }
+        vC = color * k;
         vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = k > 0.005 ? min(sz * px / max(0.2, -mv.z), 220.0) : 0.0; }`,
     fragmentShader: `uniform sampler2D tex; varying vec3 vC; void main(){ gl_FragColor = vec4(vC * texture2D(tex, gl_PointCoord).r, 1.0); }`,
   });
@@ -3223,6 +3474,1399 @@ function updFX(dt, t) {
     }
     FX.fire.crackle -= dt; if (FX.fire.crackle <= 0 && head.distanceTo(FX.fire.pos) < 10) { FX.fire.crackle = 0.3 + Math.random() * 0.6; sfxSynth('tap:wood', FX.fire.pos, 0.5); }
   }
+}
+// ---------- the specimens: six new monsters (models, animation, claws) + the roster every system reads ----------
+const MON_KEYS = ['stalker', 'crawler', 'shade', 'screecher', 'mimic', 'porcelain', 'weaver', 'watcher'];
+const madd = (parent, geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); parent.add(m); return m; };
+const mgrp = (parent, x = 0, y = 0, z = 0) => { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; };
+// a limb segment hanging along -Y from its joint, a little bowed so it doesn't read as a pipe
+const limbGeo = (len, r0, r1, bow = 0.012, rs = 9) => tubeGeo([[0, 0, 0], [0.001, -len * 0.5, bow], [0, -len, 0]], [r0, (r0 + r1) * 0.58, r1], rs, 10);
+// emissive rim light for dark bodies (so they read as silhouettes against the dark)
+function rimHook(key, col, pow, k = 1) {
+  const c = new THREE.Color(col).multiplyScalar(k);
+  return { key: 'rim' + key, fn: (s) => { s.uniforms.uRim = { value: c }; s.fragmentShader = 'uniform vec3 uRim;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n{ float fr = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition))); totalEmissiveRadiance += uRim * pow(fr, ' + pow.toFixed(1) + '); }'); } };
+}
+// shoulder -> elbow -> hand chain; both bones hang along -Y so arms can be posed by angle (AI) or by IK (players)
+function mkArm(parent, s, x, y, z, la, lb, r, mat, ballMat, hand) {
+  const sh = mgrp(parent, x, y, z);
+  madd(sh, new THREE.SphereGeometry(r[0] * 1.2, 10, 8), ballMat || mat);
+  madd(sh, limbGeo(la, r[0], r[1]), mat);
+  const el = mgrp(sh, 0, -la, 0);
+  madd(el, new THREE.SphereGeometry(r[1] * 1.12, 10, 8), ballMat || mat);
+  madd(el, limbGeo(lb, r[1], r[2]), mat);
+  const ha = mgrp(el, 0, -lb, 0);
+  if (hand) hand(ha, s);
+  return { sh, el, ha, la, lb, s };
+}
+// two-bone IK in world space: the hand lands on the target (arms don't stretch past their length)
+const _ik = { S: new V3(), E: new V3(), T: new V3(), d: new V3(), pole: new V3(), t: new V3(), q: new THREE.Quaternion(), pq: new THREE.Quaternion(), down: new V3(0, -1, 0) };
+function solveArm(arm, target, pole) {
+  const { sh, el, la, lb } = arm;
+  sh.parent.updateWorldMatrix(true, false); sh.getWorldPosition(_ik.S);
+  _ik.d.subVectors(target, _ik.S); let d = _ik.d.length();
+  if (d < 1e-4) { _ik.d.set(0, -1, 0); d = 1e-4; } else _ik.d.multiplyScalar(1 / d);
+  const reach = (la + lb) * 0.999;
+  if (d >= reach) _ik.E.copy(_ik.S).addScaledVector(_ik.d, la);
+  else {
+    const dd = Math.max(d, Math.abs(la - lb) + 0.01), cosA = clamp((la * la + dd * dd - lb * lb) / (2 * la * dd), -1, 1), sinA = Math.sqrt(1 - cosA * cosA);
+    _ik.pole.copy(pole).addScaledVector(_ik.d, -pole.dot(_ik.d)); if (_ik.pole.lengthSq() < 1e-6) _ik.pole.set(0, 0, 1); _ik.pole.normalize();
+    _ik.E.copy(_ik.S).addScaledVector(_ik.d, la * cosA).addScaledVector(_ik.pole, la * sinA);
+  }
+  _ik.T.copy(_ik.S).addScaledVector(_ik.d, Math.min(d, reach));
+  _ik.t.subVectors(_ik.E, _ik.S).normalize(); _ik.q.setFromUnitVectors(_ik.down, _ik.t);
+  sh.parent.getWorldQuaternion(_ik.pq).invert(); sh.quaternion.copy(_ik.pq).multiply(_ik.q); sh.updateWorldMatrix(false, false);
+  _ik.t.subVectors(_ik.T, _ik.E); if (_ik.t.lengthSq() < 1e-8) _ik.t.copy(_ik.d); _ik.t.normalize(); _ik.q.setFromUnitVectors(_ik.down, _ik.t);
+  sh.getWorldQuaternion(_ik.pq).invert(); el.quaternion.copy(_ik.pq).multiply(_ik.q);
+}
+// merge a finished, unanimated model into one mesh per material (specimens in the tanks)
+function mergeStatic(root) {
+  root.updateMatrixWorld(true);
+  const inv = root.matrixWorld.clone().invert(), byMat = new Map(), keep = [];
+  root.traverse((o) => {
+    if (!o.visible) return;
+    if (!o.isMesh || o.isInstancedMesh) { if (o.isSprite || o.isInstancedMesh) keep.push(o); return; }
+    const g = o.geometry.clone(); g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+    if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+    const ng = g.index ? g : g.toNonIndexed();
+    if (!byMat.has(o.material)) byMat.set(o.material, { idx: [], flat: [] });
+    byMat.get(o.material)[g.index ? 'idx' : 'flat'].push(ng);
+  });
+  const out = new THREE.Group(), mats = [];
+  for (const [mat, L] of byMat) for (const list of [L.idx, L.flat]) { if (!list.length) continue; const merged = mergeGeometries(list, false); if (merged) { out.add(new THREE.Mesh(merged, mat)); if (!mats.includes(mat)) mats.push(mat); } }
+  const rel = new THREE.Matrix4();
+  for (const o of keep) { rel.multiplyMatrices(inv, o.matrixWorld); o.removeFromParent(); rel.decompose(o.position, o.quaternion, o.scale); out.add(o); if (o.material && o.material.userData && o.material.userData.sh && !mats.includes(o.material)) mats.push(o.material); }
+  out.userData.mats = mats;
+  return out;
+}
+
+// turn a jointed model into a few skinned meshes (one per material): the joints become bones, every part is rigidly
+// bound to its joint. Same animation code, far fewer draw calls (the Weaver goes from 54 to about 6)
+function skinModel(M) {
+  if (!M || M.isPM || M.skinned) return M;
+  const root = M.root; root.position.set(0, 0, 0); root.rotation.set(0, 0, 0); root.scale.set(1, 1, 1); root.updateMatrixWorld(true);
+  const bones = [], idx = new Map(), byMat = new Map(), gone = [];
+  root.traverse((o) => {
+    if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || o.userData.keep || !o.parent) return;
+    const par = o.parent; if (!idx.has(par)) { idx.set(par, bones.length); bones.push(par); }
+    const bi = idx.get(par), g = o.geometry.clone();
+    o.updateMatrix(); g.applyMatrix4(o.matrix); g.applyMatrix4(par.matrixWorld);
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+    const n = g.attributes.position.count;
+    if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n * 2), 2));
+    if (!g.index) { const ix = new Uint32Array(n); for (let i = 0; i < n; i++) ix[i] = i; g.setIndex(new THREE.BufferAttribute(ix, 1)); }
+    const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4); for (let i = 0; i < n; i++) { si[i * 4] = bi; sw[i * 4] = 1; }
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+    if (!byMat.has(o.material)) byMat.set(o.material, []); byMat.get(o.material).push(g); gone.push(o);
+  });
+  if (!bones.length) return M;
+  for (const o of gone) o.removeFromParent();
+  const skel = new THREE.Skeleton(bones, bones.map((b) => b.matrixWorld.clone().invert()));
+  for (const [mat, list] of byMat) {
+    const geo = mergeGeometries(list, false); if (!geo) continue;
+    const sm = new THREE.SkinnedMesh(geo, mat); root.add(sm); sm.bind(skel, new THREE.Matrix4());
+    sm.boundingSphere = new THREE.Sphere(new V3(0, 1.1, 0), 2.4);
+  }
+  M.skinned = true; return M;
+}
+const makeMon = (type) => skinModel((MON[type] || MON.stalker).make());
+
+// ---------- shared looks ----------
+const EYE_SHADE = new THREE.MeshBasicMaterial({ color: 0xeadcff, toneMapped: false, fog: false });
+const EYE_GOLD = new THREE.MeshBasicMaterial({ color: 0xffa21e, toneMapped: false, fog: false });
+const SMOKE_U = { t: { value: 0 } };
+const SMOKE_M = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, fog: false,
+  uniforms: { t: SMOKE_U.t, col: { value: new THREE.Color(0x060409) } },
+  vertexShader: `uniform float t; varying float vF; varying vec3 vP;
+    void main(){ vec3 p = position; float n = sin(p.y * 9.0 + t * 2.3 + p.x * 7.0) * sin(p.y * 5.0 - t * 1.7 + p.z * 9.0);
+      p += normal * n * 0.04 + vec3(0.0, sin(t * 1.3 + p.x * 4.0) * 0.012, 0.0);
+      vec4 mv = modelViewMatrix * vec4(p, 1.0); vec3 N = normalize(normalMatrix * normal); vF = abs(dot(N, normalize(-mv.xyz))); vP = position;
+      gl_Position = projectionMatrix * mv; }`,
+  fragmentShader: `uniform float t; uniform vec3 col; varying float vF; varying vec3 vP;
+    void main(){ float n = 0.5 + 0.5 * sin(vP.y * 13.0 - t * 2.6 + sin(vP.x * 11.0 + t) * 2.0) * sin(vP.x * 9.0 + vP.z * 13.0 + t * 1.3);
+      float a = (0.12 + 0.6 * vF * vF) * n * smoothstep(0.0, 0.35, vP.y + 0.1); gl_FragColor = vec4(col, a); }`,
+});
+function crackLines(g, w, h, n, seed, col, lw, len = 14) {
+  const rnd = mulberry(seed); g.strokeStyle = col; g.lineCap = 'round'; g.lineJoin = 'round';
+  for (let i = 0; i < n; i++) {
+    let x = rnd() * w, y = rnd() * h, a = rnd() * TAU; g.lineWidth = lw * (0.4 + rnd());
+    g.beginPath(); g.moveTo(x, y);
+    const L = 5 + Math.floor(rnd() * len);
+    for (let k = 0; k < L; k++) {
+      a += (rnd() - 0.5) * 1.3; const s = 3 + rnd() * 9; x += Math.cos(a) * s; y += Math.sin(a) * s; g.lineTo(x, y);
+      if (rnd() < 0.18) { const bx = x, by = y; let b = a + (rnd() < 0.5 ? 0.9 : -0.9); g.moveTo(bx, by); let px = bx, py = by; for (let j = 0; j < 4; j++) { b += (rnd() - 0.5); px += Math.cos(b) * 5; py += Math.sin(b) * 5; g.lineTo(px, py); } g.moveTo(x, y); }
+    }
+    g.stroke();
+  }
+}
+function buildBeastTextures() {
+  // porcelain: glazed white with hairline cracks and a little grime
+  MTEX.porc = paintTex(512, 512, (g, w, h) => {
+    g.fillStyle = '#f1ece3'; g.fillRect(0, 0, w, h);
+    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(1, 'rgba(120,100,80,.18)'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    const rnd = mulberry(5); for (let i = 0; i < 60; i++) { g.fillStyle = `rgba(110,95,80,${0.03 + rnd() * 0.05})`; g.beginPath(); g.arc(rnd() * w, rnd() * h, 6 + rnd() * 30, 0, TAU); g.fill(); }
+    crackLines(g, w, h, 34, 11, 'rgba(40,32,28,.75)', 1.4);
+    crackLines(g, w, h, 30, 12, 'rgba(60,50,44,.35)', 0.8, 8);
+  });
+  // the doll face (sphere UVs: the front is at u = 0.25)
+  MTEX.porcFace = paintTex(512, 256, (g, w, h) => {
+    g.drawImage(MTEX.porc.image, 0, 0, w, h);
+    const cx = w * 0.25, ey = 121, my = 165;
+    for (const s of [-1, 1]) { const rg = g.createRadialGradient(cx + s * 34, ey + 26, 2, cx + s * 34, ey + 26, 20); rg.addColorStop(0, 'rgba(230,110,120,.45)'); rg.addColorStop(1, 'rgba(230,110,120,0)'); g.fillStyle = rg; g.fillRect(cx + s * 34 - 22, ey + 4, 44, 44); }
+    for (const s of [-1, 1]) {
+      const ex = cx + s * 28;
+      const sm = g.createRadialGradient(ex, ey, 6, ex, ey, 30); sm.addColorStop(0, 'rgba(40,24,24,.55)'); sm.addColorStop(1, 'rgba(40,24,24,0)'); g.fillStyle = sm; g.fillRect(ex - 32, ey - 32, 64, 64);
+      g.fillStyle = '#050303'; g.beginPath(); g.moveTo(ex - 21, ey + 1); g.quadraticCurveTo(ex, ey - 19, ex + 21, ey + 1); g.quadraticCurveTo(ex, ey + 15, ex - 21, ey + 1); g.fill();
+      g.strokeStyle = '#1a1210'; g.lineWidth = 1.5; for (let k = -2; k <= 2; k++) { g.beginPath(); g.moveTo(ex + k * 5, ey - 9 + Math.abs(k)); g.lineTo(ex + k * 6.5, ey - 15 + Math.abs(k)); g.stroke(); }
+      g.fillStyle = '#fff6dc'; g.beginPath(); g.arc(ex + 1.5, ey - 1, 1.8, 0, TAU); g.fill();
+      // black tears running from the eyes
+      g.strokeStyle = 'rgba(12,8,8,.8)'; g.lineWidth = 2.2; g.beginPath(); g.moveTo(ex + s * 3, ey + 7); g.quadraticCurveTo(ex + s * 4, ey + 24, ex + s * 2, ey + 40); g.stroke();
+    }
+    // painted smile, far too wide, with stitch marks
+    g.strokeStyle = '#8a1018'; g.lineWidth = 3.6; g.beginPath(); g.moveTo(cx - 50, my - 14); g.quadraticCurveTo(cx, my + 16, cx + 50, my - 14); g.stroke();
+    g.strokeStyle = '#3a0608'; g.lineWidth = 1.2; for (let k = -7; k <= 7; k++) { const x = cx + k * 5.2, y = my + 1 - (k * k) * 0.2; g.beginPath(); g.moveTo(x, y - 4); g.lineTo(x, y + 4); g.stroke(); }
+    // a deep crack across the face and a chipped hole by the temple
+    g.strokeStyle = 'rgba(20,14,12,.95)'; g.lineWidth = 2.4; g.beginPath(); g.moveTo(cx + 10, 50); g.lineTo(cx + 18, 80); g.lineTo(cx + 12, 100); g.lineTo(cx + 26, ey - 4); g.lineTo(cx + 30, ey + 20); g.lineTo(cx + 22, my - 18); g.stroke();
+    g.fillStyle = '#0a0606'; g.beginPath(); g.moveTo(cx - 52, ey - 34); g.lineTo(cx - 40, ey - 44); g.lineTo(cx - 30, ey - 30); g.lineTo(cx - 38, ey - 18); g.lineTo(cx - 50, ey - 22); g.fill();
+  });
+  // weaver abdomen: black-violet chitin, pale chevrons and a skull-like marking on top (front of sphere UVs)
+  MTEX.weav = paintTex(512, 256, (g, w, h) => {
+    const im = g.createImageData(w, h), n = noiseCanvas(w, h, 21, 6, 4);
+    for (let i = 0; i < w * h; i++) { const k = n[i] / 1.9; im.data[i * 4] = 30 + k * 26; im.data[i * 4 + 1] = 18 + k * 14; im.data[i * 4 + 2] = 36 + k * 30; im.data[i * 4 + 3] = 255; }
+    g.putImageData(im, 0, 0);
+    const cx = w * 0.25, cy = h * 0.5;
+    g.fillStyle = 'rgba(214,200,186,.9)';
+    for (let k = 0; k < 4; k++) { const y = cy + 46 + k * 18; g.beginPath(); g.moveTo(cx - 40 + k * 7, y); g.lineTo(cx, y + 9); g.lineTo(cx + 40 - k * 7, y); g.lineTo(cx + 36 - k * 7, y + 5); g.lineTo(cx, y + 14); g.lineTo(cx - 36 + k * 7, y + 5); g.fill(); }
+    g.beginPath(); g.ellipse(cx, cy - 4, 30, 34, 0, 0, TAU); g.fill();
+    g.fillStyle = '#140a16'; for (const s of [-1, 1]) { g.beginPath(); g.ellipse(cx + s * 12, cy - 8, 8, 10, s * 0.3, 0, TAU); g.fill(); }
+    g.beginPath(); g.moveTo(cx, cy + 4); g.lineTo(cx - 4, cy + 12); g.lineTo(cx + 4, cy + 12); g.fill();
+    g.fillRect(cx - 14, cy + 20, 28, 3); for (let k = -3; k <= 3; k++) g.fillRect(cx + k * 4 - 1, cy + 16, 2, 10);
+  });
+}
+
+// ---------- The Shade: a tall wraith of smoke that kills the lights ----------
+function makeShade() {
+  const core = dynMat({ color: 0x0c0a12, roughness: 0.85, metalness: 0 }, 'std', rimHook('shade', 0x6a3cc8, 2.6, 1.0));
+  const hoodM = dynMat({ color: 0x09080c, roughness: 0.95, metalness: 0, side: THREE.DoubleSide }, 'std', rimHook('shadeh', 0x5a30b0, 3.0, 0.8));
+  const claw = dynMat({ color: 0x050407, roughness: 0.3, metalness: 0.3 }, 'std', rimHook('shadec', 0xa07aff, 2.0, 2.0));
+  const mouth = new THREE.MeshBasicMaterial({ color: 0xd0142e, transparent: true, opacity: 0.0, toneMapped: false, fog: false });
+  const M = { type: 'shade', root: new THREE.Group(), mats: [core, claw, hoodM], j: {}, arms: [], wisps: [], mouth };
+  const J = M.j;
+  J.body = mgrp(M.root, 0, 0.14, 0);
+  const prof = [[0.012, 0.06], [0.1, 0.2], [0.17, 0.48], [0.16, 0.84], [0.15, 1.08], [0.19, 1.32], [0.255, 1.5], [0.24, 1.62], [0.12, 1.71], [0.07, 1.77], [0.0, 1.79]].map(([r, y]) => new THREE.Vector2(r, y));
+  const tor = new THREE.LatheGeometry(prof, 26); tor.scale(1.15, 1, 0.72);
+  const tp = tor.attributes.position;
+  for (let i = 0; i < tp.count; i++) { const y = tp.getY(i); if (y < 0.75) { const a = Math.atan2(tp.getZ(i), tp.getX(i)), k = (0.75 - y) / 0.7; tp.setY(i, y - k * 0.14 * (0.5 + 0.5 * Math.sin(a * 7 + 1))); } }
+  tor.computeVertexNormals();
+  J.torso = madd(J.body, tor, core);
+  for (const s of [1.13, 1.3]) { const g = tor.clone(); g.scale(s, 1.03, s); g.translate(0, -0.03, 0); const sm = madd(J.body, g, SMOKE_M); sm.userData.keep = true; sm.renderOrder = 3; }
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * TAU + 0.3, x = Math.cos(a) * 0.15, z = Math.sin(a) * 0.1, w = mgrp(J.body, x, 0.42, z);
+    madd(w, tubeGeo([[0, 0, 0], [x * 0.5, -0.22, z * 0.5], [x * 0.9, -0.46, z * 0.9 - 0.04]], [0.05, 0.028, 0.003], 6, 8), core); M.wisps.push(w);
+  }
+  J.neck = mgrp(J.body, 0, 1.74, 0.02);
+  madd(J.neck, tubeGeo([[0, -0.04, 0], [0, 0.06, 0.02], [0, 0.14, 0.04]], [0.06, 0.045, 0.05], 8, 6), core);
+  J.head = mgrp(J.neck, 0, 0.16, 0.04);
+  madd(J.head, ellip(0.1, 0.155, 0.12, 26, 20, 0.035, 41), core, 0, 0.02, 0);
+  madd(J.head, ellip(0.088, 0.028, 0.06, 14, 8), core, 0, 0.065, 0.07);
+  // tattered hood: a shell open at the front, its hem cut into strips
+  const hood = new THREE.SphereGeometry(1, 28, 18, Math.PI / 2 + 0.85, TAU - 1.7, 0, Math.PI * 0.64);
+  { const p = hood.attributes.position; for (let i = 0; i < p.count; i++) { let x = p.getX(i), y = p.getY(i), z = p.getZ(i); const a = Math.atan2(z, x); if (y < 0.1) y -= (0.5 + 0.5 * Math.sin(a * 9)) * 0.35 * (0.1 - y); p.setXYZ(i, x * 0.145, y * 0.21, z * 0.16); } hood.computeVertexNormals(); }
+  madd(J.head, hood, hoodM, 0, 0.05, -0.012);
+  for (const s of [-1, 1]) {
+    madd(J.head, ellip(0.034, 0.008, 0.012, 12, 6), EYE_SHADE, s * 0.043, 0.035, 0.108, 0, s * 0.35, -s * 0.3);
+    const gl = glowSprite(0xc8a8ff, 0.11, 0.75); gl.position.set(s * 0.046, 0.035, 0.13); J.head.add(gl);
+  }
+  J.mouth = madd(J.head, ellip(0.014, 0.04, 0.012, 8, 10), mouth, 0, -0.088, 0.11); J.mouth.userData.keep = true;
+  for (const s of [-1, 1]) {
+    M.arms.push(mkArm(J.body, s, s * 0.29, 1.56, 0, 0.6, 0.62, [0.052, 0.038, 0.029], core, null, (ha) => {
+      madd(ha, ellip(0.036, 0.05, 0.02, 10, 8), core, 0, -0.03, 0);
+      for (let f = 0; f < 4; f++) { const o = (f - 1.5) * 0.019; madd(ha, tubeGeo([[o, -0.05, 0], [o * 1.7, -0.19, 0.035], [o * 2.3, -0.34, 0.09]], [0.009, 0.006, 0.001], 6, 8), claw); }
+    }));
+  }
+  mergeModel(M.root);
+  return M;
+}
+function animShade(M, a, dt, t) {
+  const J = M.j, sp = clamp(a.speed / 4, 0, 1), act = a.act || 0;
+  J.body.position.y = 0.14 + Math.sin(t * 1.4) * 0.05 + act * 0.12;
+  J.body.rotation.x = sp * 0.35 + (a.reach || 0) * 0.15 - act * 0.15;
+  J.body.rotation.z = Math.sin(t * 0.9) * 0.04;
+  M.wisps.forEach((w, i) => { w.rotation.x = Math.sin(t * 2.2 + i * 1.3) * 0.25 - sp * 0.6; w.rotation.z = Math.cos(t * 1.7 + i) * 0.2; });
+  for (const A of M.arms) {
+    const s = A.s, r = a.reach || 0;
+    A.sh.rotation.x = lerp(0.25 + sp * 0.5 + Math.sin(t * 1.1 + s) * 0.06, -1.25, r) - act * 0.4;
+    A.sh.rotation.z = s * (0.12 + act * 1.1 + Math.sin(t * 0.8 + s) * 0.03);
+    A.el.rotation.x = lerp(-0.25 - sp * 0.2, -0.15, r); A.el.rotation.z = 0;
+  }
+  const tw = a.twitch > 0 ? Math.sin(t * 50) * 0.2 * a.twitch : 0;
+  J.head.rotation.set(-0.12 + sp * 0.2, (a.look || 0) + tw, Math.sin(t * 0.6) * 0.18 + tw * 0.5);
+  const scr = Math.max((a.jaw || 0) - 0.5, 0) * 2 + act;
+  M.mouth.opacity = clamp(scr, 0, 1);
+  J.mouth.scale.set(0.8 + Math.min(scr, 2) * 1.1, 0.5 + Math.min(scr, 2) * 0.55, 1);
+}
+
+// ---------- The Screecher: a lamprey mouth on a long neck; its shriek freezes you ----------
+function makeScreecher() {
+  const skin = dynMat({ map: MTEX.pale, normalMap: MTEX.nrm, roughness: 0.3, metalness: 0, color: 0xc2cab2 });
+  const flesh = dynMat({ color: 0x3a0c10, roughness: 0.3, emissive: 0x120000 });
+  const sac = dynMat({ color: 0xc89a90, roughness: 0.2, emissive: 0xff2010, emissiveIntensity: 0.0, transparent: true, opacity: 0.85 });
+  const M = { type: 'screecher', root: new THREE.Group(), mats: [skin, flesh, sac], j: {}, arms: [], petals: [], sac };
+  const J = M.j;
+  J.hips = mgrp(M.root, 0, 0.93, 0);
+  madd(J.hips, ellip(0.15, 0.11, 0.13, 14, 10, 0.05, 3), skin);
+  for (const s of [-1, 1]) {
+    const th = J['th' + s] = mgrp(J.hips, s * 0.13, -0.02, 0);
+    madd(th, tubeGeo([[0, 0, 0], [0, -0.2, 0.1], [0, -0.4, 0.16]], [0.08, 0.06, 0.045]), skin);
+    const kn = J['kn' + s] = mgrp(th, 0, -0.4, 0.16);
+    madd(kn, tubeGeo([[0, 0, 0], [0, -0.2, -0.12], [0, -0.42, -0.18]], [0.045, 0.035, 0.028]), skin);
+    const an = J['an' + s] = mgrp(kn, 0, -0.42, -0.18);
+    madd(an, tubeGeo([[0, 0, 0], [0, -0.05, 0.1], [0, -0.075, 0.2]], [0.03, 0.025, 0.01], 8, 8), skin);
+    for (const k of [-1, 0, 1]) madd(an, tubeGeo([[0, -0.065, 0.17], [k * 0.035, -0.08, 0.25], [k * 0.05, -0.088, 0.3]], [0.012, 0.009, 0.002], 6, 6), flesh);
+  }
+  J.spine = mgrp(J.hips, 0, 0.06, 0);
+  const prof = [[0, 0], [0.12, 0.02], [0.11, 0.12], [0.14, 0.26], [0.17, 0.4], [0.18, 0.5], [0.14, 0.6], [0.07, 0.66], [0, 0.68]].map(([r, y]) => new THREE.Vector2(r, y));
+  const tor = new THREE.LatheGeometry(prof, 18); tor.scale(1.12, 1, 0.78);
+  const tp = tor.attributes.position; for (let i = 0; i < tp.count; i++) { const y = tp.getY(i), z = tp.getZ(i); const rib = y > 0.22 && y < 0.55 ? Math.max(0, Math.sin(y * 64)) * 0.014 : 0; tp.setZ(i, z + (z > 0 ? rib : rib * 0.4)); }
+  tor.computeVertexNormals();
+  J.chest = mgrp(J.spine, 0, 0, 0); madd(J.chest, tor, skin);
+  for (let i = 0; i < 8; i++) madd(J.chest, ellip(0.022, 0.024, 0.03, 6, 5), skin, 0, 0.1 + i * 0.07, -0.13 - Math.sin(i * 0.4) * 0.02);
+  J.neck = mgrp(J.chest, 0, 0.62, 0.03);
+  madd(J.neck, tubeGeo([[0, 0, 0], [0, 0.15, -0.03], [0, 0.3, 0.0], [0, 0.42, 0.06]], [0.07, 0.052, 0.05, 0.058]), skin);
+  M.sacM = madd(J.neck, ellip(0.042, 0.075, 0.04, 12, 10), sac, 0, 0.2, 0.07); M.sacM.userData.keep = true;
+  J.head = mgrp(J.neck, 0, 0.42, 0.07);
+  madd(J.head, ellip(0.12, 0.11, 0.16, 22, 16, 0.06, 51), skin, 0, 0, -0.02);
+  madd(J.head, new THREE.TorusGeometry(0.085, 0.016, 10, 28), skin, 0, -0.01, 0.135);
+  const throatM = new THREE.MeshBasicMaterial({ color: 0x2a0204, fog: false });
+  const throat = madd(J.head, new THREE.SphereGeometry(0.082, 18, 12), throatM, 0, -0.01, 0.085); throat.scale.set(1, 1, 0.7);
+  const glowT = glowSprite(0xff1a10, 0.16, 0.5); glowT.position.set(0, -0.01, 0.08); J.head.add(glowT);
+  const rt = mulberry(313), dir = new V3(), up = new V3(0, 1, 0);
+  for (let ring = 0; ring < 4; ring++) {
+    const R = 0.074 - ring * 0.014, z = 0.14 - ring * 0.016, n = 18 - ring * 3;
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * TAU + ring * 0.35, tu = new THREE.Mesh(TOOTH_G, TOOTH_M);
+      tu.position.set(Math.cos(a) * R, -0.01 + Math.sin(a) * R, z);
+      dir.set(-Math.cos(a), -Math.sin(a), -0.28 - ring * 0.1).normalize(); tu.quaternion.setFromUnitVectors(up, dir);
+      const sc = (0.8 + rt() * 0.55) * (1 - ring * 0.12); tu.scale.set(0.9, sc, 0.9); J.head.add(tu);
+    }
+  }
+  for (let k = 0; k < 4; k++) {
+    const a = (k / 4) * TAU + Math.PI / 4, base = mgrp(J.head, Math.cos(a) * 0.085, -0.01 + Math.sin(a) * 0.085, 0.13);
+    base.rotation.z = a - Math.PI / 2;
+    const hinge = mgrp(base, 0, 0, 0);
+    madd(hinge, ellip(0.04, 0.01, 0.07, 12, 6), skin, 0, 0.0, 0.058);
+    madd(hinge, ellip(0.032, 0.004, 0.058, 10, 5), flesh, 0, -0.008, 0.058);
+    for (let k2 = -1; k2 <= 1; k2++) { const tt = new THREE.Mesh(TOOTH_G, TOOTH_M); tt.position.set(k2 * 0.018, -0.012, 0.075 + Math.abs(k2) * -0.012); tt.rotation.x = Math.PI; tt.scale.set(0.7, 0.55, 0.7); hinge.add(tt); }
+    M.petals.push(hinge);
+  }
+  for (const s of [-1, 1]) { madd(J.head, new THREE.SphereGeometry(0.011, 8, 6), EYE_RED, s * 0.1, 0.05, 0.06); }
+  for (const s of [-1, 1]) {
+    M.arms.push(mkArm(J.chest, s, s * 0.2, 0.53, 0.03, 0.42, 0.46, [0.045, 0.03, 0.024], skin, null, (ha) => {
+      madd(ha, ellip(0.035, 0.05, 0.022, 10, 8), skin, 0, -0.03, 0);
+      for (let f = 0; f < 4; f++) { const o = (f - 1.5) * 0.02; madd(ha, tubeGeo([[o, -0.05, 0], [o * 1.4, -0.14, 0.05], [o * 1.6, -0.2, 0.13]], [0.01, 0.007, 0.001], 6, 8), flesh); }
+    }));
+  }
+  mergeModel(M.root);
+  return M;
+}
+function animScreecher(M, a, dt, t) {
+  const J = M.j, sp = clamp(a.speed / 4.4, 0, 1), ph = a.ph, act = a.act || 0, stride = 0.25 + sp * 0.5;
+  J.hips.position.y = 0.93 - sp * 0.08 + Math.abs(Math.sin(ph)) * 0.05 * (0.4 + sp) - act * 0.05;
+  for (const s of [-1, 1]) {
+    const p = ph + (s > 0 ? Math.PI : 0), sw = Math.sin(p), lift = Math.max(0, Math.cos(p));
+    J['th' + s].rotation.x = -sw * stride - sp * 0.25 - act * 0.2;
+    J['kn' + s].rotation.x = 0.15 + lift * (0.6 + sp * 0.5) + act * 0.3;
+    J['an' + s].rotation.x = -0.1 - lift * 0.4;
+  }
+  J.spine.rotation.x = 0.9 + sp * 0.15 - act * 0.55;
+  J.neck.rotation.x = 0.25 - sp * 0.1 + act * 0.35 + Math.sin(t * 1.3) * 0.05;
+  J.neck.rotation.z = Math.sin(t * 0.7) * 0.08;
+  const tw = a.twitch > 0 ? Math.sin(t * 55) * 0.25 * a.twitch : 0;
+  J.head.rotation.set(-1.15 + sp * 0.1 - act * 0.15, (a.look || 0) + tw, Math.sin(t * 0.9) * 0.12 + tw);
+  const open = clamp(Math.max(a.jaw || 0, act), 0, 1);
+  for (const p of M.petals) p.rotation.x = lerp(0.55, -1.05, open) + Math.sin(t * 9 + p.id) * 0.04 * open;
+  M.sac.emissiveIntensity = act * (2.5 + Math.sin(t * 30) * 0.8) + (a.jaw || 0) * 0.3;
+  M.sacM.scale.setScalar(1 + act * 0.6 + Math.sin(t * 3) * 0.04);
+  for (const A of M.arms) {
+    const s = A.s, r = a.reach || 0, p = ph + (s > 0 ? 0 : Math.PI);
+    A.sh.rotation.x = lerp(-1.2 + Math.sin(p) * 0.3 * sp, -2.3, r) + act * 0.9;
+    A.sh.rotation.z = s * (0.2 + act * 0.6);
+    A.el.rotation.x = lerp(-0.5, -0.2, r); A.el.rotation.z = 0;
+  }
+}
+
+// ---------- The Mimic: wears the face of a monke (the player model) until you get close ----------
+function makeMimicBeast(own) {
+  const g = makeMonke(false);
+  const M = { type: 'mimic', g, root: g.root, mats: g.mats, j: {}, arms: [], isPM: true, revealed: 0 };
+  const dark = new THREE.MeshStandardMaterial({ color: 0x040304, roughness: 0.4 });
+  const gum = new THREE.MeshStandardMaterial({ color: 0x3a0608, roughness: 0.35, emissive: 0x120000 });
+  const face = M.face = new THREE.Group(); scene.add(face); face.visible = false;
+  for (const s of [-1, 1]) {
+    madd(face, ellip(0.034, 0.04, 0.014, 12, 8), dark, s * 0.046, 0.012, -0.122);
+    madd(face, new THREE.SphereGeometry(0.0055, 8, 6), EYE_M, s * 0.046, 0.016, -0.137);
+    const gl = glowSprite(0xffffff, 0.06, 0.9); gl.position.set(s * 0.046, 0.016, -0.14); face.add(gl);
+  }
+  madd(face, ellip(0.036, 0.08, 0.016, 14, 10), gum, 0, -0.075, -0.124);
+  madd(face, ellip(0.028, 0.07, 0.01, 12, 8), dark, 0, -0.075, -0.134);
+  const up = new V3(0, 1, 0), d = new V3(), rt = mulberry(91);
+  for (let k = 0; k < 18; k++) {
+    const a = (k / 18) * TAU, tu = new THREE.Mesh(TOOTH_G, TOOTH_M), x = Math.cos(a) * 0.03, y = -0.075 + Math.sin(a) * 0.072;
+    tu.position.set(x, y, -0.136); d.set(-Math.cos(a), -Math.sin(a) * 0.55, -0.2).normalize(); tu.quaternion.setFromUnitVectors(up, d); tu.scale.set(0.5, 0.35 + rt() * 0.4, 0.5); face.add(tu);
+  }
+  madd(face, tubeGeo([[0, -0.13, -0.135], [0.012, -0.2, -0.165], [-0.01, -0.27, -0.15], [0.006, -0.31, -0.14]], [0.016, 0.014, 0.01, 0.004], 8, 12), gum);
+  M.faceMats = [dark, gum];
+  // needle claws that slide out of its hands when it drops the act
+  M.claws = [g.handL, g.handR].map((hg) => { const c = new THREE.Group(); for (let f = 0; f < 3; f++) madd(c, tubeGeo([[(f - 1) * 0.02, 0, -0.03], [(f - 1) * 0.03, -0.01, -0.12], [(f - 1) * 0.035, -0.03, -0.2]], [0.006, 0.004, 0.0005], 5, 6), dark); c.visible = false; hg.add(c); return c; });
+  return M;
+}
+function removeMimicBeast(M) { removeMonke(M.g); scene.remove(M.face); }
+const MIMIC_DARK = new THREE.Color(0.03, 0.025, 0.03), MIMIC_CHEST = new THREE.Color(0.12, 0.02, 0.02);
+// reveal: 0 = looks like a monke of color col, 1 = the thing underneath
+function setMimicLook(M, reveal, col) {
+  if (M.revealed === reveal && M.col === col) return;
+  M.revealed = reveal; M.col = col;
+  if (reveal) { M.g.pm.fur.color.copy(MIMIC_DARK); M.g.pm.chest.color.copy(MIMIC_CHEST); M.g.pm.face.color.setRGB(0.08, 0.06, 0.06); }
+  else { setColor(M.g, col); M.g.pm.face.color.set(0xffffff); }
+  M.face.visible = !!reveal; for (const c of M.claws) c.visible = !!reveal;
+}
+function poseMimicFace(M, hp, hq) { M.face.position.copy(hp); M.face.quaternion.copy(hq); }
+
+// ---------- Porcelain: a cracked doll that only moves when nobody is looking ----------
+function makePorcelain() {
+  const porc = dynMat({ map: MTEX.porc, roughness: 0.14, metalness: 0, color: 0xffffff });
+  const joint = dynMat({ map: MTEX.porc, roughness: 0.3, color: 0xcfc6b8 });
+  const face = dynMat({ map: MTEX.porcFace, roughness: 0.12, color: 0xffffff });
+  const dark = dynMat({ color: 0x060404, roughness: 1 });
+  const M = { type: 'porcelain', root: new THREE.Group(), mats: [porc, joint, face, dark], j: {}, arms: [], pose: -1 };
+  const J = M.j;
+  J.hips = mgrp(M.root, 0, 0.98, 0);
+  madd(J.hips, ellip(0.14, 0.09, 0.1, 20, 12), porc);
+  for (const s of [-1, 1]) {
+    const th = J['th' + s] = mgrp(J.hips, s * 0.09, -0.05, 0);
+    madd(th, new THREE.SphereGeometry(0.05, 12, 10), joint);
+    madd(th, limbGeo(0.44, 0.064, 0.046, 0.006, 12), porc);
+    const kn = J['kn' + s] = mgrp(th, 0, -0.44, 0);
+    madd(kn, new THREE.SphereGeometry(0.04, 12, 10), joint);
+    madd(kn, limbGeo(0.44, 0.045, 0.031, 0.004, 12), porc);
+    const an = J['an' + s] = mgrp(kn, 0, -0.44, 0);
+    madd(an, new THREE.SphereGeometry(0.032, 10, 8), joint);
+    madd(an, ellip(0.042, 0.03, 0.11, 12, 8), porc, 0, -0.036, 0.05);
+  }
+  J.spine = mgrp(J.hips, 0, 0.05, 0);
+  madd(J.spine, new THREE.SphereGeometry(0.075, 14, 10), joint, 0, 0.02, 0);
+  const prof = [[0, 0], [0.1, 0.03], [0.095, 0.1], [0.11, 0.22], [0.15, 0.36], [0.16, 0.45], [0.13, 0.52], [0.06, 0.56], [0, 0.57]].map(([r, y]) => new THREE.Vector2(r, y));
+  const tor = new THREE.LatheGeometry(prof, 26); tor.scale(1.15, 1, 0.74);
+  J.chest = mgrp(J.spine, 0, 0.05, 0); madd(J.chest, tor, porc);
+  J.neck = mgrp(J.chest, 0, 0.56, 0);
+  madd(J.neck, new THREE.CylinderGeometry(0.028, 0.034, 0.1, 12).translate(0, 0.05, 0), porc);
+  J.head = mgrp(J.neck, 0, 0.1, 0);
+  madd(J.head, new THREE.SphereGeometry(0.03, 10, 8), joint, 0, 0, 0);
+  const hg = new THREE.SphereGeometry(1, 40, 28); { const p = hg.attributes.position; for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) * 0.085, p.getY(i) * 0.115, p.getZ(i) * 0.095 * (p.getZ(i) > 0 && p.getY(i) < 0 ? 1 - p.getY(i) * 0.15 : 1)); hg.computeVertexNormals(); }
+  madd(J.head, hg, face, 0, 0.11, 0);
+  madd(J.head, ellip(0.018, 0.022, 0.008, 8, 6), dark, -0.07, 0.17, 0.03, 0, -1.0, 0);
+  for (const s of [-1, 1]) {
+    M.arms.push(mkArm(J.chest, s, s * 0.17, 0.47, 0, 0.3, 0.27, [0.036, 0.029, 0.023], porc, joint, (ha) => {
+      madd(ha, new THREE.SphereGeometry(0.027, 10, 8), joint);
+      madd(ha, ellip(0.032, 0.048, 0.014, 10, 8), porc, 0, -0.05, 0);
+      for (let f = 0; f < 4; f++) { const o = (f - 1.5) * 0.016; madd(ha, tubeGeo([[o, -0.085, 0], [o * 1.1, -0.12, 0.008], [o * 1.15, -0.155, 0.02]], [0.0075, 0.0065, 0.005], 6, 6), porc); }
+      madd(ha, tubeGeo([[-s * 0.025, -0.06, 0.008], [-s * 0.04, -0.09, 0.02], [-s * 0.045, -0.11, 0.03]], [0.008, 0.007, 0.005], 6, 6), porc);
+    }));
+  }
+  mergeModel(M.root);
+  return M;
+}
+// creepy held poses (it never animates in front of you: it snaps to a new pose while unseen)
+const PORC_POSES = [
+  { sh: [[-1.45, 0.12], [-1.5, -0.1]], el: [-0.15, -0.1], head: [0.1, 0, 0.35], spine: 0.12, legs: [0.15, -0.2] },
+  { sh: [[0.1, 0.1], [-2.6, -0.2]], el: [0, -0.4], head: [0, 0.3, 1.25], spine: 0.05, legs: [0, 0] },
+  { sh: [[-0.9, 0.3], [-0.9, -0.3]], el: [-1.6, -1.6], head: [0.45, 0, -0.2], spine: 0.55, legs: [-0.6, -0.6] },
+  { sh: [[-2.9, 0.4], [-2.9, -0.4]], el: [-0.2, -0.2], head: [-0.4, 0, 0.1], spine: -0.08, legs: [0.05, 0.05] },
+  { sh: [[-1.2, 0.5], [0.2, -0.05]], el: [-2.0, 0], head: [0.2, -0.6, 0.5], spine: 0.25, legs: [0.3, -0.1] },
+  { sh: [[-0.2, 1.2], [-0.2, -1.2]], el: [0, 0], head: [0, 0, -0.8], spine: 0, legs: [0, 0] },
+];
+function animPorcelain(M, a, dt, t) {
+  const J = M.j, pi = ((a.pose | 0) % PORC_POSES.length + PORC_POSES.length) % PORC_POSES.length, P0 = PORC_POSES[pi];
+  if (a.frozenPose && M.pose === pi) return;
+  M.pose = pi;
+  J.spine.rotation.set(P0.spine, 0, 0);
+  J.head.rotation.set(P0.head[0], P0.head[1], P0.head[2]);
+  M.arms.forEach((A, i) => { A.sh.rotation.set(P0.sh[i][0], 0, P0.sh[i][1]); A.el.rotation.set(P0.el[i], 0, 0); });
+  for (const s of [-1, 1]) { const k = s < 0 ? 0 : 1; J['th' + s].rotation.x = P0.legs[k]; J['kn' + s].rotation.x = Math.max(0, -P0.legs[k]) * 1.6; J['an' + s].rotation.x = -Math.max(0, -P0.legs[k]) * 0.7; }
+  J.hips.position.y = 0.98 - Math.max(0, -Math.min(P0.legs[0], P0.legs[1])) * 0.22;
+}
+
+// ---------- The Weaver: a spider the size of a car with a skull on its back; leaves webs ----------
+function makeWeaver() {
+  const chit = dynMat({ map: MTEX.chitin, normalMap: MTEX.nrm, roughness: 0.24, metalness: 0.12, color: 0x9a82b0 });
+  const abd = dynMat({ map: MTEX.weav, roughness: 0.32, metalness: 0.05, color: 0xffffff });
+  const hair = dynMat({ color: 0x241a2a, roughness: 0.85 });
+  const eyeBlack = new THREE.MeshStandardMaterial({ color: 0x060406, roughness: 0.05, metalness: 0.3 });
+  const M = { type: 'weaver', root: new THREE.Group(), mats: [chit, abd, hair], j: {}, legs: [], arms: [], fangs: [] };
+  const J = M.j;
+  J.body = mgrp(M.root, 0, 0.52, 0);
+  madd(J.body, ellip(0.23, 0.14, 0.27, 20, 14, 0.04, 61), chit, 0, 0, 0.1);
+  J.abd = mgrp(J.body, 0, 0.06, -0.12);
+  const ab = new THREE.SphereGeometry(1, 28, 20); ab.rotateX(-Math.PI / 2);
+  { const p = ab.attributes.position; for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) * 0.36, p.getY(i) * 0.3, p.getZ(i) * 0.46); ab.computeVertexNormals(); }
+  madd(J.abd, ab, abd, 0, 0.14, -0.42, -0.32, 0, 0);
+  for (const s of [-1, 0, 1]) madd(J.abd, new THREE.ConeGeometry(0.025, 0.08, 6), chit, s * 0.03, 0.0, -0.86, -2.0, 0, 0);
+  J.head = mgrp(J.body, 0, 0.02, 0.35);
+  madd(J.head, ellip(0.14, 0.1, 0.1, 16, 10, 0.03, 62), chit);
+  const EYES = [[-0.05, 0.05, 0.08, 0.042], [0.05, 0.05, 0.08, 0.042], [-0.1, 0.07, 0.05, 0.022], [0.1, 0.07, 0.05, 0.022], [-0.03, 0.1, 0.06, 0.02], [0.03, 0.1, 0.06, 0.02], [-0.075, 0.1, 0.02, 0.016], [0.075, 0.1, 0.02, 0.016]];
+  for (const [x, y, z, r] of EYES) { madd(J.head, new THREE.SphereGeometry(r, 12, 8), eyeBlack, x, y, z); madd(J.head, new THREE.SphereGeometry(r * 0.5, 8, 6), EYE_RED, x + r * 0.15, y + r * 0.2, z + r * 0.62); }
+  const gl = glowSprite(0xff2a20, 0.34, 0.6); gl.position.set(0, 0.07, 0.13); J.head.add(gl);
+  for (const s of [-1, 1]) {
+    const f = mgrp(J.head, s * 0.045, -0.06, 0.07);
+    madd(f, tubeGeo([[0, 0, 0], [s * 0.015, -0.06, 0.03], [s * 0.0, -0.13, 0.03], [-s * 0.02, -0.17, 0.0]], [0.032, 0.026, 0.012, 0.002], 8, 10), chit);
+    M.fangs.push(f);
+    // pedipalps: the little arms by its mouth (a player's hands drive these)
+    M.arms.push(mkArm(J.head, s, s * 0.09, -0.03, 0.04, 0.26, 0.24, [0.026, 0.02, 0.014], chit, null, (ha) => { madd(ha, new THREE.ConeGeometry(0.014, 0.07, 6).translate(0, -0.035, 0).rotateX(Math.PI), chit); }));
+  }
+  const ANG = [0.62, 0.22, -0.22, -0.62], up = new V3(0, 1, 0);
+  for (const s of [-1, 1]) for (let i = 0; i < 4; i++) {
+    const a = ANG[i], hip = mgrp(J.body, s * 0.17, -0.01, 0.12 + (1.5 - i) * 0.07);
+    hip.rotation.y = s > 0 ? -a : Math.PI + a;
+    const fe = mgrp(hip);
+    madd(fe, tubeGeo([[0, 0, 0], [0.28, 0.05, 0], [0.56, 0, 0]], [0.04, 0.032, 0.026], 8, 10), chit);
+    const ti = mgrp(fe, 0.56, 0, 0);
+    madd(ti, new THREE.SphereGeometry(0.03, 8, 6), chit);
+    madd(ti, tubeGeo([[0, 0, 0], [0.32, -0.02, 0], [0.64, 0, 0]], [0.026, 0.02, 0.013], 8, 10), chit);
+    const ta = mgrp(ti, 0.64, 0, 0);
+    madd(ta, tubeGeo([[0, 0, 0], [0.13, 0.004, 0], [0.26, 0, 0]], [0.013, 0.009, 0.0015], 6, 8), chit);
+    const rh = mulberry(700 + i + (s > 0 ? 10 : 0));
+    for (let k = 0; k < 7; k++) { const hm = new THREE.Mesh(new THREE.ConeGeometry(0.005, 0.05, 4), hair); const x = 0.05 + rh() * 0.55; hm.position.set(x, 0.025, (rh() - 0.5) * 0.03); hm.quaternion.setFromUnitVectors(up, new V3(0.4, 1, (rh() - 0.5)).normalize()); (k < 4 ? fe : ti).add(hm); }
+    M.legs.push({ s, i, a, hip, fe, ti, ta });
+  }
+  mergeModel(M.root);
+  return M;
+}
+function animWeaver(M, a, dt, t) {
+  const J = M.j, sp = clamp(a.speed / 5, 0, 1), ph = a.ph, act = a.act || 0;
+  J.body.position.y = 0.52 + Math.sin(ph * 2) * 0.025 * sp - (a.crouch || 0) * 0.18 + act * 0.1;
+  J.body.rotation.x = -act * 0.45 - (a.rear || 0) * 0.4;
+  J.body.rotation.z = Math.sin(ph) * 0.05 * sp;
+  J.abd.rotation.x = Math.sin(t * 1.6) * 0.04 + act * 0.25;
+  for (const L of M.legs) {
+    const grp = (L.i % 2 === 0) === (L.s > 0) ? 0 : Math.PI, p = ph + grp, sw = Math.sin(p), lift = Math.max(0, Math.cos(p)) * (0.3 + sp);
+    L.hip.rotation.y = (L.s > 0 ? -L.a : Math.PI + L.a) + L.s * sw * 0.3 * (0.2 + sp);
+    const front = L.i === 0 ? act * 0.9 : 0;
+    L.fe.rotation.z = 0.72 + lift * 0.35 + front + (a.crouch || 0) * 0.2;
+    L.ti.rotation.z = -1.95 - lift * 0.15 + front * 0.6;
+    L.ta.rotation.z = -0.45 + front * 0.4;
+  }
+  for (const f of M.fangs) f.rotation.x = Math.sin(t * 11) * 0.12 * (0.3 + (a.jaw || 0)) + (a.jaw || 0) * 0.35;
+  for (const A of M.arms) { const s = A.s; A.sh.rotation.x = -0.9 + Math.sin(t * 6 + s) * 0.15 - (a.reach || 0) * 0.7; A.sh.rotation.z = s * 0.25; A.el.rotation.x = -0.6; }
+  J.head.rotation.set(-(a.rear || 0) * 0.2 + Math.sin(t * 1.1) * 0.05, (a.look || 0) * 0.4, 0);
+}
+
+// ---------- The Watcher: tall, slow, its head is a cluster of eyes; when it looks, everything knows ----------
+const EYE_GEO = (() => {
+  const sc = new THREE.SphereGeometry(1, 16, 12), pu = new THREE.SphereGeometry(1.02, 14, 4, 0, TAU, 0, 0.12); pu.rotateX(Math.PI / 2); pu.scale(0.45, 1, 1);
+  const col = (g, c) => { const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set(c, i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); };
+  col(sc, [0.9, 0.74, 0.66]); col(pu, [0.005, 0.004, 0.004]);
+  return mergeGeometries([sc, pu].map((g) => { g.deleteAttribute('uv'); return g; }), false);
+})();
+const IRIS_GEO = (() => { const g = new THREE.SphereGeometry(1.012, 18, 3, 0, TAU, 0.0, 0.36); g.rotateX(Math.PI / 2); return g; })();
+const LID_GEO = (() => { const g = new THREE.TorusGeometry(1.0, 0.32, 8, 16); g.translate(0, 0, 0.42); return g; })();
+function makeWatcher() {
+  const skin = dynMat({ map: MTEX.pale, normalMap: MTEX.nrm, roughness: 0.46, metalness: 0, color: 0xd6c2b8 });
+  const dark = dynMat({ color: 0x24161a, roughness: 0.6 });
+  const ball = dynMat({ vertexColors: true, roughness: 0.12, metalness: 0 });
+  const M = { type: 'watcher', root: new THREE.Group(), mats: [skin, dark, ball], j: {}, arms: [], eyes: [], blink: [] };
+  const J = M.j;
+  J.hips = mgrp(M.root, 0, 1.15, 0);
+  madd(J.hips, ellip(0.15, 0.1, 0.12, 16, 10, 0.04, 7), skin);
+  for (const s of [-1, 1]) {
+    const th = J['th' + s] = mgrp(J.hips, s * 0.1, -0.03, 0);
+    madd(th, limbGeo(0.56, 0.07, 0.048, 0.02), skin);
+    const kn = J['kn' + s] = mgrp(th, 0, -0.56, 0);
+    madd(kn, new THREE.SphereGeometry(0.05, 10, 8), skin);
+    madd(kn, limbGeo(0.54, 0.046, 0.032, -0.015), skin);
+    const an = J['an' + s] = mgrp(kn, 0, -0.54, 0);
+    madd(an, tubeGeo([[0, 0, -0.03], [0, -0.04, 0.08], [0, -0.05, 0.2]], [0.035, 0.03, 0.012], 8, 8), skin);
+  }
+  J.spine = mgrp(J.hips, 0, 0.05, 0);
+  const prof = [[0, 0], [0.11, 0.02], [0.09, 0.16], [0.11, 0.34], [0.16, 0.53], [0.17, 0.62], [0.12, 0.7], [0.05, 0.74], [0, 0.75]].map(([r, y]) => new THREE.Vector2(r, y));
+  const tor = new THREE.LatheGeometry(prof, 20); tor.scale(1.12, 1, 0.68);
+  J.chest = mgrp(J.spine, 0, 0, 0); madd(J.chest, tor, skin);
+  for (let i = 0; i < 9; i++) madd(J.chest, ellip(0.02, 0.022, 0.025, 6, 5), skin, 0, 0.08 + i * 0.07, -0.11);
+  J.neck = mgrp(J.chest, 0, 0.72, 0.01);
+  madd(J.neck, tubeGeo([[0, 0, 0], [0, 0.1, 0.02], [0, 0.18, 0.05]], [0.05, 0.04, 0.045], 8, 6), skin);
+  J.head = mgrp(J.neck, 0, 0.18, 0.05);
+  madd(J.head, ellip(0.17, 0.2, 0.16, 26, 20, 0.09, 71), skin, 0, 0.1, 0);
+  // the eyes: one instanced mesh for the eyeballs, one for the glowing irises (13 eyes, two draw calls)
+  const N = 13, inst = new THREE.InstancedMesh(EYE_GEO, ball, N), iris = new THREE.InstancedMesh(IRIS_GEO, EYE_GOLD, N), lids = new THREE.InstancedMesh(LID_GEO, skin, N);
+  inst.userData.keep = iris.userData.keep = lids.userData.keep = true; inst.frustumCulled = iris.frustumCulled = lids.frustumCulled = false;
+  const ga = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < N; i++) {
+    const y = 0.85 - (i / (N - 1)) * 1.45, r = Math.sqrt(Math.max(0, 1 - y * y)), th = i * ga, x = Math.cos(th) * r, z = Math.sin(th) * r;
+    const n = new V3(x, y, z < 0 ? -z * 0.6 + 0.4 : z).normalize();
+    const size = i === 6 ? 0.075 : 0.03 + ((i * 7) % 5) * 0.009;
+    const p = new V3(n.x * 0.17, 0.1 + n.y * 0.2, n.z * 0.16).addScaledVector(n, size * 0.15);
+    M.eyes.push({ p, n, size, blink: 0, t: Math.random() * 6 });
+  }
+  { const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), z = new V3(0, 0, 1); M.eyes.forEach((e, i) => { q.setFromUnitVectors(z, e.n); m4.compose(e.p, q, new V3(e.size, e.size, e.size)); lids.setMatrixAt(i, m4); }); }
+  J.head.add(inst, iris, lids); M.eyeInst = inst; M.irisInst = iris;
+  const eg = glowSprite(0xffc040, 0.55, 0.35); eg.position.set(0, 0.1, 0.18); J.head.add(eg); M.eyeGlow = eg;
+  for (const s of [-1, 1]) {
+    M.arms.push(mkArm(J.chest, s, s * 0.2, 0.64, 0, 0.62, 0.66, [0.05, 0.036, 0.028], skin, null, (ha) => {
+      madd(ha, ellip(0.045, 0.06, 0.022, 10, 8), skin, 0, -0.04, 0);
+      madd(ha, new THREE.SphereGeometry(0.016, 10, 8), EYE_GOLD, 0, -0.05, 0.02);
+      for (let f = 0; f < 5; f++) { const o = (f - 2) * 0.017; madd(ha, tubeGeo([[o, -0.08, 0], [o * 1.5, -0.2, 0.02], [o * 1.8, -0.31, 0.05]], [0.009, 0.007, 0.002], 6, 8), dark); }
+    }));
+  }
+  mergeModel(M.root);
+  return M;
+}
+const _we = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), s: new V3(), l: new V3(), w: new V3(), z: new V3(0, 0, 1), hq: new THREE.Quaternion() };
+function animWatcher(M, a, dt, t) {
+  const J = M.j, sp = clamp(a.speed / 3, 0, 1), ph = a.ph, act = a.act || 0, stride = 0.2 + sp * 0.4;
+  J.hips.position.y = 1.15 + Math.abs(Math.sin(ph)) * 0.04;
+  for (const s of [-1, 1]) {
+    const p = ph + (s > 0 ? Math.PI : 0), sw = Math.sin(p), lift = Math.max(0, Math.cos(p));
+    J['th' + s].rotation.x = -sw * stride; J['kn' + s].rotation.x = 0.1 + lift * 0.7 * (0.3 + sp); J['an' + s].rotation.x = -lift * 0.3;
+  }
+  J.spine.rotation.x = 0.28 + sp * 0.1 + Math.sin(t * 0.5) * 0.03;
+  J.neck.rotation.x = -0.2;
+  J.head.rotation.set(-0.15 + act * -0.2, (a.look || 0), Math.sin(t * 0.4) * 0.15);
+  for (const A of M.arms) {
+    const s = A.s, r = a.reach || 0, p = ph + (s > 0 ? 0 : Math.PI);
+    A.sh.rotation.x = lerp(0.05 + Math.sin(p) * 0.2 * sp, -1.3, r) - act * 0.3;
+    A.sh.rotation.z = s * (0.1 + act * 0.6); A.el.rotation.x = lerp(-0.15, -0.1, r); A.el.rotation.z = 0;
+  }
+  // every eye turns toward what it watches (a.target in world space, or straight ahead), blinking out of step
+  J.head.updateWorldMatrix(true, false); J.head.getWorldQuaternion(_we.hq).invert();
+  const tgt = a.target;
+  M.eyes.forEach((e, i) => {
+    e.t -= dt; if (e.t <= 0) { e.t = 2 + Math.random() * 5; e.blink = 0.16; } e.blink = Math.max(0, e.blink - dt);
+    if (tgt) { _we.w.copy(e.p); J.head.localToWorld(_we.w); _we.l.subVectors(tgt, _we.w).applyQuaternion(_we.hq).normalize(); }
+    else _we.l.copy(e.n).lerp(_we.z, 0.6).normalize();
+    _we.l.lerp(e.n, 0.25).normalize();
+    _we.q.setFromUnitVectors(_we.z, _we.l);
+    const k = e.size * (1 + act * 0.25), bl = e.blink > 0 ? 0.08 : 1;
+    _we.s.set(k, k * bl, k); _we.m.compose(e.p, _we.q, _we.s);
+    M.eyeInst.setMatrixAt(i, _we.m); M.irisInst.setMatrixAt(i, _we.m);
+  });
+  M.eyeInst.instanceMatrix.needsUpdate = true; M.irisInst.instanceMatrix.needsUpdate = true;
+  M.eyeGlow.material.opacity = 0.3 + act * 0.6 + Math.sin(t * 2) * 0.05;
+}
+
+// ---------- the roster: names, abilities, how each one plays ----------
+// reach: how close (m) the AI has to get to catch you; hand: catch radius around a player-monster's claws
+const MON = {
+  stalker: { name: 'The Stalker', short: 'STALKER', code: 'SPECIMEN 01', col: '#d8d2c8', vis: [1.0, 0.9, 0.85], ability: 'LUNGE', abDesc: 'Leap forward at a monke', cd: 5, speed: 1.15, reach: 1.0, hand: 0.42, hY: 1.9, tank: 0.48, scare: 0.34, blurb: 'Long arms. Hates flashlights.', make: () => makeStalker(), anim: (M, a, dt, t) => animStalker(M, a, dt, t) },
+  crawler: { name: 'The Crawler', short: 'CRAWLER', code: 'SPECIMEN 02', col: '#ff5a3a', vis: [1.0, 0.55, 0.45], ability: 'HIDE', abDesc: 'Curl up unseen, then pounce', cd: 2, speed: 1.2, reach: 0.75, hand: 0.4, hY: 0.5, tank: 0.55, scare: 0.42, blurb: 'Waits in vents and lockers.', make: () => makeCrawler(), anim: (M, a, dt, t) => animCrawler(M, a, dt, t) },
+  shade: { name: 'The Shade', short: 'SHADE', code: 'SPECIMEN 07', col: '#a47aff', vis: [0.75, 0.62, 1.0], ability: 'BLACKOUT', abDesc: 'Kill every light around you', cd: 25, speed: 1.12, reach: 1.0, hand: 0.42, hY: 2.0, tank: 0.5, scare: 0.36, blurb: 'Made of smoke. Lives in the dark.', make: makeShade, anim: animShade },
+  screecher: { name: 'The Screecher', short: 'SCREECHER', code: 'SPECIMEN 12', col: '#ff6a5a', vis: [1.0, 0.7, 0.6], ability: 'SHRIEK', abDesc: 'Scream that freezes monkes', cd: 14, speed: 1.1, reach: 1.0, hand: 0.42, hY: 1.45, tank: 0.6, scare: 0.4, blurb: 'Its scream stops your heart.', make: makeScreecher, anim: animScreecher },
+  mimic: { name: 'The Mimic', short: 'MIMIC', code: 'SPECIMEN 03', col: '#ff3a4a', vis: [1.0, 0.75, 0.75], ability: 'DISGUISE', abDesc: 'Look like a monke (or not)', cd: 3, speed: 1.1, reach: 0.9, hand: 0.4, hY: 0.62, tank: 0.9, scare: 0.3, blurb: 'Wears the face of a friend.', make: () => makeMimicBeast(), anim: null },
+  porcelain: { name: 'Porcelain', short: 'PORCELAIN', code: 'SPECIMEN 21', col: '#f4efe6', vis: [0.95, 0.95, 1.0], ability: 'SNAP', abDesc: 'Blink forward while unseen', cd: 6, speed: 1.6, reach: 0.9, hand: 0.42, hY: 1.6, tank: 0.58, scare: 0.32, blurb: 'Only moves when nobody looks.', make: makePorcelain, anim: animPorcelain },
+  weaver: { name: 'The Weaver', short: 'WEAVER', code: 'SPECIMEN 16', col: '#c070ff', vis: [0.85, 0.7, 1.0], ability: 'WEB', abDesc: 'Lay a web that traps monkes', cd: 5, speed: 1.12, reach: 1.0, hand: 0.45, hY: 0.6, tank: 0.42, scare: 0.42, blurb: 'Check the floor. Check the ceiling.', make: makeWeaver, anim: animWeaver },
+  watcher: { name: 'The Watcher', short: 'WATCHER', code: 'SPECIMEN 09', col: '#ffc83a', vis: [1.0, 0.92, 0.6], ability: 'SENSE', abDesc: 'See every monke through walls', cd: 20, speed: 1.08, reach: 1.15, hand: 0.45, hY: 2.1, tank: 0.46, scare: 0.46, blurb: 'It sees you. Every one of you.', make: makeWatcher, anim: animWatcher },
+};
+const monType = (i) => MON_KEYS[i] || 'stalker';
+const monIdx = (k) => Math.max(0, MON_KEYS.indexOf(k));
+// the joint a jump scare frames in front of your eyes
+function monFace(M) { return M.type === 'watcher' ? M.j.head : M.j.head; }
+function monAnim(M, a, dt, t) { const T = MON[M.type]; if (T && T.anim) T.anim(M, a, dt, t); }
+// arms for the older two (posable by IK when a player wears them)
+function stalkerArms(M) { if (!M.arms) M.arms = [-1, 1].map((s) => ({ sh: M.j['sh' + s], el: M.j['el' + s], ha: M.j['ha' + s], la: 0.62, lb: 0.64, s })); return M.arms; }
+function freeMon(M) {
+  if (!M) return;
+  if (M.isPM) { removeMimicBeast(M); return; }
+  M.root.removeFromParent();
+  M.root.traverse((o) => { if (o.geometry && o.geometry !== TOOTH_G && o.geometry !== EYE_GEO && o.geometry !== IRIS_GEO && o.geometry !== LID_GEO) o.geometry.dispose(); if (o.skeleton) o.skeleton.dispose(); });
+}
+
+// ---------- claws: what your hands become (first person) ----------
+// built in the hand frame used everywhere: fingers along -Z, back of the hand +Y
+const CLAW_STYLE = {
+  stalker: { skin: () => dynMat({ map: MTEX.pale, normalMap: MTEX.nrm, roughness: 0.42, color: 0xd8d2c8 }), nail: 0x1a0e10, n: 3, len: 0.3, r: 0.012, arm: 0.04, glow: 0xffe6c8 },
+  crawler: { skin: () => dynMat({ map: MTEX.chitin, normalMap: MTEX.nrm, roughness: 0.28, metalness: 0.15 }), nail: 0x2a1410, n: 2, len: 0.26, r: 0.018, arm: 0.035, glow: 0xff5030, hook: 1 },
+  shade: { skin: () => dynMat({ color: 0x0c0a12, roughness: 0.85 }, 'std', rimHook('shadeclaw', 0x6a3cc8, 2.4, 1.1)), nail: 0x050407, n: 4, len: 0.32, r: 0.008, arm: 0.03, glow: 0xa47aff, smoke: 1 },
+  screecher: { skin: () => dynMat({ map: MTEX.pale, normalMap: MTEX.nrm, roughness: 0.36, color: 0xa4b498 }), nail: 0x5c1418, n: 4, len: 0.2, r: 0.01, arm: 0.032, glow: 0xff5040 },
+  porcelain: { skin: () => dynMat({ map: MTEX.porc, roughness: 0.14, color: 0xffffff }), nail: 0xcfc6b8, n: 4, len: 0.13, r: 0.0075, arm: 0.028, glow: 0xffffff, doll: 1 },
+  weaver: { skin: () => dynMat({ map: MTEX.chitin, normalMap: MTEX.nrm, roughness: 0.24, metalness: 0.12, color: 0x9a82b0 }), nail: 0x120a14, n: 2, len: 0.3, r: 0.014, arm: 0.03, glow: 0xc070ff, hook: 1 },
+  watcher: { skin: () => dynMat({ map: MTEX.pale, normalMap: MTEX.nrm, roughness: 0.46, color: 0xd6c2b8 }), nail: 0x24161a, n: 5, len: 0.26, r: 0.008, arm: 0.034, glow: 0xffc83a, eye: 1 },
+};
+function makeClaw(type, side) {
+  const C = CLAW_STYLE[type]; if (!C) return null;
+  const g = new THREE.Group(), skin = C.skin(), nail = new THREE.MeshStandardMaterial({ color: C.nail, roughness: 0.3, emissive: C.glow, emissiveIntensity: 0 });
+  const s = side ? 1 : -1, fingers = [];
+  madd(g, tubeGeo([[0, -0.005, 0.3], [0, 0.0, 0.14], [0, 0.004, 0.02]], [C.arm * 0.85, C.arm, C.arm * 0.9], 10, 10), skin);
+  madd(g, ellip(C.arm * 1.15, C.arm * 0.6, C.arm * 1.4, 12, 8), skin, 0, 0, -0.02);
+  for (let i = 0; i < C.n; i++) {
+    const f = C.n > 1 ? i / (C.n - 1) - 0.5 : 0, fg = mgrp(g, f * C.arm * 1.8, 0, -0.04);
+    fg.rotation.y = -f * 0.35;
+    const L = C.len * (i === 0 && C.n > 3 ? 0.75 : 1) * (C.doll ? 1 : 1 - Math.abs(f) * 0.25);
+    madd(fg, tubeGeo([[0, 0, 0], [0, -0.006, -L * 0.5], [0, -0.025 - (C.hook ? 0.02 : 0), -L * (C.hook ? 0.9 : 1)]], [C.r, C.r * 0.8, C.r * 0.25], 7, 10), skin);
+    const tip = madd(fg, new THREE.ConeGeometry(C.r * 0.9, C.r * 6, 6), nail, 0, -0.03 - (C.hook ? 0.035 : 0), -L - C.r * 2, -Math.PI / 2 - (C.hook ? 0.6 : 0.15), 0, 0);
+    if (C.doll) { madd(fg, new THREE.SphereGeometry(C.r * 1.4, 8, 6), skin); tip.visible = false; }
+    fingers.push(fg);
+  }
+  if (C.n > 3 || C.doll) { const th = mgrp(g, -s * C.arm * 1.3, -0.005, -0.01); th.rotation.y = s * 0.9; madd(th, tubeGeo([[0, 0, 0], [0, -0.004, -0.05], [0, -0.012, -0.09]], [C.r, C.r * 0.8, C.r * 0.3], 6, 8), skin); fingers.push(th); }
+  if (C.eye) madd(g, new THREE.SphereGeometry(0.014, 10, 8), EYE_GOLD, 0, -C.arm * 0.6, -0.02);
+  if (C.smoke) { const sm = madd(g, ellip(C.arm * 2.2, C.arm * 2.0, 0.2, 12, 8), SMOKE_M, 0, 0, 0.14); sm.renderOrder = 3; }
+  g.traverse((o) => { o.frustumCulled = false; });
+  return { g, fingers, skin, nail, mats: [skin] };
+}
+// fingers curl with trigger / grip (fc 0..1 per finger group)
+function poseClaw(c, fc, k) {
+  c.fingers.forEach((f, i) => { const v = i === c.fingers.length - 1 && c.fingers.length > 3 ? fc[2] : i < 2 ? fc[0] : fc[1]; f.rotation.x = -(0.15 + clamp(v, 0, 1) * 0.9) * k; });
+}
+// ---------- specimen AI (runs on the host) + bot monkes to hunt when someone plays a monster ----------
+const _a1 = new V3(), _a2 = new V3(), _a3 = new V3();
+function seeBest(m, pls, rangeFn) {
+  let best = null, bd = 1e9;
+  for (const p of pls) { if (canSee(m, p, rangeFn(p))) { const d = Math.hypot(p.pos.x - m.pos.x, p.pos.z - m.pos.z); if (d < bd) { bd = d; best = p; } } }
+  return best ? { p: best, d: bd } : null;
+}
+function nearestPl(m, pls) { let best = null, bd = 1e9; for (const p of pls) { const d = Math.hypot(p.pos.x - m.pos.x, p.pos.z - m.pos.z); if (d < bd) { bd = d; best = p; } } return best ? { p: best, d: bd } : null; }
+// is this player looking at a point (inside ~cone, nothing in between)?
+function lookingAt(p, pt, cosMin, maxD) {
+  _a1.subVectors(pt, p.pos); const d = _a1.length(); if (d > maxD) return false;
+  _a1.multiplyScalar(1 / Math.max(d, 0.01)); if (_a1.dot(p.dir) < cosMin) return false;
+  return rayHit(p.pos, pt, 0.04) < 0;
+}
+function patrol(m, dt, pls, speed, hearR = 11) {
+  if (!m.path.length) {
+    if (m.cd > 0) return;
+    let goal = null;
+    if (hearR > 0) for (const p of pls) if (p.pos.distanceTo(m.pos) < hearR && Math.random() < 0.6) { goal = nearestNode(p.pos, false); break; }
+    if (!goal) goal = randomNode(false, m.pos, 8);
+    m.path = findPath(nearestNode(m.pos, false), goal, false); m.cd = 1.5 + Math.random() * 3;
+  }
+  if (followPath(m, speed * (SIM.power ? 1.15 : 1), dt, (MON[m.type] || MON.stalker).hY * 0.8, 0.3)) m.cd = 1 + Math.random() * 2.5;
+}
+function startSearch(m) { m.st = 2; m.t = 0; const a = nearestNode(m.pos, false), b = nearestNode(m.seen, false); m.path = findPath(a, b, false); m.path.push(m.seen.clone()); }
+function goTo(m, target) { m.path = findPath(nearestNode(m.pos, false), nearestNode(target, false), false); m.path.push(_a3.set(target.x, 0, target.z).clone()); }
+function chaseTo(m, p, speed, dt) {
+  // straight at them when in sight, otherwise along the corridors
+  _a1.set(m.pos.x, 1.0, m.pos.z); _a2.set(p.pos.x, 1.0, p.pos.z);
+  if (Math.hypot(p.pos.x - m.pos.x, p.pos.z - m.pos.z) < 3 || rayHit(_a1, _a2, 0.25) < 0) { m.path = []; steer(m, p.pos, speed, dt, 1.0, 0.3); return; }
+  m.repath = (m.repath || 0) - dt; if (!m.path.length || m.repath <= 0) { m.repath = 0.8; goTo(m, p.pos); }
+  followPath(m, speed, dt, 1.0, 0.3);
+}
+function litBy(m, pls, maxD) {
+  _a2.set(m.pos.x, (MON[m.type] || MON.stalker).hY * 0.8, m.pos.z);
+  for (const p of pls) { if (!p.light) continue; if (lookingAt(p, _a2, 0.94, maxD)) return true; }
+  return false;
+}
+
+// The Shade: drifts in the dark; when it sees you it kills every light nearby and comes fast
+function simShade(m, dt, pls) {
+  m.t += dt; m.cd -= dt; m.speed = 0; m.slow = Math.max(0, m.slow - dt); m.abT = Math.max(0, (m.abT || 0) - dt);
+  const dark = m.abT > 0;
+  if (!dark && litBy(m, pls, 9)) { if (m.slow <= 0) m.twitch = 1; m.slow = 0.6; }
+  const s = seeBest(m, pls, (p) => (p.light && !dark ? 20 : 13));
+  if (s) {
+    if (m.cd <= 0 && s.d < 15) { m.cd = 24; m.abT = 8; m.ev++; SIM.bo.push({ x: m.pos.x, z: m.pos.z, r: 13, t: 8 }); if (SIM.bo.length > 3) SIM.bo.shift(); }
+    if (m.st !== 1) m.roar = 1;
+    m.st = 1; m.tgt = s.p.id; m.seen = s.p.pos.clone(); m.t = 0; m.path = [];
+    steer(m, s.p.pos, (dark ? 4.1 : 3.3) * (m.slow > 0 ? 0.5 : 1) * (SIM.power ? 1.1 : 1), dt, 1.8, 0.3);
+    return;
+  }
+  if (m.st === 1) startSearch(m);
+  if (m.st === 2) { if (followPath(m, 2.4, dt, 1.8, 0.3) && m.t > 6) { m.st = 0; m.path = []; } return; }
+  patrol(m, dt, pls, 1.3);
+}
+// The Screecher: stops, rears up, SHRIEKS (everyone in earshot is frozen), then runs you down
+function simScreecher(m, dt, pls) {
+  m.t += dt; m.cd -= dt; m.speed = 0; m.chase = Math.max(0, (m.chase || 0) - dt);
+  if (m.st === 3) {
+    m.wind -= dt;
+    const p = pls.find((q) => q.id === m.tgt); if (p) m.yaw = lerpAngle(m.yaw, Math.atan2(p.pos.x - m.pos.x, p.pos.z - m.pos.z), 1 - Math.exp(-dt * 8));
+    if (m.wind <= 0) { m.ev++; m.st = 1; m.chase = 4; shriekBots(m.pos, 13); }
+    return;
+  }
+  const s = seeBest(m, pls, (p) => (p.light ? 18 : 14));
+  if (s) {
+    if (m.cd <= 0 && s.d > 3 && s.d < 13) { m.st = 3; m.wind = 0.9; m.cd = 13; m.tgt = s.p.id; return; }
+    if (m.st !== 1) m.roar = 1;
+    m.st = 1; m.tgt = s.p.id; m.seen = s.p.pos.clone(); m.t = 0; m.path = [];
+    steer(m, s.p.pos, (m.chase > 0 ? 4.5 : 3.4) * (SIM.power ? 1.1 : 1), dt, 1.4, 0.3);
+    return;
+  }
+  if (m.st === 1) startSearch(m);
+  if (m.st === 2) { if (followPath(m, 2.6, dt, 1.4, 0.3) && m.t > 5) { m.st = 0; m.path = []; } return; }
+  patrol(m, dt, pls, 1.5);
+}
+// The Mimic: looks like another monke, wanders up to you like a friend, then shows its face
+const MIMIC_NAMES = ['MONKE', 'BANANAS', 'GORILLA', 'CHIMP', 'KONG', 'BUBBLES', 'MANGO', 'COCO', 'TOBY', 'JUNGLE', 'LEMUR', 'PEANUT'];
+function mimicDisguise(m) {
+  const real = roomPlayers().map((p) => p.name);
+  m.p1 = real.length && Math.random() < 0.5 ? real[Math.floor(Math.random() * real.length)] : MIMIC_NAMES[Math.floor(Math.random() * MIMIC_NAMES.length)] + (10 + Math.floor(Math.random() * 90));
+  m.p2 = Math.floor(Math.random() * 1000);
+}
+function simMimic(m, dt, pls) {
+  m.t += dt; m.cd -= dt; m.speed = 0;
+  if (!m.p1) mimicDisguise(m);
+  if (m.st === 0) {
+    const n = nearestPl(m, pls);
+    if (n && n.d < 3.0) { m.st = 1; m.t = 0; m.tgt = n.p.id; m.ev++; m.path = []; return; }
+    _a3.set(m.pos.x, 0.6, m.pos.z);
+    if (n && n.p.light && lookingAt(n.p, _a3, 0.96, 8)) { m.lit = (m.lit || 0) + dt; if (m.lit > 0.8) { m.st = 1; m.t = 0; m.tgt = n.p.id; m.ev++; m.path = []; return; } } else m.lit = 0;
+    if (n && n.d < 14 && canSee(m, n.p, 14)) { m.path = []; if (n.d > 3.4) steer(m, n.p.pos, 1.8, dt, 0.5, 0.25); else m.yaw = lerpAngle(m.yaw, Math.atan2(n.p.pos.x - m.pos.x, n.p.pos.z - m.pos.z), 1 - Math.exp(-dt * 4)); return; }
+    patrol(m, dt, pls, 2.2, 0);
+    return;
+  }
+  if (m.st === 1) { if (m.t > 0.65) { m.st = 2; m.t = 0; } return; }
+  if (m.st === 2) {
+    const s = seeBest(m, pls, () => 16);
+    if (s) { m.tgt = s.p.id; m.seen = s.p.pos.clone(); m.lost = 0; m.path = []; steer(m, s.p.pos, 4.4 * (SIM.power ? 1.1 : 1), dt, 0.5, 0.25); }
+    else { m.lost = (m.lost || 0) + dt; if (m.seen) steer(m, m.seen, 3.2, dt, 0.5, 0.25); }
+    if (m.t > 10 || m.lost > 3) { m.st = 3; m.t = 0; }
+    return;
+  }
+  if (m.t > 2.5) { m.st = 0; m.t = 0; mimicDisguise(m); }
+  patrol(m, dt, pls, 2.4, 0);
+}
+// Porcelain: frozen while anyone looks at it; the moment nobody does, it comes for the nearest monke
+function porcWatched(m, pls) {
+  _a3.set(m.pos.x, 1.3, m.pos.z);
+  for (const p of pls) if (lookingAt(p, _a3, 0.72, p.light ? 26 : 8)) return true;
+  return false;
+}
+function simPorcelain(m, dt, pls) {
+  m.t += dt; m.cd -= dt; m.speed = 0;
+  if (porcWatched(m, pls)) { m.p2 = 1; m.unseen = 0; return; }
+  if (m.p2) { m.p2 = 0; m.p1 = (m.p1 + 1 + Math.floor(Math.random() * (PORC_POSES.length - 1))) % PORC_POSES.length; }
+  m.unseen = (m.unseen || 0) + dt;
+  const n = nearestPl(m, pls);
+  if (!n || n.d > 40) { patrol(m, dt, pls, 2.4, 0); return; }
+  m.st = 1; m.tgt = n.p.id;
+  const sp = 5.0 * (SIM.power ? 1.15 : 1);
+  chaseTo(m, n.p, sp, dt);
+  // skip ahead now and then (you only hear it: a crack, and it's closer)
+  if (m.cd <= 0 && m.unseen > 1.2 && n.d > 7) {
+    m.cd = 4 + Math.random() * 2; m.ev++;
+    _a1.set(n.p.pos.x - m.pos.x, 0, n.p.pos.z - m.pos.z).normalize();
+    const to = _a2.set(m.pos.x + _a1.x * 3.5, 1.0, m.pos.z + _a1.z * 3.5); _a3.set(m.pos.x, 1.0, m.pos.z);
+    if (rayHit(_a3, to, 0.3) < 0) { m.pos.x = to.x; m.pos.z = to.z; }
+  }
+}
+// The Weaver: leaves webs where you're about to walk; whoever gets stuck, it comes for
+function webSpotNear(pos) {
+  const keys = Object.keys(LAB.nav.nodes).filter((k) => !/^v[A-Z]/.test(k));
+  const opts = [];
+  for (const k of keys) {
+    const n = LAB.nav.nodes[k], d = Math.hypot(n[0] - pos.x, n[1] - pos.z);
+    if (d < 3 || d > 10) continue;
+    if (SIM.webs.some((w) => Math.hypot(w.x - n[0], w.z - n[1]) < 3)) continue;
+    opts.push(n);
+  }
+  if (!opts.length) return null;
+  const n = opts[Math.floor(Math.random() * opts.length)];
+  return { x: n[0] + (Math.random() - 0.5) * 0.8, z: n[1] + (Math.random() - 0.5) * 0.8 };
+}
+function simWeaver(m, dt, pls) {
+  m.t += dt; m.cd -= dt; m.speed = 0;
+  if (m.cd <= 0 && pls.length) {
+    m.cd = 10 + Math.random() * 6;
+    const p = pls[Math.floor(Math.random() * pls.length)], spot = webSpotNear(p.pos);
+    if (spot) { SIM.webs.push({ x: spot.x, z: spot.z, t: 70 }); if (SIM.webs.length > 5) SIM.webs.shift(); m.ev++; }
+  }
+  const stuck = pls.find((p) => p.stuck);
+  if (stuck) { if (m.st !== 1) m.roar = 1; m.st = 1; m.tgt = stuck.id; m.seen = stuck.pos.clone(); chaseTo(m, stuck, 5.4, dt); return; }
+  const s = seeBest(m, pls, (p) => (p.light ? 16 : 11));
+  if (s) { if (m.st !== 1) m.roar = 1; m.st = 1; m.tgt = s.p.id; m.seen = s.p.pos.clone(); m.t = 0; m.path = []; steer(m, s.p.pos, 3.9 * (SIM.power ? 1.1 : 1), dt, 0.6, 0.4); return; }
+  if (m.st === 1) startSearch(m);
+  if (m.st === 2) { if (followPath(m, 2.6, dt, 0.6, 0.4) && m.t > 5) { m.st = 0; m.path = []; } return; }
+  patrol(m, dt, pls, 1.6);
+}
+// The Watcher: slow. Every so often it SEES: every specimen in the lab learns where the nearest monke is
+function simWatcher(m, dt, pls) {
+  m.t += dt; m.cd -= dt; m.speed = 0;
+  if (m.cd <= 0 && pls.length) {
+    m.cd = 20 + Math.random() * 8; m.ev++;
+    for (const o of SIM.mons) {
+      if (!['stalker', 'shade', 'screecher', 'weaver', 'watcher'].includes(o.type) || o.st === 1 || o.st === 3) continue;
+      const n = nearestPl(o, pls); if (!n) continue;
+      o.seen = n.p.pos.clone(); o.st = 2; o.t = 0; goTo(o, o.seen);
+    }
+  }
+  const s = seeBest(m, pls, (p) => (p.light ? 20 : 15));
+  if (s) {
+    if (m.st !== 1) { m.roar = 1; m.stare = 1.1; }
+    m.st = 1; m.tgt = s.p.id; m.seen = s.p.pos.clone(); m.t = 0; m.path = [];
+    if (m.stare > 0) { m.stare -= dt; m.p1 = 1; m.yaw = lerpAngle(m.yaw, Math.atan2(s.p.pos.x - m.pos.x, s.p.pos.z - m.pos.z), 1 - Math.exp(-dt * 5)); return; }
+    m.p1 = 0; steer(m, s.p.pos, 3.0 * (SIM.power ? 1.1 : 1), dt, 2.0, 0.3); return;
+  }
+  m.p1 = 0;
+  if (m.st === 1) startSearch(m);
+  if (m.st === 2) { if (followPath(m, 2.2, dt, 2.0, 0.3) && m.t > 7) { m.st = 0; m.path = []; } return; }
+  patrol(m, dt, pls, 1.1);
+}
+function simMon(m, dt, pls) {
+  switch (m.type) {
+    case 'stalker': return simStalker(m, dt, pls);
+    case 'crawler': return simCrawler(m, dt, pls);
+    case 'shade': return simShade(m, dt, pls);
+    case 'screecher': return simScreecher(m, dt, pls);
+    case 'mimic': return simMimic(m, dt, pls);
+    case 'porcelain': return simPorcelain(m, dt, pls);
+    case 'weaver': return simWeaver(m, dt, pls);
+    case 'watcher': return simWatcher(m, dt, pls);
+  }
+}
+// tonight's specimens: three different ones, at least one that hunts by sight
+function pickLineup() {
+  const hunters = ['stalker', 'shade', 'screecher', 'weaver', 'watcher'], all = MON_KEYS.slice().sort(() => Math.random() - 0.5);
+  const out = [hunters[Math.floor(Math.random() * hunters.length)]];
+  for (const k of all) { if (out.length >= 3) break; if (!out.includes(k)) out.push(k); }
+  return out;
+}
+function spawnLineup() {
+  SIM.mons = [];
+  const hides = [...LAB.hides.keys()].sort(() => Math.random() - 0.5);
+  for (const type of SIM.lineup) {
+    if (type === 'crawler') { for (let k = 0; k < 2; k++) { const h = LAB.hides[hides[k]]; const m = mkMon('crawler', [h.pos.x, h.pos.z]); m.st = 0; m.hide = hides[k]; m.cd = 6; SIM.mons.push(m); } continue; }
+    const far = randomNode(false, LAB.elev.car, 24), m = mkMon(type, LAB.nav.nodes[far]);
+    if (type === 'weaver') m.cd = 8; if (type === 'watcher') m.cd = 14; if (type === 'shade') m.cd = 4;
+    if (type === 'mimic') mimicDisguise(m);
+    SIM.mons.push(m);
+  }
+}
+
+// ---------- bots: monkes that run the lab like a player would ----------
+const BOT_NAMES = ['KIWI', 'PEANUT', 'NUGGET', 'MOCHI', 'BISCUIT', 'TACO', 'PICKLE', 'WAFFLE', 'NOODLE', 'BEANS'];
+function spawnBots(n) {
+  SIM.bots = [];
+  for (let i = 0; i < n; i++) {
+    // they come out of the elevator into the lobby (the doors shut behind them)
+    const pts = WORLD.maps.lab.marks.startpt || [], sp = pts[(i * 2 + 1) % Math.max(1, pts.length)];
+    const p = sp ? new V3(sp[0], 0, sp[2]) : LAB.elev.car.clone().setZ(LAB.elev.door.z - 2); p.x += (Math.random() - 0.5) * 0.4; p.y = 0;
+    SIM.bots.push({ id: 'b' + SIM.round + '_' + i, n: (SIM.round * 3 + i) % BOT_NAMES.length, c: Math.floor(Math.random() * 1000), pos: p, yaw: Math.PI, st: 0, path: [], gp: { hf: -1, ins: -1 }, stun: 0, stuck: 0, flee: 0, t: 0, cb: '', speed: 0, wait: 2 + i * 1.2, wander: 0 });
+  }
+}
+function botColor(code) { return [Math.floor(code / 100) % 10, Math.floor(code / 10) % 10, code % 10]; }
+function shriekBots(pos, r) {
+  for (const b of SIM.bots || []) { if (b.st) continue; _a1.set(pos.x, 1.4, pos.z); _a2.set(b.pos.x, 0.63, b.pos.z); if (_a1.distanceTo(_a2) < r && (_a1.distanceTo(_a2) < 5 || rayHit(_a1, _a2, 0.04) < 0)) b.stun = 2.5; }
+}
+function simBots(dt, threats) {
+  for (const b of SIM.bots) {
+    if (b.st !== 0) { b.t += dt; continue; }
+    b.stun = Math.max(0, b.stun - dt); b.stuck = Math.max(0, b.stuck - dt); b.flee = Math.max(0, b.flee - dt); b.wait = Math.max(0, b.wait - dt); b.speed = 0;
+    if (b.gp.hf >= 0) { const f = SIM.fuses[b.gp.hf]; if (!f || f.i || (f.h && f.h !== b.id)) b.gp = { hf: -1, ins: -1 }; }
+    if (b.stuck > 0 || b.wait > 0) continue;
+    // a monster they can see, close by: run
+    let th = null, td = 1e9;
+    for (const m of threats) {
+      if (!m.visible) continue; const d = Math.hypot(m.pos.x - b.pos.x, m.pos.z - b.pos.z); if (d > 9 || d > td) continue;
+      _a1.set(b.pos.x, 0.63, b.pos.z); _a2.set(m.pos.x, 1.0, m.pos.z); if (d < 3 || rayHit(_a1, _a2, 0.04) < 0) { td = d; th = m; }
+    }
+    if (th && b.flee <= 0) {
+      let cur = nearestNode(b.pos, false), best = cur;
+      for (let step = 0; step < 2; step++) {
+        let bd = -1, nb = null;
+        for (const k of LAB.nav.adj[best] || []) { if (/^v[A-Z]/.test(k)) continue; const n = LAB.nav.nodes[k], d = Math.hypot(n[0] - th.pos.x, n[1] - th.pos.z); if (d > bd) { bd = d; nb = k; } }
+        if (nb) best = nb;
+      }
+      b.path = findPath(cur, best, false); b.flee = 2.4;
+    }
+    if (b.flee <= 0 && !b.path.length) {
+      let goal = null;
+      if (SIM.power) goal = LAB.elev.car;
+      else if (b.gp.hf >= 0) goal = LAB.gen;
+      else { let bd = 1e9; for (const f of SIM.fuses) { if (f.i || f.h) continue; const fp = f.d ? _a3.fromArray(f.d) : LAB.spots[f.s]; const d = Math.hypot(fp.x - b.pos.x, fp.z - b.pos.z); if (d < bd) { bd = d; goal = fp.clone(); } } }
+      if (goal) { b.path = findPath(nearestNode(b.pos, false), nearestNode(goal, false), false); b.path.push(new V3(goal.x, 0, goal.z)); }
+      else { b.path = findPath(nearestNode(b.pos, false), randomNode(false, b.pos, 6), false); }
+    }
+    const sp = (b.flee > 0 ? 4.6 : 3.0) * (b.stun > 0 ? 0.3 : 1);
+    if (b.path.length) { const d = steer(b, b.path[0], sp, dt, 0.35, 0.25); if (d < 0.45) b.path.shift(); }
+    // wedged against something: give up on this path and take a step somewhere else
+    b.chk = (b.chk || 0) + dt;
+    if (b.chk > 1.5) { if (b.path.length && b.last && b.pos.distanceTo(b.last) < 0.35) { b.path = findPath(nearestNode(b.pos, false), randomNode(false, b.pos, 4), false); } b.chk = 0; b.last = (b.last || new V3()).copy(b.pos); }
+    if (!SIM.power) {
+      if (b.gp.hf < 0) {
+        for (let i = 0; i < SIM.fuses.length; i++) { const f = SIM.fuses[i]; if (f.i || f.h) continue; const fp = f.d ? _a3.fromArray(f.d) : LAB.spots[f.s]; if (Math.hypot(fp.x - b.pos.x, fp.z - b.pos.z) < 1.0 && fp.y < 2.2) { b.gp = { hf: i, ins: -1 }; b.path = []; break; } }
+      } else if (Math.hypot(b.pos.x - LAB.gen.x, b.pos.z - LAB.gen.z) < 2.0) { b.gp.ins = b.gp.hf; }
+    } else if (Math.hypot(b.pos.x - LAB.elev.car.x, b.pos.z - LAB.elev.car.z) < 1.3) { b.st = 2; b.t = 0; SIM.escaped = (SIM.escaped || 0) + 1; }
+  }
+}
+// ---------- Be the Monster: wearing a specimen, its power, and what the powers do to everyone else ----------
+const BM = { type: null, claws: [null, null], cd: 0, abSeq: 0, abKind: '', actT: 0, webs: [], bo: null, disg: false, frozen: false, hidden: false, sense: 0, lunge: 0, ready: false, fakeName: '', fakeCol: [5, 5, 5], mclaws: null, pose: 0, caughtSeen: {} };
+const _bm = { f: new V3(), v: new V3(), w: new V3(), q: new THREE.Quaternion(), m: new THREE.Matrix4(), x: new V3(), y: new V3(), z: new V3(), tilt: new THREE.Quaternion().setFromAxisAngle(new V3(1, 0, 0), -0.4) };
+const abilityKey = () => (vr.on ? 'A / B' : isTouch ? 'POWER' : 'Q');
+function becomeMonster(type) {
+  if (!MON[type]) return;
+  if (BM.type === type) { toastOnce('You are ' + MON[type].name, 'Go through the bunker door to hunt'); return; }
+  if (P.zone && P.zone.key === 'lab') return;
+  clearMonsterParts();
+  Object.assign(BM, { type, cd: 0, webs: [], bo: null, disg: false, frozen: false, hidden: false, sense: 0, lunge: 0, actT: 0, ready: true });
+  if (type === 'mimic') {
+    BM.fakeName = MIMIC_NAMES[Math.floor(Math.random() * MIMIC_NAMES.length)] + (10 + Math.floor(Math.random() * 90));
+    BM.fakeCol = [Math.floor(Math.random() * 10), Math.floor(Math.random() * 10), Math.floor(Math.random() * 10)];
+    BM.disg = true;
+    const dark = new THREE.MeshStandardMaterial({ color: 0x050405, roughness: 0.4 });
+    BM.mclaws = [me.handL, me.handR].map((hg) => { const c = new THREE.Group(); for (let f = 0; f < 3; f++) madd(c, tubeGeo([[(f - 1) * 0.02, 0, -0.03], [(f - 1) * 0.03, -0.01, -0.12], [(f - 1) * 0.035, -0.03, -0.2]], [0.006, 0.004, 0.0005], 5, 6), dark); c.visible = false; c.traverse((o) => { o.frustumCulled = false; }); hg.add(c); return c; });
+  } else {
+    BM.claws = [makeClaw(type, 0), makeClaw(type, 1)];
+    for (const c of BM.claws) if (c) scene.add(c.g);
+  }
+  sfx('whoosh', head, 0.8); monsterNoise(ROAR_OF[type] || 'roar', _bm.v.copy(head).add(new V3(0, 0.4, 0)), 0.8); burst(_bm.v.copy(head).add(new V3(0, -0.3, 0)), 0x40ff90, 26, 2.2, true);
+  toast('You are ' + MON[type].name, MON[type].ability + ' (' + abilityKey() + ') · ' + MON[type].abDesc);
+  updTouchAbility(); onLookChanged();
+}
+function becomeMonke() {
+  if (!BM.type) { toastOnce('You are a monke', 'Press a tank button to become a monster'); return; }
+  clearMonsterParts(); BM.type = null; BM.disg = BM.frozen = BM.hidden = false; BM.bo = null; BM.webs = []; BM.sense = 0;
+  sfx('whoosh', head, 0.8); burst(_bm.v.copy(head).add(new V3(0, -0.3, 0)), 0xffd23a, 20, 2, true);
+  toast('Monke again', 'Climb, swing and escape the lab');
+  updTouchAbility(); onLookChanged();
+}
+function clearMonsterParts() {
+  for (const c of BM.claws) if (c) { scene.remove(c.g); c.g.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+  BM.claws = [null, null];
+  if (BM.mclaws) { for (const c of BM.mclaws) c.removeFromParent(); BM.mclaws = null; }
+  if (me) { setColor(me, colorOf(save.col)); me.pm.face.color.set(0xffffff); }
+}
+function updTouchAbility() { const b = $('tLight'); if (b) b.textContent = BM.type ? 'POWER' : 'LIGHT'; }
+// ---------- the power ----------
+function useAbility() {
+  const T = MON[BM.type]; if (!T || state !== 'play' || P.caught) return;
+  if (BM.cd > 0) { toastOnce(T.ability + ' is recharging', Math.ceil(BM.cd) + ' seconds left'); sfx('error', null, 0.5); return; }
+  const f = _bm.f.set(0, 0, -1).applyQuaternion(headQ).setY(0); if (f.lengthSq() < 1e-4) f.set(0, 0, -1); f.normalize();
+  const here = _bm.v.copy(head);
+  switch (BM.type) {
+    case 'stalker':
+      BM.lunge = 0.4; P.vel.x += f.x * 7.5; P.vel.z += f.z * 7.5; P.vel.y = Math.max(P.vel.y, 2.2); P.groundT = -9;
+      monsterNoise('roar', here, 1); break;
+    case 'crawler':
+      BM.hidden = !BM.hidden;
+      if (BM.hidden) { monsterNoise('skitter', here, 0.6); toast('Hiding', 'Monkes can\'t see you. Press ' + abilityKey() + ' again to pounce'); }
+      else { BM.lunge = 0.35; P.vel.x += f.x * 6.5; P.vel.z += f.z * 6.5; P.vel.y = Math.max(P.vel.y, 2.6); P.groundT = -9; monsterNoise('screech', here, 1); }
+      BM.cd = T.cd; BM.actT = 0.6; return;
+    case 'shade':
+      BM.bo = { x: head.x, z: head.z, r: 14, t: 8 }; monsterNoise('powerdown', here, 1); monsterNoise('hiss', here, 1); break;
+    case 'screecher':
+      BM.abSeq++; BM.abKind = 'shriek'; monsterNoise('shriek', here, 1.2); break;
+    case 'mimic':
+      BM.disg = !BM.disg;
+      if (!BM.disg) { BM.lunge = 0.3; P.vel.x += f.x * 5; P.vel.z += f.z * 5; monsterNoise('screech', here, 1.1); toast('Revealed!', 'Catch them before they run · ' + abilityKey() + ' to hide again'); }
+      else { BM.fakeName = MIMIC_NAMES[Math.floor(Math.random() * MIMIC_NAMES.length)] + (10 + Math.floor(Math.random() * 90)); BM.fakeCol = [0, 1, 2].map(() => Math.floor(Math.random() * 10)); monsterNoise('giggle', here, 0.7); toast('Disguised as ' + BM.fakeName, 'You look like a monke. You can\'t catch anyone like this'); }
+      BM.cd = T.cd; return;
+    case 'porcelain': {
+      if (BM.frozen) { toastOnce('They\'re watching', 'You can only move while nobody looks at you'); return; }
+      // blink forward up to 6 m, stopping short of walls
+      let d = 6; const from = _bm.w.set(head.x, head.y - 0.1, head.z);
+      for (; d > 0.6; d -= 0.4) { const to = new V3(from.x + f.x * d, from.y, from.z + f.z * d); if (rayHit(from, to, 0.3) < 0) break; }
+      if (d <= 0.6) { sfx('error', null, 0.4); return; }
+      const nx = head.x + f.x * (d - 0.3), nz = head.z + f.z * (d - 0.3), gy = groundY(nx, head.y + 0.5, nz);
+      teleport(new V3(nx, gy === null ? head.y - 0.63 : gy, nz)); monsterNoise('crack', head, 1); break;
+    }
+    case 'weaver': {
+      const gy = groundY(head.x, head.y, head.z);
+      BM.webs.push({ x: head.x, y: gy === null ? head.y - 0.63 : gy, z: head.z, t: 75 }); if (BM.webs.length > 4) BM.webs.shift();
+      monsterNoise('twang', here, 0.8); toastOnce('Web laid', 'Up to 4 at a time · a monke that steps in gets stuck'); break;
+    }
+    case 'watcher':
+      BM.sense = 6; BM.abSeq++; BM.abKind = 'sense'; monsterNoise('hum', here, 1.2); break;
+  }
+  BM.cd = T.cd; BM.actT = 1.0;
+}
+// can monkes (players and bots) see me? (Porcelain freezes while they can)
+function watchedByMonkes() {
+  const gy = groundY(head.x, head.y, head.z), c = _bm.w.set(head.x, (gy === null ? head.y - 0.63 : gy) + 1.3, head.z);
+  for (const [, p] of net.peers) {
+    const st = p.st; if (st.z !== 'lab' || st.cg || st.mo || !Array.isArray(st.h)) continue;
+    const hp = new V3(num(st.h[0]), num(st.h[1]), num(st.h[2])), q = new THREE.Quaternion(num(st.h[3]), num(st.h[4]), num(st.h[5]), num(st.h[6], 1));
+    if (lookingAt({ pos: hp, dir: new V3(0, 0, -1).applyQuaternion(q) }, c, 0.72, st.lt ? 26 : 8)) return true;
+  }
+  for (const [, b] of BOTV) { if (b.st !== 0) continue; if (lookingAt({ pos: b.hp, dir: new V3(Math.sin(b.yaw), -0.05, Math.cos(b.yaw)).normalize() }, c, 0.72, 8)) return true; }
+  return false;
+}
+function monsterSpawn() {
+  // somewhere dark and far from the elevator (and from any monke)
+  const pls = [...net.peers.values()].filter((p) => p.st.z === 'lab' && !p.st.mo).map((p) => p.st.h);
+  const keys = Object.keys(LAB.nav.nodes).filter((k) => !/^v[A-Z]/.test(k));
+  let best = null, bd = -1;
+  for (let i = 0; i < 30; i++) {
+    const k = keys[Math.floor(Math.random() * keys.length)], n = LAB.nav.nodes[k];
+    let d = Math.hypot(n[0] - LAB.elev.car.x, n[1] - LAB.elev.car.z); for (const h of pls) if (Array.isArray(h)) d = Math.min(d, Math.hypot(n[0] - h[0], n[1] - h[2]) * 1.5);
+    if (d > bd) { bd = d; best = n; }
+  }
+  teleport(new V3(best[0], 0, best[1]), Math.random() * TAU); P.zone = ZONES.lab; applyZoneEnv(ZONES.lab, true);
+  GAME.enterT = now(); GAME.arrived = false; fadeTarget = 0;
+  toast('Hunt them down', 'Monkes are coming down the elevator · ' + MON[BM.type].ability + ' (' + abilityKey() + ')');
+  monsterNoise(ROAR_OF[BM.type] || 'roar', head, 0.8);
+}
+function monkesLeft() {
+  let n = 0;
+  for (const [, p] of net.peers) if (p.st.z === 'lab' && !p.st.cg && !p.st.mo) n++;
+  for (const [, b] of BOTV) if (b.st === 0) n++;
+  return n;
+}
+function monsterObjective() {
+  const T = MON[BM.type];
+  if (!P.zone || P.zone.key !== 'lab') return [T.name, 'You are a monster · go through the bunker door to hunt · monke button by the tanks to change back'];
+  const left = monkesLeft(), ab = BM.cd > 0 ? T.ability + ' in ' + Math.ceil(BM.cd) + 's' : abilityKey() + ': ' + T.ability;
+  let s = (left ? left + ' monke' + (left > 1 ? 's' : '') + ' left' : 'No monkes yet') + ' · ' + ab;
+  if (BM.type === 'porcelain' && BM.frozen) s = 'THEY\'RE WATCHING · you can\'t move';
+  if (BM.type === 'mimic') s += BM.disg ? ' · disguised as ' + BM.fakeName : ' · revealed';
+  if (BM.type === 'crawler' && BM.hidden) s += ' · hiding';
+  return [T.name, s];
+}
+function onCaughtMonke(name, bot) {
+  save.bites = (save.bites | 0) + 1; markSave();
+  sfx('win', head, 0.7); haptic(0, 0.8, 120); haptic(1, 0.8, 120);
+  toast('You caught ' + name + '!', (bot ? 'A bot' : 'A player') + ' · ' + save.bites + ' caught as a monster');
+}
+// movement rules the player step functions ask about
+function moveLocked() { return P.webT > 0 || (BM.type === 'porcelain' && BM.frozen && P.zone.key === 'lab') || (BM.type === 'crawler' && BM.hidden); }
+function moveMul() {
+  let k = BM.type ? MON[BM.type].speed : 1;
+  if (BM.type === 'mimic' && BM.disg) k = 1;
+  if (P.stunT > 0) k *= 0.3;
+  return k;
+}
+const _cl = { q: new THREE.Quaternion(), m: new THREE.Matrix4(), x: new V3(), y: new V3(), z: new V3(), s: new V3() };
+function updMonster(dt, t) {
+  if (!BM.type) return;
+  const T = MON[BM.type];
+  BM.cd = Math.max(0, BM.cd - dt); BM.actT = Math.max(0, BM.actT - dt); BM.lunge = Math.max(0, BM.lunge - dt);
+  if (BM.bo) { BM.bo.t -= dt; if (BM.bo.t <= 0) BM.bo = null; }
+  for (const w of BM.webs) w.t -= dt; BM.webs = BM.webs.filter((w) => w.t > 0);
+  BM.sense = Math.max(0, BM.sense - dt);
+  if (BM.cd <= 0 && !BM.ready) { BM.ready = true; haptic(1, 0.35, 40); haptic(0, 0.35, 40); } else if (BM.cd > 0) BM.ready = false;
+  if (BM.type === 'porcelain') {
+    const was = BM.frozen; BM.frozen = P.zone.key === 'lab' && watchedByMonkes();
+    if (BM.frozen && !was) { haptic(0, 0.5, 60); haptic(1, 0.5, 60); }
+    if (!BM.frozen && was) BM.pose = (BM.pose + 1 + Math.floor(Math.random() * 4)) % PORC_POSES.length;
+  } else BM.frozen = false;
+  // claws follow your hands (VR: the controller's turn; screen: pointing away from your shoulder)
+  for (let i = 0; i < 2; i++) {
+    const C = BM.claws[i]; if (!C) continue;
+    C.g.visible = !JS.on && state === 'play'; C.g.position.copy(HP[i]);
+    if (vr.on && P.hand[i].hasQ) C.g.quaternion.copy(P.hand[i].q).multiply(_bm.tilt);
+    else {
+      const yw = yawOf(headQ), sy = Math.sin(yw), cy = Math.cos(yw);
+      _cl.s.set(head.x + (i ? 1 : -1) * 0.16 * cy, head.y - 0.25, head.z - (i ? 1 : -1) * 0.16 * sy);
+      _cl.z.subVectors(_cl.s, HP[i]).normalize(); _cl.y.set(0, 1, 0); _cl.y.addScaledVector(_cl.z, -_cl.y.dot(_cl.z)).normalize(); _cl.x.crossVectors(_cl.y, _cl.z);
+      _cl.m.makeBasis(_cl.x, _cl.y, _cl.z); C.g.quaternion.setFromRotationMatrix(_cl.m);
+    }
+    poseClaw(C, P.fc.slice(i * 3, i * 3 + 3), 1);
+    lightDyn(C.mats, HP[i], 1);
+    C.nail.emissiveIntensity = BM.cd <= 0 ? 0.7 + 0.5 * Math.sin(t * 5) : 0.05;
+  }
+  if (BM.type === 'mimic' && me) {
+    const rev = !BM.disg; for (const cl of BM.mclaws || []) cl.visible = rev;
+    if (rev) { me.pm.fur.color.copy(MIMIC_DARK); me.pm.chest.color.copy(MIMIC_CHEST); } else setColor(me, colorOf(save.col));
+  }
+  // who did I catch? (a monke's own game decides it was caught, and says by whom)
+  const myId = net.myId || 'me';
+  for (const [id, p] of net.peers) {
+    const st = p.st;
+    if (st.cg && st.cb === myId) { if (!BM.caughtSeen[id]) { BM.caughtSeen[id] = 1; onCaughtMonke(cleanName(st.n), false); } }
+    else if (!st.cg) BM.caughtSeen[id] = 0;
+  }
+}
+// ---------- what other monsters do to you (as a monke) ----------
+const FXS = { abSeen: {}, webs: [], webPool: [], eye: null, web: null, eyeT: 0, ring: null };
+function stunMe(sec) {
+  if (P.caught || BM.type) return;
+  P.stunT = Math.max(P.stunT || 0, sec);
+  toastOnce('SHRIEK!', 'You\'re frozen with fear. Get away when you can move!');
+  haptic(0, 1, 300); haptic(1, 1, 300); if (!vr.on) shakeT = Math.max(shakeT, 0.9);
+  const ctx = AU.ctx; if (ctx) { const t0 = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine'; o.frequency.value = 3400; g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.12, t0 + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t0 + sec); o.connect(g); g.connect(AU.sfx); o.start(t0); o.stop(t0 + sec + 0.05); }
+  flashV = Math.max(flashV, 0.6);
+}
+function sensedMe(by) {
+  if (P.caught || BM.type) return;
+  FXS.eyeT = 1.6; toastOnce('YOU\'VE BEEN SEEN', by + ' knows where you are'); haptic(0, 0.4, 80); haptic(1, 0.4, 80);
+}
+function overlayPlane(draw, z) {
+  const p = makePanel(1, 1, 256, 256, draw, { transparent: true, fog: false });
+  p.mesh.material.depthTest = false; p.mesh.material.depthWrite = false; p.mesh.renderOrder = 997; p.mesh.position.set(0, 0, z); p.mesh.visible = false; camera.add(p.mesh); return p;
+}
+function webDraw(g, w, h) {
+  g.clearRect(0, 0, w, h); g.strokeStyle = 'rgba(235,240,245,.9)'; g.lineWidth = 1.2; const cx = w / 2, cy = h / 2, R = w * 0.48;
+  for (let k = 0; k < 14; k++) { const a = (k / 14) * TAU + Math.sin(k) * 0.1; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); g.stroke(); }
+  g.lineWidth = 0.8;
+  for (let r = 10; r < R; r += 9 + r * 0.06) { g.beginPath(); for (let k = 0; k <= 14; k++) { const a = (k / 14) * TAU + Math.sin(k) * 0.1, rr = r * (0.94 + 0.06 * Math.sin(k * 3 + r)); const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr; if (k) g.lineTo(x, y); else g.moveTo(x, y); } g.stroke(); }
+}
+let WEB_TEX = null;
+function webMesh() {
+  if (!WEB_TEX) { const c = document.createElement('canvas'); c.width = c.height = 256; webDraw(c.getContext('2d'), 256, 256); WEB_TEX = new THREE.CanvasTexture(c); WEB_TEX.colorSpace = THREE.SRGBColorSpace; }
+  const mat = new THREE.MeshStandardMaterial({ map: WEB_TEX, transparent: true, depthWrite: false, roughness: 0.6, emissive: 0xffffff, emissiveMap: WEB_TEX, emissiveIntensity: 0.06, side: THREE.DoubleSide, alphaTest: 0.02 });
+  const g = new THREE.Group(), floor = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.9).rotateX(-Math.PI / 2), mat); floor.position.y = 0.03; g.add(floor);
+  // a few strands rising to the walls/ceiling make it read as a web, not a decal
+  const sm = new THREE.LineBasicMaterial({ color: 0xdfe6ec, transparent: true, opacity: 0.35 });
+  const pts = []; for (let k = 0; k < 5; k++) { const a = (k / 5) * TAU + 0.3; pts.push(new V3(Math.cos(a) * 0.9, 0.03, Math.sin(a) * 0.9), new V3(Math.cos(a) * 1.15, 1.5, Math.sin(a) * 1.15)); }
+  g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), sm));
+  g.userData.mat = mat; scene.add(g); return g;
+}
+function updBeastFx(dt, t) {
+  const inLab = P.zone && P.zone.key === 'lab' && state === 'play';
+  const gs = GAME.isHost ? GAME.gs : GAME.lastGs;
+  P.stunT = Math.max(0, (P.stunT || 0) - dt); P.webCd = Math.max(0, (P.webCd || 0) - dt); P.lightKill = Math.max(0, (P.lightKill || 0) - dt);
+  if (P.webT > 0) {
+    // struggle free: waving your arms (VR) or mashing keys (screen) helps
+    let k = 1; if (vr.on) k += Math.min(2, (P.hand[0].speed + P.hand[1].speed) / 3); else if (keys.KeyW || keys.KeyA || keys.KeyS || keys.KeyD || Math.abs(touchMove.x) + Math.abs(touchMove.y) > 0.3) k += 0.8;
+    P.webT = Math.max(0, P.webT - dt * k); if (P.webT <= 0) P.webCd = 2.5;
+  }
+  const mons = inLab ? labMonsters() : [];
+  // blackouts: the AI's and every Shade player's
+  const zones = [];
+  if (inLab && gs) for (const b of gs.bo || []) zones.push([b[0], b[1], b[2], b[3]]);
+  for (const mp of mons) { if (mp.me) { if (BM.bo) zones.push([BM.bo.x, BM.bo.z, BM.bo.r, BM.bo.t]); } else { const st = net.peers.get(mp.id); const bo = st && st.st.bo; if (Array.isArray(bo) && bo.length >= 4) zones.push([num(bo[0]), num(bo[1]), num(bo[2]), num(bo[3])]); } }
+  for (let i = 0; i < 4; i++) {
+    const z = zones[i], B = BO[i];
+    if (z && inLab) { B.x = z[0]; B.y = z[1]; B.z = Math.max(1, z[2]); const w = clamp(z[3] / 1.0, 0, 1); B.w += (w - B.w) * Math.min(1, dt * 6); }
+    else B.w = Math.max(0, B.w - dt * 3);
+  }
+  if (inLab && !BM.type && !P.caught) for (const z of zones) if (Math.hypot(head.x - z[0], head.z - z[1]) < z[2] && z[3] > 0.3) { if (P.lightKill <= 0) toastOnce('Your flashlight died', 'Something is eating the light'); P.lightKill = 0.6; }
+  // a monster player nearby makes your heart race like any other monster
+  if (inLab && !BM.type) for (const mp of mons) { if (mp.me || mp.hd || mp.dg) continue; const d = Math.hypot(head.x - mp.h.x, head.z - mp.h.z); GAME.dread = Math.max(GAME.dread, clamp(1 - (d - 1.5) / 9, 0, 1) * 0.9); }
+  // a monster player's claws on you: caught (your game decides, and tells everyone who did it)
+  if (inLab && !BM.type && !P.caught && caughtLock <= 0) for (const mp of mons) if (!mp.me && beastTouch(mp, head)) { getCaught(mp.type, mp.id); break; }
+  // shrieks and the Watcher's gaze from monster players
+  for (const mp of mons) {
+    if (mp.me) continue;
+    const last = FXS.abSeen[mp.id];
+    if (last === undefined) { FXS.abSeen[mp.id] = mp.ab; continue; }
+    if (mp.ab === last) continue;
+    FXS.abSeen[mp.id] = mp.ab;
+    if (mp.abK === 'shriek') { monsterNoise('shriek', mp.h, 1.2); const d = head.distanceTo(mp.h); if (d < 12 && (d < 5 || rayHit(mp.h, head, 0.04) < 0)) stunMe(2.5); }
+    else if (mp.abK === 'sense') { monsterNoise('hum', mp.h, 1); sensedMe('The Watcher'); }
+  }
+  // webs: the AI's (on the floor) and the Weaver players'
+  const webs = [];
+  if (inLab && gs) for (const w of gs.w || []) webs.push([w[0], 0, w[1], w[2]]);
+  for (const mp of mons) for (const w of mp.wb || []) if (Array.isArray(w)) webs.push([num(w[0]), num(w[1]), num(w[2]), 60]);
+  while (FXS.webPool.length < webs.length) FXS.webPool.push(webMesh());
+  FXS.webPool.forEach((g, i) => {
+    const w = webs[i]; g.visible = !!w; if (!w) return;
+    g.position.set(w[0], w[1], w[2]); g.rotation.y = i * 1.7;
+    const fade = clamp(w[3] / 3, 0, 1); g.userData.mat.opacity = 0.85 * fade; g.userData.mat.color.setScalar(0.6 + 0.4 * boDim(w[0], w[2]));
+  });
+  if (inLab && !BM.type && !P.caught && P.webT <= 0 && P.webCd <= 0) {
+    const gy = groundY(head.x, head.y, head.z), fy = gy === null ? head.y - 0.63 : gy;
+    for (const w of webs) if (Math.hypot(w[0] - head.x, w[2] - head.z) < 0.85 && Math.abs(w[1] - fy) < 1.0) {
+      P.webT = 3; P.vel.set(0, Math.min(0, P.vel.y), 0); monsterNoise('twang', head, 1); haptic(0, 0.8, 150); haptic(1, 0.8, 150);
+      toast('STUCK IN A WEB!', vr.on ? 'Shake your arms to break free' : isTouch ? 'Wiggle the stick to break free' : 'Mash WASD to break free'); break;
+    }
+  }
+  // overlays: web strands in front of your eyes, an eye that flashes when you're seen
+  if (!FXS.web) { FXS.web = overlayPlane((g, w, h) => webDraw(g, w, h), -0.5); FXS.web.mesh.scale.setScalar(1.3); FXS.eye = overlayPlane(drawEye, -0.6); FXS.eye.mesh.scale.setScalar(0.5); }
+  FXS.web.mesh.visible = P.webT > 0; if (P.webT > 0) FXS.web.mesh.material.opacity = clamp(P.webT, 0, 1) * 0.5;
+  FXS.eyeT = Math.max(0, FXS.eyeT - dt); FXS.eye.mesh.visible = FXS.eyeT > 0; if (FXS.eyeT > 0) FXS.eye.mesh.material.opacity = Math.sin(clamp(FXS.eyeT / 1.6, 0, 1) * Math.PI) * 0.85;
+}
+function drawEye(g, w, h) {
+  g.clearRect(0, 0, w, h); const cx = w / 2, cy = h / 2;
+  g.fillStyle = 'rgba(255,240,220,.92)'; g.beginPath(); g.moveTo(10, cy); g.quadraticCurveTo(cx, 30, w - 10, cy); g.quadraticCurveTo(cx, h - 30, 10, cy); g.fill();
+  const ir = g.createRadialGradient(cx, cy, 4, cx, cy, 46); ir.addColorStop(0, '#ffe07a'); ir.addColorStop(1, '#c25a00'); g.fillStyle = ir; g.beginPath(); g.arc(cx, cy, 46, 0, TAU); g.fill();
+  g.fillStyle = '#050403'; g.beginPath(); g.ellipse(cx, cy, 8, 38, 0, 0, TAU); g.fill();
+  g.strokeStyle = 'rgba(200,40,30,.6)'; g.lineWidth = 2; for (let k = 0; k < 8; k++) { const a = (k / 8) * TAU; g.beginPath(); g.moveTo(cx + Math.cos(a) * 110, cy + Math.sin(a) * 50); g.lineTo(cx + Math.cos(a) * 60, cy + Math.sin(a) * 30); g.stroke(); }
+}
+// ---------- other players wearing a monster: their bodies, posed from their head and hands ----------
+const _pole = new V3(), _fw = new V3(), _rt = new V3();
+function freeBeastAv(a) { if (a.beast) { freeMon(a.beast.M); a.beast = null; } if (a.mim) { scene.remove(a.mim.face); for (const c of a.mim.claws) c.removeFromParent(); a.mim = null; } }
+function makeMimicPartsFor(g) {
+  const tmp = makeMimicBeast(); // borrow its face + claws, then drop its body
+  const face = tmp.face, claws = tmp.claws.map((c, i) => { c.removeFromParent(); (i ? g.handR : g.handL).add(c); return c; });
+  removeMonke(tmp.g); return { face, claws };
+}
+// returns true if the normal monke avatar should stay visible
+function updBeastAvatar(a, st, dt, t, vis) {
+  const type = st.mo;
+  if (!type || !MON[type]) { if (a.beast || a.mim) { freeBeastAv(a); a.col = ''; } return true; }
+  if (type === 'mimic') {
+    if (a.beast) { freeMon(a.beast.M); a.beast = null; }
+    if (!a.mim) a.mim = makeMimicPartsFor(a.g);
+    const rev = !st.dg;
+    if (rev) { a.g.pm.fur.color.copy(MIMIC_DARK); a.g.pm.chest.color.copy(MIMIC_CHEST); a.g.pm.face.color.setRGB(0.08, 0.06, 0.06); a.col = 'mim'; }
+    else { const fc = Array.isArray(st.dc) ? st.dc.map((v) => clamp(num(v) | 0, 0, 9)) : [5, 5, 5], ck = 'd' + fc.join(','); if (a.col !== ck) { a.col = ck; setColor(a.g, colorOf(fc)); a.g.pm.face.color.set(0xffffff); } }
+    a.mim.face.visible = rev && vis; for (const c of a.mim.claws) c.visible = rev;
+    if (rev) poseMimicFace({ face: a.mim.face }, a.hp, a.hq);
+    return true;
+  }
+  if (a.mim) { scene.remove(a.mim.face); for (const c of a.mim.claws) c.removeFromParent(); a.mim = null; a.col = ''; }
+  if (!a.beast || a.beast.type !== type) {
+    if (a.beast) freeMon(a.beast.M);
+    const M = makeMon(type); scene.add(M.root); if (type === 'stalker') stalkerArms(M);
+    a.beast = { type, M, a: { speed: 0, ph: 0, jaw: 0.1, reach: 0, twitch: 0, look: 0, act: 0, pose: 0 }, last: a.hp.clone(), spd: 0, byaw: yawOf(a.hq) };
+  }
+  const B = a.beast, M = B.M;
+  M.root.visible = vis && !st.hd;
+  if (!M.root.visible) return false;
+  const gy = groundY(a.hp.x, a.hp.y - 0.2, a.hp.z), fy = gy === null ? a.hp.y - 0.63 : gy;
+  const sp = Math.hypot(a.hp.x - B.last.x, a.hp.z - B.last.z) / Math.max(dt, 1e-3); B.last.copy(a.hp); B.spd += (Math.min(sp, 8) - B.spd) * Math.min(1, dt * 6);
+  if (!st.fz) B.byaw = lerpAngle(B.byaw, yawOf(a.hq), 1 - Math.exp(-dt * 6));
+  M.root.position.set(a.hp.x, fy, a.hp.z); M.root.rotation.y = B.byaw + Math.PI;
+  if (type === 'porcelain' && st.fz) { lightDyn(M.mats, a.hp, 1); return false; }   // frozen: not a twitch
+  const A = B.a; A.speed = B.spd; A.ph += dt * (type === 'crawler' ? 4 + B.spd * 3.2 : type === 'weaver' ? 3 + B.spd * 2.6 : 1.6 + B.spd * 1.9);
+  A.act = st.ax ? 1 : Math.max(0, A.act - dt * 2); A.jaw += ((st.ax ? 1 : 0.15) - A.jaw) * Math.min(1, dt * 5); A.pose = st.ps | 0; A.target = type === 'watcher' ? head : null;
+  A.twitch = Math.max(0, A.twitch - dt * 2); A.reach = 0;
+  monAnim(M, A, dt, t);
+  // the arms reach for their hands
+  if (M.arms && M.arms.length) {
+    M.root.updateMatrixWorld(true);
+    _fw.set(Math.sin(B.byaw + Math.PI), 0, Math.cos(B.byaw + Math.PI)); _rt.set(-_fw.z, 0, _fw.x);
+    for (const arm of M.arms) {
+      const tgt = arm.s > 0 ? a.lp : a.rp;
+      _pole.set(0, -0.55, 0).addScaledVector(_rt, arm.s > 0 ? -0.7 : 0.7).addScaledVector(_fw, -0.25);
+      solveArm(arm, tgt, _pole);
+    }
+  }
+  lightDyn(M.mats, _bm.v.set(a.hp.x, fy + Math.min(MON[type].hY, 1.4), a.hp.z), 1);
+  return false;
+}
+// monkes glow warm to a monster's eyes; the Watcher's SENSE shows them through walls
+function heatGlow(g, on) {
+  const k = on ? 1 : 0; if (g.heat === k) return; g.heat = k;
+  for (const m of g.mats) if (m.emissive) m.emissive.setRGB(0.5, 0.14, 0.04).multiplyScalar(k * 0.4);
+}
+const XRAY_M = new THREE.MeshBasicMaterial({ color: 0xff3a20, transparent: true, opacity: 0.55, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false });
+function xray(g, on) {
+  if (!on && !g.xr) return;
+  if (!g.xr) { g.xr = []; for (const m of Object.values(g.pm.meshes)) { const x = new THREE.SkinnedMesh(m.geometry, XRAY_M); x.bind(g.pm.skel, m.bindMatrix); x.frustumCulled = false; x.renderOrder = 990; m.parent.add(x); g.xr.push(x); } }
+  for (const x of g.xr) x.visible = on;
+}
+
+// ---------- the specimen tanks: pick your monster ----------
+const STATION = { tanks: [], grp: null, bubbles: null, near: false, sign: null };
+const _st = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), s: new V3(), p: new V3() };
+function plateDraw(type) {
+  const T = MON[type];
+  return (g, w, h) => {
+    g.fillStyle = '#12161c'; rrect(g, 0, 0, w, h, 26); g.fill();
+    g.fillStyle = T.col; g.fillRect(0, 0, w, 12);
+    g.textAlign = 'left'; g.textBaseline = 'middle';
+    g.fillStyle = '#7f8a96'; g.font = `800 26px ${FONT}`; g.fillText(T.code, 28, 46);
+    g.fillStyle = '#ffffff'; fitD(g, T.name.toUpperCase(), w - 56, 64); g.fillText(T.name.toUpperCase(), 28, 102);
+    g.fillStyle = T.col; g.font = `900 34px ${FONT}`; g.fillText(T.ability, 28, 162);
+    g.fillStyle = '#c8d0da'; fitText(g, T.abDesc, w - 56, 28, 700); g.fillText(T.abDesc, 28, 204);
+    g.fillStyle = '#8a96a4'; fitText(g, T.blurb, w - 56, 24, 700); g.fillText(T.blurb, 28, 244);
+  };
+}
+// every console plate lives in one canvas atlas and one mesh (fewer draw calls for the headset)
+const PLATES = { list: [] };
+function addPlate(draw, x, y, z, ry) { PLATES.list.push({ draw, x, y, z, ry }); }
+function buildPlates(grp) {
+  const L = PLATES.list; if (!L.length) return;
+  const CW = 512, CH = 300, cols = 4, rows = Math.ceil(L.length / cols), c = document.createElement('canvas'); c.width = CW * cols; c.height = 512 * Math.ceil(CH * rows / 512);
+  const g = c.getContext('2d'), tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const redraw = () => { g.clearRect(0, 0, c.width, c.height); L.forEach((p, i) => { g.save(); g.translate((i % cols) * CW, Math.floor(i / cols) * CH); p.draw(g, CW, CH); g.restore(); }); tex.needsUpdate = true; };
+  redraw(); PANELS.push({ redraw });
+  const geos = L.map((p, i) => {
+    const pg = new THREE.PlaneGeometry(0.5, 0.3), uv = pg.attributes.uv, u0 = (i % cols) * CW / c.width, v0 = 1 - Math.floor(i / cols) * CH / c.height;
+    for (let k = 0; k < uv.count; k++) uv.setXY(k, u0 + uv.getX(k) * CW / c.width, v0 - (1 - uv.getY(k)) * CH / c.height);
+    const o = new THREE.Object3D(); o.position.set(p.x, p.y, p.z); o.rotation.set(0, p.ry, 0, 'YXZ'); o.rotateX(-0.75); o.updateMatrix(); pg.applyMatrix4(o.matrix); return pg;
+  });
+  const mat = dynMat({ map: tex, roughness: 0.5, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.35 }, 'lambert');
+  const mesh = new THREE.Mesh(mergeGeometries(geos, false), mat); grp.add(mesh);
+  DYN_OBJS.push({ mats: [mat], pos: new V3(0, 0.6, -19) });
+}
+function buildStation(sp) {
+  const mk = sp.marks; if (!mk.tank) return;
+  const grp = STATION.grp = new THREE.Group(); scene.add(grp);
+  const glassM = new THREE.MeshStandardMaterial({ color: 0xd8fff0, roughness: 0.03, metalness: 0.1, transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide });
+  const liquidM = new THREE.MeshStandardMaterial({ color: 0x48ff98, roughness: 0.15, transparent: true, opacity: 0.2, emissive: 0x1ad070, emissiveIntensity: 0.45, depthWrite: false });
+  const gGeo = [], lGeo = [];
+  for (const m of mk.tank) {
+    const [x, y, z, ry, idx] = m, type = MON_KEYS[idx] || 'stalker', T = MON[type];
+    gGeo.push(new THREE.CylinderGeometry(0.4, 0.4, 1.7, 32, 1, true).translate(x, y + 0.85, z));
+    lGeo.push(new THREE.CylinderGeometry(0.375, 0.375, 1.5, 28, 1, false).translate(x, y + 0.77, z));
+    const tank = { type, x, y, z, ry, ph: Math.random() * 6, spec: null, pm: null };
+    GEO_LOD = 0.6; const M = T.make(); GEO_LOD = 1;
+    if (M.isPM) { setMimicLook(M, 1, colorOf([5, 5, 5])); M.g.shadow.visible = false; tank.pm = M; tank.mats = M.mats; poseTankMimic(tank, 0); }
+    else {
+      if (type === 'stalker') stalkerArms(M);
+      monAnim(M, { speed: 0, ph: 0.4, jaw: 0.25, reach: 0, twitch: 0, look: 0.2, act: 0, pose: 3, target: null }, 0.016, 2.0);
+      if (type === 'crawler') M.root.rotation.x = -0.2;
+      M.root.traverse((o) => { if (o.isSprite) o.visible = false; });
+      const S = mergeStatic(M.root); S.scale.setScalar(T.tank); S.position.set(x, y + 0.12, z); S.rotation.y = ry; grp.add(S);
+      tank.spec = S; tank.mats = S.userData.mats; freeMon(M);
+    }
+    // the console in front: a plate with the specimen's name and power, and a big button
+    const fx = Math.sin(ry), fz = Math.cos(ry), cx = x + fx * 0.82, cz = z + fz * 0.82;
+    addPlate(plateDraw(type), cx - fx * 0.08, 0.57, cz - fz * 0.08, ry);
+    const btnM = new THREE.MeshStandardMaterial({ color: T.col, roughness: 0.35, emissive: T.col, emissiveIntensity: 0.25 });
+    const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.075, 0.05, 20), btnM); btn.position.set(cx + fx * 0.085, 0.405, cz + fz * 0.085); btn.userData.dip = true; grp.add(btn);
+    addButton(btn, () => becomeMonster(type), 'Become ' + T.name, 0.06);
+    tank.btn = btn; tank.btnM = btnM;
+    STATION.tanks.push(tank);
+  }
+  const glass = new THREE.Mesh(mergeGeometries(gGeo, false), glassM), liquid = new THREE.Mesh(mergeGeometries(lGeo, false), liquidM);
+  liquid.renderOrder = 4; glass.renderOrder = 5; grp.add(liquid, glass);
+  // bubbles rising in every tank
+  const N = STATION.tanks.length * 10, bub = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshBasicMaterial({ color: 0xc8ffe0, transparent: true, opacity: 0.55, depthWrite: false }), N);
+  bub.renderOrder = 4; bub.frustumCulled = false; grp.add(bub); STATION.bubbles = bub; STATION.bub = Array.from({ length: N }, (_, i) => ({ t: Math.random(), k: i % STATION.tanks.length, x: (Math.random() - 0.5) * 0.5, z: (Math.random() - 0.5) * 0.5, s: 0.008 + Math.random() * 0.014, v: 0.25 + Math.random() * 0.35 }));
+  // the BE A MONKE button
+  const mb = (mk.monkebtn || [])[0];
+  if (mb) {
+    const [x, y, z, ry] = mb, fx = Math.sin(ry), fz = Math.cos(ry);
+    addPlate((g, w, h) => {
+      g.fillStyle = '#12161c'; rrect(g, 0, 0, w, h, 26); g.fill(); g.fillStyle = '#ffd23a'; g.fillRect(0, 0, w, 12);
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ffffff'; fitD(g, 'BE A MONKE', w - 60, 70); g.fillText('BE A MONKE', w / 2, 110);
+      g.fillStyle = '#c8d0da'; fitText(g, 'Turn back into yourself', w - 60, 30, 700); g.fillText('Turn back into yourself', w / 2, 190);
+    }, x - fx * 0.08, 0.57, z - fz * 0.08, ry);
+    const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.075, 0.05, 20), new THREE.MeshStandardMaterial({ color: 0xffd23a, roughness: 0.35, emissive: 0xffb000, emissiveIntensity: 0.3 }));
+    btn.position.set(x + fx * 0.085, 0.405, z + fz * 0.085); btn.userData.dip = true; grp.add(btn);
+    addButton(btn, () => becomeMonke(), 'Be a monke again', 0.06);
+  }
+  buildPlates(grp);
+  // the sign over the path
+  const sg = (mk.bmsign || [])[0];
+  if (sg) {
+    const p = makePanel(4.4, 0.95, 1024, 222, (g, w, h) => {
+      g.fillStyle = '#101418'; rrect(g, 0, 0, w, h, 20); g.fill(); g.fillStyle = '#48ff98'; g.fillRect(0, h - 16, w, 16);
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#48ff98'; g.font = `400 92px ${FONT_D}`; g.fillText('BE THE MONSTER', w / 2, 84);
+      g.fillStyle = '#c8d0d8'; g.font = `800 30px ${FONT}`; g.fillText('PRESS A TANK\'S BUTTON TO BECOME THAT SPECIMEN', w / 2, 164);
+    });
+    placeObj(p.mesh, sg[0], sg[1], sg[2], sg[3]); p.mesh.material.fog = false; STATION.sign = p;
+  }
+}
+// the Mimic floats in its tank with its hands pressed to the glass
+const _tm = { hp: new V3(), q: new THREE.Quaternion(), l: new V3(), r: new V3() };
+function poseTankMimic(k, t) {
+  const bob = Math.sin(t * 0.7 + k.ph) * 0.05, yaw = k.ry + Math.sin(t * 0.23 + k.ph) * 0.25;
+  const fx = Math.sin(yaw), fz = Math.cos(yaw), lx = Math.cos(yaw), lz = -Math.sin(yaw);
+  _tm.hp.set(k.x, k.y + 0.9 + bob, k.z); _tm.q.setFromAxisAngle(UP, yaw + Math.PI);
+  _tm.l.set(k.x + lx * 0.2 + fx * 0.3, k.y + 0.95 + bob, k.z + lz * 0.2 + fz * 0.3); _tm.r.set(k.x - lx * 0.2 + fx * 0.3, k.y + 1.0 + bob, k.z - lz * 0.2 + fz * 0.3);
+  poseMonke(k.pm.g, _tm.hp, _tm.q, _tm.l, _tm.r, t, null, null); poseMimicFace(k.pm, _tm.hp, _tm.q);
+}
+function updStation(dt, t) {
+  if (!STATION.grp) return;
+  const near = P.zone && P.zone.key === 'spawn' && Math.hypot(head.x, head.z + 20) < 45;
+  STATION.grp.visible = near; for (const k of STATION.tanks) if (k.pm) { k.pm.g.root.visible = near; k.pm.face.visible = near; }
+  if (!near) return;
+  for (const k of STATION.tanks) {
+    const dd = Math.hypot(head.x - k.x, head.z - k.z), show = dd < 24;
+    if (k.spec) k.spec.visible = show; if (k.pm) { k.pm.g.root.visible = show; k.pm.face.visible = show; }
+    const bob = Math.sin(t * 0.7 + k.ph) * 0.05, rot = Math.sin(t * 0.23 + k.ph) * 0.35;
+    if (k.spec) { k.spec.position.y = k.y + 0.12 + bob; k.spec.rotation.y = k.ry + rot; }
+    if (k.pm && show) poseTankMimic(k, t);
+    k.btnM.emissiveIntensity = BM.type === k.type ? 0.9 + Math.sin(t * 6) * 0.3 : 0.25;
+  }
+  if ((t * 2 | 0) !== STATION.lt) { STATION.lt = t * 2 | 0; for (const k of STATION.tanks) if (k.mats) { lightDyn(k.mats, _st.p.set(k.x, 1.1, k.z), 1); for (const m of k.mats) if (m.userData.sh) { m.userData.sh[0].x += 0.04; m.userData.sh[0].y += 0.2; m.userData.sh[0].z += 0.1; } } }
+  const B = STATION.bubbles;
+  STATION.bub.forEach((b, i) => {
+    b.t += dt * b.v / 1.4; if (b.t > 1) { b.t = 0; b.x = (Math.random() - 0.5) * 0.5; b.z = (Math.random() - 0.5) * 0.5; }
+    const k = STATION.tanks[b.k]; _st.p.set(k.x + b.x + Math.sin(t * 3 + i) * 0.02, k.y + 0.1 + b.t * 1.4, k.z + b.z); _st.s.setScalar(b.s * (1 + b.t * 0.5));
+    _st.m.compose(_st.p, _st.q, _st.s); B.setMatrixAt(i, _st.m);
+  });
+  B.instanceMatrix.needsUpdate = true;
+}
+// VR: a little screen on your left wrist (monster name, power, monkes left)
+let WRIST = null;
+function updWrist() {
+  const want = vr.on && BM.type && state === 'play';
+  if (!WRIST && want) { WRIST = makePanel(0.16, 0.08, 320, 160, (g, w, h) => { const o = monsterObjective(); g.fillStyle = 'rgba(10,12,16,.88)'; rrect(g, 0, 0, w, h, 18); g.fill(); g.fillStyle = MON[BM.type] ? MON[BM.type].col : '#fff'; g.fillRect(0, 0, w, 8); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; fitD(g, o[0], w - 20, 34); g.fillText(o[0], w / 2, 48); g.fillStyle = BM.cd > 0 ? '#9aa6b4' : '#7dffb0'; fitText(g, BM.cd > 0 ? MON[BM.type].ability + ' ' + Math.ceil(BM.cd) + 's' : MON[BM.type].ability + ' READY', w - 20, 26, 900); g.fillText(BM.cd > 0 ? MON[BM.type].ability + ' ' + Math.ceil(BM.cd) + 's' : MON[BM.type].ability + ' READY', w / 2, 96); g.fillStyle = '#c8d0da'; const l = monkesLeft(); fitText(g, l + ' monke' + (l === 1 ? '' : 's') + ' left', w - 20, 22, 800); g.fillText(l + ' monke' + (l === 1 ? '' : 's') + ' left', w / 2, 134); }, { transparent: true, fog: false }); WRIST.mesh.material.depthTest = true; scene.add(WRIST.mesh); WRIST.t = 0; }
+  if (!WRIST) return;
+  WRIST.mesh.visible = !!want; if (!want) return;
+  WRIST.mesh.position.copy(HP[0]); WRIST.mesh.quaternion.copy(headQ); WRIST.mesh.translateY(0.09); WRIST.mesh.translateZ(0.02);
+  WRIST.t -= 1 / 60; if (WRIST.t <= 0) { WRIST.t = 0.5; WRIST.redraw(); }
+}
+function updBeasts(dt, t) {
+  SMOKE_U.t.value = t;
+  updMonster(dt, t); updBeastFx(dt, t); updStation(dt, t); updWrist();
+  // Watcher's sense: every monke through the walls
+  const xr = BM.type === 'watcher' && BM.sense > 0 && P.zone.key === 'lab';
+  for (const [, a] of AV) if (a.st && !a.st.mo) xray(a.g, xr && a.st.z === 'lab' && !a.st.cg);
+  for (const [, b] of BOTV) xray(b.g, xr && b.st === 0);
 }
 // ---------- boot, menu, VR session, main loop ----------
 function onLookChanged() {
@@ -3323,11 +4967,13 @@ function vrInput(dt) {
   const gl = vr.src[0] && vr.src[0].gamepad;
   if (gl && gl.buttons) {
     const x = !!(gl.buttons[4] && gl.buttons[4].pressed), y = !!(gl.buttons[5] && gl.buttons[5].pressed);
-    if (x && !VRM.xLatch) toggleLight();
+    if (x && !VRM.xLatch) { if (BM.type) useAbility(); else toggleLight(); }
     if (y && !VRM.yLatch && P.zone.key === 'lab' && !P.caught) { toast('Leaving the lab', 'Back to the grove'); fadeTarget = 1; setTimeout(() => { toSpawn(); fadeTarget = 0; }, 400); }
     VRM.xLatch = x; VRM.yLatch = y;
   }
-  const s = vr.src[1], gp = s && s.gamepad; if (!gp || !gp.axes) return;
+  const s = vr.src[1], gp = s && s.gamepad;
+  if (gp && gp.buttons) { const ab = !!((gp.buttons[4] && gp.buttons[4].pressed) || (gp.buttons[5] && gp.buttons[5].pressed)); if (ab && !VRM.abLatch && BM.type) useAbility(); VRM.abLatch = ab; }
+  if (!gp || !gp.axes) return;
   const ax = gp.axes.length >= 4 ? gp.axes[2] : gp.axes[0] || 0;
   if ((save.turn ?? 45) === 0) { if (Math.abs(ax) > 0.15) smoothTurn(-Math.sign(ax) * (Math.abs(ax) - 0.15) / 0.85 * 2.6 * dt); return; }
   const a = (save.turn || 45) * Math.PI / 180;
@@ -3348,7 +4994,7 @@ function loop() {
         vrInput(dt); vrStep(dt);
       } else if (!pauseOpen() || isTouch) flatStep(dt);
       syncRig(); readFingers();
-      me.root.visible = !JS.on; me.fc = P.fc;
+      me.root.visible = !JS.on && (!BM.type || BM.type === 'mimic'); me.shadow.visible = me.root.visible; me.fc = P.fc;
       poseMonke(me, head, headQ, HP[0], HP[1], t, P.hand[0].hasQ ? P.hand[0].q : null, P.hand[1].hasQ ? P.hand[1].q : null);
       if (shakeT > 0) { shakeT -= dt; camera.rotation.z = (Math.random() - 0.5) * 0.08 * shakeT; camera.position.x = (Math.random() - 0.5) * 0.04 * shakeT; } else if (!vr.on) { camera.rotation.z = 0; camera.position.x = 0; }
       interact(dt, t); updEnv(dt, t); updFlash(dt); updGame(dt, t); netUpdate(dt, t); updParts(dt); updFX(dt, t); updHUD(dt); updMirror();
@@ -3389,7 +5035,7 @@ async function main() {
   const cr = mk.credits[0]; makeCredits(cr[0], cr[1], cr[2], cr[3]);
   const mi = mk.mirror[0]; makeMirror(mi[0], mi[1], mi[2], mi[3]);
   const ls = mk.labsign[0]; labSign(ls[0], ls[1], ls[2], ls[3]);
-  buildLabDoor(); buildLab();
+  buildLabDoor(); buildLab(); buildStation(sp);
   boot(0.85, 'Planting grass'); await nextFrame();
   buildGrass(sp); buildDust(); buildHalos(sp); buildHalos(WORLD.maps.lab); buildFire(sp);
   me = makeMonke(true); me.fc = P.fc; onLookChanged();
