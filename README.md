@@ -17,3 +17,6 @@ Online play goes through free public relay servers (EMQX, HiveMQ, Mosquitto and 
 
 ## Fonts
 The menus use Lilita One and Nunito (both SIL Open Font License, see `fonts/`), embedded in the page.
+
+## Credits
+The monke player model is from the "simons brother pack" by **Gray!?**, **Tomzap27** and **Klombogt**. The credit also shows in game on the mirror sign and the server board.
