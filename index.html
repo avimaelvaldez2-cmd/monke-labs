@@ -727,7 +727,10 @@ async function loadTexArrays() {
 
 // ---------- maps ----------
 async function loadMap(name) {
-  const buf = await fetch('maps/' + name + '.bin').then((r) => { if (!r.ok) throw new Error('Missing map ' + name); return r.arrayBuffer(); });
+  // the map is stored as base64 text (plain text files work everywhere the game is hosted)
+  const txt = await fetch('maps/' + name + '.map.txt').then((r) => { if (!r.ok) throw new Error('Missing map ' + name); return r.text(); });
+  const bin = atob(txt.replace(/\s+/g, '')), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  const buf = u8.buffer;
   const dv = new DataView(buf);
   if (String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3)) !== 'MLM1') throw new Error('Bad map ' + name);
   const hl = dv.getUint32(4, true), hdr = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, hl)));
