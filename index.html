@@ -25,7 +25,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 #bootbar{height:100%;width:3%;background:linear-gradient(90deg,#3ecf7a,#7dffb0);border-radius:8px;transition:width .3s}
 #bootmsg{color:var(--dim);font-weight:700;font-size:14px}
 /* home */
-#menu{position:fixed;inset:0;z-index:20;display:flex;align-items:center;padding:4vh 5vw;background:linear-gradient(90deg,rgba(5,7,9,.86) 0%,rgba(5,7,9,.55) 38%,rgba(5,7,9,0) 62%)}
+#menu{position:fixed;inset:0;z-index:20;display:flex;align-items:safe center;overflow-y:auto;padding:4vh 5vw;background:linear-gradient(90deg,rgba(5,7,9,.86) 0%,rgba(5,7,9,.55) 38%,rgba(5,7,9,0) 62%)}
 .mcol{width:min(420px,90vw);display:flex;flex-direction:column;gap:12px}
 .mlogo{font-size:clamp(52px,7.4vw,92px);line-height:.88;color:#fff;text-shadow:0 5px 0 #000;margin-bottom:6px}
 .mlogo b{display:block;color:var(--acc);font-weight:400}
@@ -41,6 +41,8 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .sm:hover,.big:hover{filter:brightness(1.06)}
 .stat{display:flex;align-items:center;gap:8px;color:var(--dim);font-weight:700;font-size:13px;margin-top:4px}
 .led{width:9px;height:9px;border-radius:50%;background:#d6a63a;box-shadow:0 0 10px #d6a63a}.led.ok{background:#3ecf7a;box-shadow:0 0 10px #3ecf7a}.led.bad{background:#ff5a4a;box-shadow:0 0 10px #ff5a4a}
+.friends{display:flex;flex-direction:column;gap:7px;padding:12px 14px;border-radius:16px;background:var(--card);border:1px solid var(--line);backdrop-filter:blur(6px)}.friends .ft{font-size:21px}.friends .fs{color:#c7d2dc;font-size:13.5px;font-weight:700;line-height:1.35}.furl{color:#7dffb0;font-weight:800;font-size:14px;overflow-wrap:anywhere}a.sm{display:flex;align-items:center;justify-content:center;text-decoration:none;color:#fff}.friends .row .sm{height:42px;font-size:15px}
+@media (max-height:760px){.mcol{gap:9px}.mlogo{font-size:clamp(40px,5.6vw,64px)}.mlogo b{display:inline;margin-left:.22em}.mtag{display:none}.big{height:54px;font-size:23px}.me{padding:9px 12px}.friends{padding:10px 12px;gap:5px}}
 #mfoot{color:#8794a3;font-size:12.5px;font-weight:700;max-width:420px;line-height:1.35}
 /* sheets */
 .sheet{position:fixed;inset:0;z-index:40;display:grid;place-items:center;background:rgba(3,5,7,.6);backdrop-filter:blur(4px)}
@@ -93,6 +95,12 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
   <button class="big vr disp" id="bVR" hidden>PLAY IN VR</button>
   <div class="row"><button class="sm" id="bSet">Settings</button><button class="sm" id="bHow">How to play</button></div>
   <div class="stat"><span class="led" id="mled"></span><span id="mstat">Connecting to servers…</span></div>
+  <div class="friends" id="mFriends" hidden>
+    <div class="ft disp">Play with friends</div>
+    <div class="fs" id="mFrS"></div>
+    <div class="furl" id="mFrUrl"></div>
+    <div class="row"><a class="sm lnk" id="mFrOpen" target="_blank" rel="noopener" hidden>Open the website</a><button class="sm" id="mFrCopy">Copy link</button></div>
+  </div>
   <div id="mfoot"></div>
 </div></div>
 
@@ -114,6 +122,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
   <p><b>The Lab:</b> go through the bunker door at spawn. Find <b>3 fuses</b>, plug them into the generator, then ride the elevator out. Monsters hunt you in the dark. If one touches you, you're caught.</p>
   <p><b>Be the Monster:</b> go through the green door on the west side of the grove into the Monster Lobby. Press a tank button to pick your monster, vote for a map (Backrooms, Halls, Caves, Facility) and a mode (Classic, Two Monsters, Infection, Shapeshifter), then press <b>START</b>. Everyone has a <b>monster chance</b> that grows while you play; the game picks the monster by those chances, and yours goes back to 0% after you've been the monster. Monkes win by staying alive until the timer runs out. Monsters catch monkes with their claws and use their power with <b>Q</b> or <b>F</b> on a computer, <b>A/B</b> in VR, <b>POWER</b> on a phone. If you're caught, watch the rest on the <b>monster cam</b> in the lobby.</p>
   <p>Change your <b>name, color and room</b> at the computer in the treehouse.</p>
+  <p><b>Playing with friends:</b> send them the website link (the menu's <b>Copy link</b> button). Everyone starts in room PUBLIC; for your own room, everyone types the same code at the computer. You'll see a message when a friend joins.</p>
   <button class="big close disp" id="howClose">GOT IT</button>
 </div></div>
 
@@ -1691,13 +1700,19 @@ function updHUD(dt) {
   $('room').textContent = net.rc.toUpperCase() + ' · ' + roomPlayers().length + ' online';
 }
 
-// ---------- networking: Claude artifact rooms, or public relay servers when self-hosted ----------
-const net = { mode: 'connecting', myId: null, rc: 'grove-public', room: null, peers: new Map(), pubT: 0, lobby: [], connected: false };
+// ---------- networking: the public relay servers (the website), or Claude's own room (claude.ai) ----------
+// On claude.ai only people signed in to the owner's Claude account can join the page's room, and pages there can't reach
+// the relay servers, so friends play together on the website instead. The menu says so and links there.
+const SITE = 'https://avimaelvaldez2-cmd.github.io/monke-labs/';
+const IN_FRAME = (() => { try { return window.parent !== window; } catch (e) { return true; } })();
+const net = { mode: 'connecting', myId: null, rc: 'grove-public', room: null, peers: new Map(), pubT: 0, lobby: [], connected: false, claudeView: false, known: new Map(), told: new Set(), quietT: 0, sumT: 0 };
 const cleanName = (n) => String(n || 'MONKE').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12) || 'MONKE';
 async function netStart() {
   let tries = 0;
-  while (!(window.claude && typeof window.claude.use === 'function') && tries < 15) { await sleep(100); tries++; }
+  // the claude.ai viewer hands its page a window.claude; a page opened on its own (the website) never gets one, so don't wait there
+  while (IN_FRAME && !(window.claude && typeof window.claude.use === 'function') && tries < 15) { await sleep(100); tries++; }
   if (window.claude && typeof window.claude.use === 'function') {
+    net.claudeView = true; updMenuStatus();
     try {
       const room = await window.claude.use('room');
       if (room) {
@@ -1828,14 +1843,15 @@ function relaySetRoom(rc) {
 function joinRoom(code) {
   const rc = ('grove-' + String(code).toLowerCase().replace(/[^a-z0-9]/g, '')).slice(0, 40);
   if (rc === net.rc) return;
-  net.rc = rc; net.peers.clear(); clearAvatars();
+  net.rc = rc; net.peers.clear(); net.known.clear(); net.told.clear(); NOTES.length = 0; net.quietT = net.sumT = now() + 2.5; clearAvatars();
   if (net.mode === 'relay' || RELAY.links.length) relaySetRoom(rc);
   net.pubT = 0; gameRoomChanged();
   toast('Joined ' + rc.slice(6).toUpperCase(), code === 'public' ? 'The public room' : 'Friends with the same code land here');
   if (BOARD) BOARD.redraw();
 }
 function netStatusText() {
-  if (net.mode === 'claude') return net.connected ? 'Online' : 'Reconnecting…';
+  if (net.claudeView && net.mode !== 'claude') return 'Solo here · play with friends on the website';
+  if (net.mode === 'claude') return net.connected ? 'Online (Claude room)' : 'Reconnecting…';
   if (net.mode === 'relay') return net.connected ? 'Online' : 'Connecting…';
   if (net.mode === 'offline') return 'Offline';
   return 'Connecting…';
@@ -1843,11 +1859,30 @@ function netStatusText() {
 function updMenuStatus() {
   const led = $('mled'), st = $('mstat'); if (!led) return;
   led.className = 'led' + (net.mode === 'offline' ? ' bad' : net.connected ? ' ok' : '');
-  if (net.mode === 'claude') st.textContent = net.connected ? 'Online · ' + (net.lobby.length + 1) + ' playing now' : 'Connecting to servers…';
+  friendsCard();
+  if (net.claudeView && net.mode !== 'claude') { led.className = 'led'; st.textContent = 'Solo on this Claude page · play with friends on the website'; return; }
+  if (net.mode === 'claude') st.textContent = net.connected ? 'Online in this Claude room · ' + (net.lobby.length + 1) + ' here' : 'Connecting…';
   else if (net.mode === 'relay') st.textContent = net.connected ? 'Online · ' + (net.lobby.length + 1) + ' playing now · ' + relayUp() + ' of ' + RELAY.links.length + ' servers' : 'Connecting to servers…';
   else if (net.mode === 'offline') st.textContent = 'Offline · cannot reach game servers right now';
   else st.textContent = 'Connecting to servers…';
 }
+// the menu's "Play with friends" card: on the website, copy this page's link; on claude.ai, go to the website
+function friendsUrl() { return net.claudeView ? SITE : location.origin + location.pathname; }
+function friendsCard() {
+  const box = $('mFriends'); if (!box) return;
+  box.hidden = false;
+  $('mFrUrl').textContent = friendsUrl().replace(/^https?:\/\//, '').replace(/\/$/, '');
+  $('mFrS').textContent = net.claudeView
+    ? 'Friends can\'t join you on this Claude page. Play together on the website: no account needed, VR works on Quest.'
+    : 'Send friends this link. Everyone starts in room PUBLIC. For your own room, all type the same code at the grove computer.';
+  $('mFrOpen').hidden = !net.claudeView; $('mFrOpen').href = SITE;
+}
+$('mFrCopy').addEventListener('click', () => {
+  const b = $('mFrCopy'), url = friendsUrl();
+  const done = (ok) => { b.textContent = ok ? 'Copied!' : 'Copy the link below'; setTimeout(() => { b.textContent = 'Copy link'; }, 2200); };
+  try { navigator.clipboard.writeText(url).then(() => done(true), () => done(false)); } catch (e) { done(false); }
+});
+
 let MYST = null;
 function myState() {
   const q = (h) => h.hasQ ? [r3(h.q.x), r3(h.q.y), r3(h.q.z), r3(h.q.w)] : 0;
@@ -1879,9 +1914,19 @@ function myState() {
   if (P.caught && P.caughtBy) st.cb = P.caughtBy;
   return st;
 }
+// The Claude room MERGES each presence update into the last one, so a field we stop sending would stay forever (you'd
+// still look like a monster, or still in a match, after it ended). Clear those, and keep it inside the room's 4 KB.
+let PRES_KEYS = [];
+function claudePatch(st) {
+  const p = Object.assign({}, st);
+  for (const k of PRES_KEYS) if (!(k in p)) p[k] = null;
+  if (JSON.stringify(p).length > 3800) { p.wb = null; p.bo = null; }
+  PRES_KEYS = Object.keys(p).filter((k) => p[k] !== null);
+  return p;
+}
 function publish() {
   if (!MYST) return;
-  if (net.mode === 'claude' && net.room) net.room.presence(MYST).catch(() => {});
+  if (net.mode === 'claude' && net.room) net.room.presence(claudePatch(MYST)).catch(() => {});
   else if (RELAY.links.length) relayPub(RELAY.topic, { id: net.myId, s: ++RELAY.seq, st: MYST });
 }
 function roomPlayers() {
@@ -1944,6 +1989,23 @@ function updAvatar(a, st, dt, t) {
   if (camVis) { MCAM.only.push(a.g.root, a.g.shadow, a.tag.sp, a.g.beam); if (a.beast) MCAM.only.push(a.beast.M.root); if (a.mim) MCAM.only.push(a.mim.face); }
   a.st = st;
 }
+// say who comes and goes in your room; right after you switch rooms, one line with who's already there
+const NOTES = [];
+function noteRoster(t) {
+  const silent = state !== 'play' || t < net.quietT, code = net.rc.slice(6).toUpperCase(), note = (n) => { if (NOTES.length < 4) NOTES.push([n[0], n[1], t]); };
+  const where = (z) => (z === 'spawn' || !ZONES[z] ? 'in the grove' : 'in ' + ZONES[z].name);
+  for (const [id, p] of net.peers) if (!net.known.has(id)) {
+    const n = cleanName(p.st.n); net.known.set(id, n);
+    if (!silent) { note([n + ' joined', 'Room ' + code + ' · ' + where(p.st.z)]); net.told.add(id); }
+  }
+  for (const [id, n] of net.known) if (!net.peers.has(id)) { net.known.delete(id); net.told.delete(id); if (!silent) note([n + ' left', 'Room ' + code]); }
+  if (net.sumT && t >= net.sumT) {
+    net.sumT = 0; const names = [...net.known].filter(([id]) => !net.told.has(id)).map(([, n]) => n);
+    if (state === 'play' && (names.length || !net.known.size)) note(names.length ? [names.length + (names.length === 1 ? ' player' : ' players') + ' here', names.slice(0, 4).join(', ') + (names.length > 4 ? ' and more' : '')] : ['Nobody else here yet', 'Friends who type ' + code + ' at the computer land here']);
+  }
+  while (NOTES.length && t - NOTES[0][2] > 8) NOTES.shift();   // old news
+  if (NOTES.length && toastT <= 0 && state === 'play') { const n = NOTES.shift(); toast(n[0], n[1]); }
+}
 function netUpdate(dt, t) {
   if (net.mode === 'claude' && net.room) {
     let arr = []; try { arr = net.room.peers(); } catch (e) {}
@@ -1961,6 +2023,8 @@ function netUpdate(dt, t) {
   } else if (RELAY.links.length) {
     for (const [id, p] of net.peers) if (t - p.t > 5 || p.st.rc !== net.rc) net.peers.delete(id);
   }
+  noteRoster(t);
+  if (state !== 'play' && net.mode === 'claude' && t - (net.stT || 0) > 1) { net.stT = t; updMenuStatus(); }
   for (const [id, p] of net.peers) updAvatar(ensureAv(id), p.st, dt, t);
   for (const id of [...AV.keys()]) if (!net.peers.has(id)) removeAv(id);
   MYST = myState();
@@ -2279,7 +2343,7 @@ function drawBoard(g, w, h) {
   const rooms = roomCounts(); let yy = 198; g.font = `700 22px ${FONT}`;
   if (!rooms.length) { g.fillStyle = '#9aa3b2'; g.fillText('Only your room is visible', 680, yy); }
   rooms.slice(0, 7).forEach(([rc, n]) => { g.fillStyle = rc === net.rc ? '#7dffb0' : '#dfe4ee'; g.fillText(rc.slice(6).toUpperCase(), 680, yy); g.textAlign = 'right'; g.fillText(String(n), 990, yy); g.textAlign = 'left'; yy += 38; });
-  g.fillStyle = '#6f7888'; g.font = `700 19px ${FONT}`; g.fillText('Change room, name and color at the computer inside', 36, h - 30);
+  g.fillStyle = '#6f7888'; g.font = `700 19px ${FONT}`; g.fillText(net.claudeView ? 'Play with friends at ' + SITE.replace(/^https:\/\//, '').replace(/\/$/, '') : 'Change room, name and color at the computer inside', 36, h - 30);
 }
 function makeCredits(x, y, z, r) {
   // the player model's makers asked to be credited

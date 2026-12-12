@@ -40,7 +40,11 @@ All lighting is baked ahead of time with a path tracer: soft shadows, light boun
 The baked maps live in `maps/`, the sound effects in `sounds/`. `index.html` needs both folders next to it.
 
 ## Playing with friends
-Online play goes through free public relay servers, so it works on any network with no setup. Everyone who opens the page lands in the same public grove. To play privately, type the same room code at the treehouse computer.
+Send your friends this link: https://avimaelvaldez2-cmd.github.io/monke-labs/ (the menu's **Copy link** button copies it). Everyone lands in room PUBLIC. For your own room, everyone types the same code at the treehouse computer. A message shows when a friend joins or leaves, and the server board in the grove lists who's in your room and where they are.
+
+Online play goes through free public relay servers, so there's no server to run. A very locked-down network (some schools) can block them.
+
+The copy on claude.ai can't do online play with friends: Claude only lets people signed in to the owner's Claude account join its page, and pages there can't reach the relay servers. Its menu links to the website instead.
 
 ## Credits
 The monke player model is from the "simons brother pack" by **Gray!?**, **Tomzap27** and **Klombogt**. The credit also shows in game on the treehouse credits sign.
