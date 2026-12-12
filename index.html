@@ -2477,7 +2477,7 @@ function buildMonsterTextures() {
   // bump from the same noise
   const bump = (g, w, h) => { const im = g.createImageData(w, h); for (let i = 0; i < w * h; i++) { const x = i % w, y = (i / w) | 0; const a = n[y * w + ((x + 1) % w)] - n[y * w + ((x + w - 1) % w)], b = n[((y + 1) % h) * w + x] - n[((y + h - 1) % h) * w + x]; im.data[i * 4] = 128 - a * 300; im.data[i * 4 + 1] = 128 - b * 300; im.data[i * 4 + 2] = 255; im.data[i * 4 + 3] = 255; } g.putImageData(im, 0, 0); };
   MTEX.nrm = paintTex(W, W, bump); MTEX.nrm.colorSpace = THREE.NoColorSpace;
-  buildBeastTextures();
+  buildBeastTextures(); buildApeTextures();
 }
 
 // ---------- geometry helpers ----------
@@ -2521,73 +2521,6 @@ function glowSprite(color, size, opacity = 0.8) {
 const TOOTH_G = new THREE.ConeGeometry(0.012, 0.06, 5);
 const TOOTH_M = new THREE.MeshStandardMaterial({ color: 0xe8e2cc, roughness: 0.35 });
 
-// ---------- The Stalker ----------
-function makeStalker(o = {}) {
-  const skin = dynMat({ map: MTEX.pale, normalMap: MTEX.nrm, roughness: o.rough ?? 0.42, metalness: 0.0, color: o.col ?? 0xd8d2c8 });
-  const dark = dynMat({ color: 0x1a0e10, roughness: 0.6 });
-  const M = { type: o.type || 'stalker', root: new THREE.Group(), mats: [skin, dark], j: {} };
-  const J = M.j, add = (parent, geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };
-  const grp = (parent, x, y, z) => { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; };
-  J.hips = grp(M.root, 0, 1.08, 0);
-  add(J.hips, ellip(0.2, 0.13, 0.15, 16, 10, 0.05, 2), skin);
-  for (const s of [-1, 1]) {
-    const th = J['th' + s] = grp(J.hips, s * 0.15, -0.02, 0);
-    add(th, tubeGeo([[0, 0, 0], [0, -0.25, 0.08], [0, -0.48, 0.14]], [0.09, 0.07, 0.05]), skin);
-    const kn = J['kn' + s] = grp(th, 0, -0.48, 0.14);
-    add(kn, tubeGeo([[0, 0, 0], [0, -0.25, -0.12], [0, -0.5, -0.2]], [0.05, 0.04, 0.035]), skin);
-    const an = J['an' + s] = grp(kn, 0, -0.5, -0.2);
-    add(an, tubeGeo([[0, 0, 0], [0, -0.04, 0.12], [0, -0.06, 0.24]], [0.035, 0.03, 0.012], 8, 8), skin);
-    for (const t of [-1, 0, 1]) add(an, tubeGeo([[0, -0.05, 0.2], [t * 0.04, -0.07, 0.3], [t * 0.06, -0.08, 0.36]], [0.014, 0.01, 0.003], 6, 6), skin);
-  }
-  J.spine = grp(J.hips, 0, 0.08, 0);
-  add(J.spine, tubeGeo([[0, -0.08, 0], [0, 0.06, -0.03], [0, 0.2, -0.02]], [0.11, 0.09, 0.12]), skin);
-  // emaciated torso: a lathe with ribs
-  const prof = [[0.0, 0], [0.16, 0.02], [0.15, 0.14], [0.17, 0.3], [0.21, 0.46], [0.24, 0.58], [0.2, 0.7], [0.1, 0.78], [0.0, 0.8]].map(([r, y]) => new THREE.Vector2(r, y));
-  const tor = new THREE.LatheGeometry(prof, 18); tor.scale(1.15, 1, 0.75);
-  const tp = tor.attributes.position; for (let i = 0; i < tp.count; i++) { const y = tp.getY(i), z = tp.getZ(i); const rib = y > 0.3 && y < 0.62 ? Math.max(0, Math.sin(y * 70)) * 0.012 : 0; tp.setZ(i, z + (z > 0 ? rib : 0)); tp.setX(i, tp.getX(i) * (1 + (Math.abs(tp.getX(i)) > 0.1 ? rib * 2 : 0))); }
-  tor.computeVertexNormals();
-  J.chest = grp(J.spine, 0, 0, 0); add(J.chest, tor, skin);
-  // spine ridge
-  for (let i = 0; i < 7; i++) add(J.chest, ellip(0.025, 0.025, 0.03, 6, 5), skin, 0, 0.12 + i * 0.09, -0.15 - Math.sin(i * 0.4) * 0.02);
-  J.neck = grp(J.chest, 0, 0.74, 0.04);
-  add(J.neck, tubeGeo([[0, -0.06, -0.02], [0, 0.12, 0.08], [0, 0.2, 0.2]], [0.07, 0.05, 0.05]), skin);
-  J.head = grp(J.neck, 0, 0.2, 0.22);
-  // skull: gaunt and long, sunken sockets with pinpoint eyes, a long jaw full of needle teeth
-  add(J.head, ellip(0.115, 0.14, 0.19, 22, 16, 0.07, 5), skin, 0, 0.05, 0.0);
-  for (const s of [-1, 1]) {
-    add(J.head, ellip(0.032, 0.026, 0.02, 10, 8), dark, s * 0.05, 0.055, 0.165);             // sockets
-    if (!o.blind) {
-      add(J.head, new THREE.SphereGeometry(0.007, 8, 6), EYE_M, s * 0.05, 0.055, 0.178);
-      const gl = glowSprite(0xffeedd, 0.06, 0.55); gl.position.set(s * 0.05, 0.055, 0.185); J.head.add(gl);
-    }
-    add(J.head, ellip(0.007, 0.016, 0.006, 6, 6), dark, s * 0.012, 0.0, 0.19);              // nose slits
-  }
-  J.jaw = grp(J.head, 0, -0.035, -0.05);
-  add(J.jaw, ellip(0.075, 0.03, 0.2, 16, 8, 0.05, 7), skin, 0, -0.03, 0.12);
-  add(J.jaw, ellip(0.06, 0.02, 0.17, 12, 6), dark, 0, -0.005, 0.12);                        // throat / tongue shadow
-  add(J.head, ellip(0.07, 0.05, 0.15, 14, 8), dark, 0, -0.035, 0.09);
-  const rt = mulberry(77);
-  for (let i = 0; i < 18; i++) {
-    const a = (i / 17 - 0.5) * 2.4, x = Math.sin(a) * 0.065, z = 0.08 + Math.cos(a) * 0.13, sc = 0.6 + rt() * 1.1;
-    const tu = new THREE.Mesh(TOOTH_G, TOOTH_M); tu.position.set(x, -0.04, z); tu.rotation.set(Math.PI + (rt() - 0.5) * 0.3, 0, (rt() - 0.5) * 0.3); tu.scale.set(0.8, sc, 0.8); J.head.add(tu);
-    const tl = new THREE.Mesh(TOOTH_G, TOOTH_M); tl.position.set(x * 0.95, -0.008, z - 0.012); tl.rotation.set((rt() - 0.5) * 0.3, 0, (rt() - 0.5) * 0.3); tl.scale.set(0.8, 0.6 + rt() * 1.1, 0.8); J.jaw.add(tl);
-  }
-  // arms: absurdly long, three claw fingers
-  for (const s of [-1, 1]) {
-    const sh = J['sh' + s] = grp(J.chest, s * 0.24, 0.6, 0.02);
-    add(sh, ellip(0.08, 0.07, 0.08, 10, 8), skin);
-    add(sh, tubeGeo([[-s * 0.2, 0.05, 0], [-s * 0.1, 0.04, 0.01], [0, 0, 0]], [0.07, 0.07, 0.07], 8, 6), skin);
-    add(sh, tubeGeo([[0, 0, 0], [s * 0.05, -0.3, 0.02], [s * 0.06, -0.62, 0.0]], [0.055, 0.04, 0.035]), skin);
-    const el = J['el' + s] = grp(sh, s * 0.06, -0.62, 0);
-    add(el, tubeGeo([[0, 0, 0], [0, -0.3, 0.03], [0, -0.62, 0.02]], [0.035, 0.03, 0.026]), skin);
-    const ha = J['ha' + s] = grp(el, 0, -0.64, 0.02);
-    add(ha, ellip(0.04, 0.06, 0.025, 8, 6), skin, 0, -0.03, 0);
-    for (const f of [-1, 0, 1]) add(ha, tubeGeo([[f * 0.025, -0.06, 0], [f * 0.035, -0.17, 0.03], [f * 0.03, -0.3, 0.07], [f * 0.02, -0.36, 0.12]], [0.012, 0.009, 0.006, 0.001], 6, 10), dark);
-  }
-  mergeModel(M.root);
-  return M;
-}
-
 // merge the meshes hanging directly off each joint into one mesh per material
 function mergeModel(root) {
   root.updateMatrixWorld(true);
@@ -2605,37 +2538,6 @@ function mergeModel(root) {
   }
 }
 
-// ---------- The Crawler ----------
-function makeCrawler() {
-  const shell = dynMat({ map: MTEX.chitin, normalMap: MTEX.nrm, roughness: 0.28, metalness: 0.15, color: 0xffffff });
-  const flesh = dynMat({ map: MTEX.pale, roughness: 0.5, color: 0x8a5a58 });
-  const M = { type: 'crawler', root: new THREE.Group(), mats: [shell, flesh], j: {}, legs: [] };
-  const J = M.j, add = (parent, geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };
-  const grp = (parent, x, y, z) => { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; };
-  J.body = grp(M.root, 0, 0.42, 0);
-  add(J.body, ellip(0.3, 0.2, 0.42, 18, 12, 0.08, 11), shell, 0, 0.04, -0.35);       // abdomen
-  add(J.body, ellip(0.22, 0.15, 0.22, 16, 10, 0.05, 12), shell, 0, 0.02, 0.05);      // thorax
-  for (let i = 0; i < 5; i++) add(J.body, ellip(0.06 - i * 0.008, 0.03, 0.05, 8, 6), shell, 0, 0.2 - i * 0.01, -0.12 - i * 0.12);
-  J.head = grp(J.body, 0, 0.02, 0.26);
-  add(J.head, ellip(0.15, 0.12, 0.14, 16, 10, 0.06, 13), shell);
-  add(J.head, ellip(0.1, 0.06, 0.08, 12, 8), flesh, 0, -0.06, 0.1);
-  const eyes = [[-0.06, 0.06, 0.12, 0.02], [0.06, 0.06, 0.12, 0.02], [-0.1, 0.03, 0.09, 0.014], [0.1, 0.03, 0.09, 0.014], [-0.03, 0.09, 0.11, 0.012], [0.03, 0.09, 0.11, 0.012], [0, 0.05, 0.14, 0.016]];
-  for (const [x, y, z, r] of eyes) { add(J.head, new THREE.SphereGeometry(r, 8, 6), EYE_RED, x, y, z); }
-  const gl = glowSprite(0xff3020, 0.22, 0.5); gl.position.set(0, 0.06, 0.15); J.head.add(gl);
-  J.mand = [];
-  for (const s of [-1, 1]) { const mg = grp(J.head, s * 0.05, -0.07, 0.11); add(mg, tubeGeo([[0, 0, 0], [s * 0.04, -0.03, 0.07], [s * 0.0, -0.05, 0.13]], [0.02, 0.014, 0.003], 6, 8), shell); J.mand.push(mg); }
-  // six legs, each three segments
-  const LEGS = [[-1, 0.18], [-1, 0.02], [-1, -0.16], [1, 0.18], [1, 0.02], [1, -0.16]];
-  for (const [s, z] of LEGS) {
-    const hip = grp(J.body, s * 0.16, 0.0, z);
-    const a = grp(hip, 0, 0, 0); add(a, tubeGeo([[0, 0, 0], [s * 0.18, 0.16, 0], [s * 0.34, 0.2, 0]], [0.035, 0.03, 0.025], 6, 8), shell);
-    const b = grp(a, s * 0.34, 0.2, 0); add(b, tubeGeo([[0, 0, 0], [s * 0.12, -0.2, 0], [s * 0.18, -0.52, 0]], [0.025, 0.018, 0.006], 6, 10), shell);
-    M.legs.push({ s, z, hip, a, b });
-  }
-  mergeModel(M.root);
-  return M;
-}
-
 // ---------- The Mimic (a dark monke silhouette) ----------
 function makeMimic() {
   const g = makeMonke(false);
@@ -2644,49 +2546,6 @@ function makeMimic() {
   for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), EYE_M); e.position.set(s * 0.05, 0.0, -0.13); eyes.add(e); const gl = glowSprite(0xffffff, 0.09, 0.8); gl.position.copy(e.position); eyes.add(gl); }
   scene.add(eyes); g.eyes = eyes; g.shadow.visible = false;
   return g;
-}
-
-// ---------- animation ----------
-// a: { speed (m/s), ph (gait phase), lean, jaw (0..1), reach (0..1), twitch }
-function animStalker(M, a, dt, t) {
-  const J = M.j, sp = clamp(a.speed / 4.2, 0, 1), ph = a.ph;
-  const stride = 0.25 + sp * 0.5;
-  J.hips.position.y = 1.08 - sp * 0.1 + Math.abs(Math.sin(ph)) * 0.05 * (0.4 + sp);
-  J.hips.rotation.y = Math.sin(ph) * 0.12 * sp;
-  for (const s of [-1, 1]) {
-    const p = ph + (s > 0 ? Math.PI : 0), sw = Math.sin(p), lift = Math.max(0, Math.cos(p));
-    J['th' + s].rotation.x = -sw * stride - sp * 0.2;
-    J['kn' + s].rotation.x = 0.15 + lift * (0.6 + sp * 0.5);
-    J['an' + s].rotation.x = -0.1 - lift * 0.4;
-    // arms swing the other way, dragging low; reach forward when grabbing
-    const r = a.reach || 0;
-    J['sh' + s].rotation.x = lerp(sw * 0.35 * (0.3 + sp) + 0.1, -1.35, r);
-    J['sh' + s].rotation.z = s * (0.28 + sp * 0.12 + r * 0.25);
-    J['el' + s].rotation.x = lerp(-0.45 - sp * 0.3, -0.2, r); J['el' + s].rotation.z = -s * 0.25;
-    J['ha' + s].rotation.x = -0.3 + Math.sin(t * 6 + s) * 0.05;
-  }
-  J.spine.rotation.x = 0.5 + sp * 0.3 + (a.reach || 0) * 0.2 + (a.lean || 0);
-  J.neck.rotation.x = -0.15 - sp * 0.2;
-  // creepy head: slow tilt + sudden twitches
-  const tw = a.twitch > 0 ? Math.sin(t * 60) * 0.25 * a.twitch : 0;
-  J.head.rotation.z = Math.sin(t * 0.7) * 0.25 + tw; J.head.rotation.y = (a.look || 0) + tw * 0.6;
-  J.head.rotation.x = -0.35 - sp * 0.1;
-  J.jaw.rotation.x = 0.08 + (a.jaw || 0) * 0.95 + Math.sin(t * 3) * 0.03;
-}
-function animCrawler(M, a, dt, t) {
-  const J = M.j, sp = clamp(a.speed / 6, 0, 1), ph = a.ph;
-  J.body.position.y = 0.42 + Math.sin(ph * 2) * 0.02 * sp - (a.crouch || 0) * 0.2;
-  J.body.rotation.z = Math.sin(ph) * 0.06 * sp;
-  J.body.rotation.x = -(a.rear || 0) * 0.5;
-  M.legs.forEach((L, i) => {
-    const tri = (i % 2 === 0) !== (L.s > 0) ? 0 : Math.PI;   // tripod gait
-    const p = ph + tri, sw = Math.sin(p), lift = Math.max(0, Math.cos(p));
-    L.hip.rotation.y = -L.s * (sw * 0.45 * (0.25 + sp) + L.z * 1.5);
-    L.a.rotation.z = L.s * (lift * 0.5 * (0.3 + sp) - (a.crouch || 0) * 0.3);
-    L.b.rotation.z = -L.s * (0.1 + lift * 0.2);
-  });
-  for (const m of J.mand) m.rotation.y = Math.sin(t * 14) * 0.25 * (0.3 + (a.jaw || 0)) * (m.position.x > 0 ? 1 : -1);
-  J.head.rotation.x = -(a.rear || 0) * 0.3 + Math.sin(t * 1.3) * 0.08;
 }
 
 // ---------- jump scare ----------
@@ -2701,7 +2560,7 @@ function jumpscare(type, done) {
   const T = MON[type] || MON.stalker, M = makeMon(type);
   JS.M = M;
   // only the head + arms are close to the camera; light it harshly from below so it reads in the dark
-  const L1 = new THREE.PointLight(0xd8e6ff, 2.4, 3, 1.5); L1.position.set(0, -0.4, -0.12); JS.grp.add(L1);
+  const L1 = new THREE.PointLight(0xd8e6ff, 1.5, 3, 1.5); L1.position.set(0, -0.4, -0.12); JS.grp.add(L1);
   const L2 = new THREE.PointLight(0xff2010, 1.2, 3, 1.5); L2.position.set(0.35, 0.3, -0.9); JS.grp.add(L2);
   if (M.isPM) { setMimicLook(M, 1, colorOf([5, 5, 5])); M.g.shadow.visible = false; M.g.root.traverse((o) => { o.frustumCulled = false; }); }
   else JS.grp.add(M.root);
@@ -2714,7 +2573,6 @@ function jumpscare(type, done) {
   if (!vr.on) shakeT = 1.1;
 }
 let shakeT = 0; const _jsv = new V3(), _jsc = new V3(), _jsq = new THREE.Quaternion(), _jsf = new V3(), _jsl = new V3(), _jsr = new V3();
-const SCARE_Z = { listener: 0.13, stalker: 0.13, crawler: 0.1, shade: 0.12, screecher: 0.16, porcelain: 0.1, weaver: 0.1, watcher: 0.18 };
 function updJumpscare(dt, t) {
   if (!JS.on) return;
   JS.t += dt; const k = JS.t, M = JS.M, T = MON[M.type] || MON.stalker;
@@ -2729,15 +2587,12 @@ function updJumpscare(dt, t) {
     for (const m of M.mats) { const sh = m.userData.sh; if (sh) sh[0].set(0.25, 0.2, 0.2); }
   } else {
     const a = { speed: 0, ph: 0, jaw: clamp(k * 4, 0, 1), reach: clamp(k * 3, 0, 1), twitch: 1, lean: -0.2, act: clamp(k * 3, 0, 1), pose: 0, target: camera.getWorldPosition(_jsc), rear: 1 };
-    if (M.type === 'stalker') { animStalker(M, a, dt, t); M.j.head.rotation.x = -0.05; M.j.head.rotation.z = Math.sin(k * 40) * 0.12; }
-    else if (M.type === 'crawler') animCrawler(M, { speed: 6, ph: k * 30, rear: 1, jaw: 1 }, dt, t);
-    else if (M.type === 'weaver') animWeaver(M, Object.assign(a, { speed: 4, ph: k * 25, rear: 0.35, act: clamp(k * 2, 0, 0.7) }), dt, t);
-    else { monAnim(M, a, dt, t); if (M.j.head) M.j.head.rotation.z += Math.sin(k * 40) * 0.1; }
+    monAnim(M, a, dt, t); if (M.j.head) { M.j.head.rotation.x -= 0.15; M.j.head.rotation.z += Math.sin(k * 40) * 0.1; }
     // put the face right in front of your eyes: move the whole body so its head lands at the target
     M.root.rotation.set(0, 0, 0); M.root.position.set(0, 0, 0); JS.grp.updateMatrixWorld(true);
-    const hd = monFace(M); hd.getWorldPosition(_jsv); JS.grp.worldToLocal(_jsv);
-    const tz = lerp(-1.0, -T.scare, lunge), zo = SCARE_Z[M.type] ?? 0.12;
-    M.root.position.set(-_jsv.x + Math.sin(k * 47) * 0.012, -_jsv.y - 0.04 + Math.sin(k * 31) * 0.01, -_jsv.z + tz - zo);
+    const hd = monFace(M); if (M.faceOff) hd.localToWorld(_jsv.copy(M.faceOff)); else hd.getWorldPosition(_jsv); JS.grp.worldToLocal(_jsv);
+    const tz = lerp(-1.0, -T.scare, lunge);
+    M.root.position.set(-_jsv.x + Math.sin(k * 47) * 0.012, -_jsv.y - 0.04 + Math.sin(k * 31) * 0.01, -_jsv.z + tz);
   }
   if (k > 1.25 && fadeTarget < 1) fadeTarget = 1;
   if (k > 1.9) {
@@ -3688,28 +3543,15 @@ function updFX(dt, t) {
     FX.fire.crackle -= dt; if (FX.fire.crackle <= 0 && head.distanceTo(FX.fire.pos) < 10) { FX.fire.crackle = 0.3 + Math.random() * 0.6; sfxSynth('tap:wood', FX.fire.pos, 0.5); }
   }
 }
-// ---------- the specimens: six new monsters (models, animation, claws) + the roster every system reads ----------
+// ---------- the specimens: shared looks, the Mimic, the roster every system reads, and claws (the bodies are in 18_apes.js) ----------
 const MON_KEYS = ['stalker', 'crawler', 'shade', 'screecher', 'mimic', 'porcelain', 'weaver', 'watcher'];
 const madd = (parent, geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); parent.add(m); return m; };
 const mgrp = (parent, x = 0, y = 0, z = 0) => { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; };
 // a limb segment hanging along -Y from its joint, a little bowed so it doesn't read as a pipe
-const limbGeo = (len, r0, r1, bow = 0.012, rs = 9) => tubeGeo([[0, 0, 0], [0.001, -len * 0.5, bow], [0, -len, 0]], [r0, (r0 + r1) * 0.58, r1], rs, 10);
 // emissive rim light for dark bodies (so they read as silhouettes against the dark)
 function rimHook(key, col, pow, k = 1) {
   const c = new THREE.Color(col).multiplyScalar(k);
   return { key: 'rim' + key, fn: (s) => { s.uniforms.uRim = { value: c }; s.fragmentShader = 'uniform vec3 uRim;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n{ float fr = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition))); totalEmissiveRadiance += uRim * pow(fr, ' + pow.toFixed(1) + '); }'); } };
-}
-// shoulder -> elbow -> hand chain; both bones hang along -Y so arms can be posed by angle (AI) or by IK (players)
-function mkArm(parent, s, x, y, z, la, lb, r, mat, ballMat, hand) {
-  const sh = mgrp(parent, x, y, z);
-  madd(sh, new THREE.SphereGeometry(r[0] * 1.2, 10, 8), ballMat || mat);
-  madd(sh, limbGeo(la, r[0], r[1]), mat);
-  const el = mgrp(sh, 0, -la, 0);
-  madd(el, new THREE.SphereGeometry(r[1] * 1.12, 10, 8), ballMat || mat);
-  madd(el, limbGeo(lb, r[1], r[2]), mat);
-  const ha = mgrp(el, 0, -lb, 0);
-  if (hand) hand(ha, s);
-  return { sh, el, ha, la, lb, s };
 }
 // two-bone IK in world space: the hand lands on the target (arms don't stretch past their length)
 const _ik = { S: new V3(), E: new V3(), T: new V3(), d: new V3(), pole: new V3(), t: new V3(), q: new THREE.Quaternion(), pq: new THREE.Quaternion(), down: new V3(0, -1, 0) };
@@ -3785,7 +3627,6 @@ function skinModel(M) {
 const makeMon = (type) => skinModel((MON[type] || MON.stalker).make());
 
 // ---------- shared looks ----------
-const EYE_SHADE = new THREE.MeshBasicMaterial({ color: 0xeadcff, toneMapped: false, fog: false });
 const EYE_GOLD = new THREE.MeshBasicMaterial({ color: 0xffa21e, toneMapped: false, fog: false });
 const SMOKE_U = { t: { value: 0 } };
 const SMOKE_M = new THREE.ShaderMaterial({
@@ -3858,157 +3699,6 @@ function buildBeastTextures() {
   });
 }
 
-// ---------- The Shade: a tall wraith of smoke that kills the lights ----------
-function makeShade() {
-  const core = dynMat({ color: 0x0c0a12, roughness: 0.85, metalness: 0 }, 'std', rimHook('shade', 0x6a3cc8, 2.6, 1.0));
-  const hoodM = dynMat({ color: 0x09080c, roughness: 0.95, metalness: 0, side: THREE.DoubleSide }, 'std', rimHook('shadeh', 0x5a30b0, 3.0, 0.8));
-  const claw = dynMat({ color: 0x050407, roughness: 0.3, metalness: 0.3 }, 'std', rimHook('shadec', 0xa07aff, 2.0, 2.0));
-  const mouth = new THREE.MeshBasicMaterial({ color: 0xd0142e, transparent: true, opacity: 0.0, toneMapped: false, fog: false });
-  const M = { type: 'shade', root: new THREE.Group(), mats: [core, claw, hoodM], j: {}, arms: [], wisps: [], mouth };
-  const J = M.j;
-  J.body = mgrp(M.root, 0, 0.14, 0);
-  const prof = [[0.012, 0.06], [0.1, 0.2], [0.17, 0.48], [0.16, 0.84], [0.15, 1.08], [0.19, 1.32], [0.255, 1.5], [0.24, 1.62], [0.12, 1.71], [0.07, 1.77], [0.0, 1.79]].map(([r, y]) => new THREE.Vector2(r, y));
-  const tor = new THREE.LatheGeometry(prof, 26); tor.scale(1.15, 1, 0.72);
-  const tp = tor.attributes.position;
-  for (let i = 0; i < tp.count; i++) { const y = tp.getY(i); if (y < 0.75) { const a = Math.atan2(tp.getZ(i), tp.getX(i)), k = (0.75 - y) / 0.7; tp.setY(i, y - k * 0.14 * (0.5 + 0.5 * Math.sin(a * 7 + 1))); } }
-  tor.computeVertexNormals();
-  J.torso = madd(J.body, tor, core);
-  for (const s of [1.13, 1.3]) { const g = tor.clone(); g.scale(s, 1.03, s); g.translate(0, -0.03, 0); const sm = madd(J.body, g, SMOKE_M); sm.userData.keep = true; sm.renderOrder = 3; }
-  for (let i = 0; i < 9; i++) {
-    const a = (i / 9) * TAU + 0.3, x = Math.cos(a) * 0.15, z = Math.sin(a) * 0.1, w = mgrp(J.body, x, 0.42, z);
-    madd(w, tubeGeo([[0, 0, 0], [x * 0.5, -0.22, z * 0.5], [x * 0.9, -0.46, z * 0.9 - 0.04]], [0.05, 0.028, 0.003], 6, 8), core); M.wisps.push(w);
-  }
-  J.neck = mgrp(J.body, 0, 1.74, 0.02);
-  madd(J.neck, tubeGeo([[0, -0.04, 0], [0, 0.06, 0.02], [0, 0.14, 0.04]], [0.06, 0.045, 0.05], 8, 6), core);
-  J.head = mgrp(J.neck, 0, 0.16, 0.04);
-  madd(J.head, ellip(0.1, 0.155, 0.12, 26, 20, 0.035, 41), core, 0, 0.02, 0);
-  madd(J.head, ellip(0.088, 0.028, 0.06, 14, 8), core, 0, 0.065, 0.07);
-  // tattered hood: a shell open at the front, its hem cut into strips
-  const hood = new THREE.SphereGeometry(1, 28, 18, Math.PI / 2 + 0.85, TAU - 1.7, 0, Math.PI * 0.64);
-  { const p = hood.attributes.position; for (let i = 0; i < p.count; i++) { let x = p.getX(i), y = p.getY(i), z = p.getZ(i); const a = Math.atan2(z, x); if (y < 0.1) y -= (0.5 + 0.5 * Math.sin(a * 9)) * 0.35 * (0.1 - y); p.setXYZ(i, x * 0.145, y * 0.21, z * 0.16); } hood.computeVertexNormals(); }
-  madd(J.head, hood, hoodM, 0, 0.05, -0.012);
-  for (const s of [-1, 1]) {
-    madd(J.head, ellip(0.034, 0.008, 0.012, 12, 6), EYE_SHADE, s * 0.043, 0.035, 0.108, 0, s * 0.35, -s * 0.3);
-    const gl = glowSprite(0xc8a8ff, 0.11, 0.75); gl.position.set(s * 0.046, 0.035, 0.13); J.head.add(gl);
-  }
-  J.mouth = madd(J.head, ellip(0.014, 0.04, 0.012, 8, 10), mouth, 0, -0.088, 0.11); J.mouth.userData.keep = true;
-  for (const s of [-1, 1]) {
-    M.arms.push(mkArm(J.body, s, s * 0.29, 1.56, 0, 0.6, 0.62, [0.052, 0.038, 0.029], core, null, (ha) => {
-      madd(ha, ellip(0.036, 0.05, 0.02, 10, 8), core, 0, -0.03, 0);
-      for (let f = 0; f < 4; f++) { const o = (f - 1.5) * 0.019; madd(ha, tubeGeo([[o, -0.05, 0], [o * 1.7, -0.19, 0.035], [o * 2.3, -0.34, 0.09]], [0.009, 0.006, 0.001], 6, 8), claw); }
-    }));
-  }
-  mergeModel(M.root);
-  return M;
-}
-function animShade(M, a, dt, t) {
-  const J = M.j, sp = clamp(a.speed / 4, 0, 1), act = a.act || 0;
-  J.body.position.y = 0.14 + Math.sin(t * 1.4) * 0.05 + act * 0.12;
-  J.body.rotation.x = sp * 0.35 + (a.reach || 0) * 0.15 - act * 0.15;
-  J.body.rotation.z = Math.sin(t * 0.9) * 0.04;
-  M.wisps.forEach((w, i) => { w.rotation.x = Math.sin(t * 2.2 + i * 1.3) * 0.25 - sp * 0.6; w.rotation.z = Math.cos(t * 1.7 + i) * 0.2; });
-  for (const A of M.arms) {
-    const s = A.s, r = a.reach || 0;
-    A.sh.rotation.x = lerp(0.25 + sp * 0.5 + Math.sin(t * 1.1 + s) * 0.06, -1.25, r) - act * 0.4;
-    A.sh.rotation.z = s * (0.12 + act * 1.1 + Math.sin(t * 0.8 + s) * 0.03);
-    A.el.rotation.x = lerp(-0.25 - sp * 0.2, -0.15, r); A.el.rotation.z = 0;
-  }
-  const tw = a.twitch > 0 ? Math.sin(t * 50) * 0.2 * a.twitch : 0;
-  J.head.rotation.set(-0.12 + sp * 0.2, (a.look || 0) + tw, Math.sin(t * 0.6) * 0.18 + tw * 0.5);
-  const scr = Math.max((a.jaw || 0) - 0.5, 0) * 2 + act;
-  M.mouth.opacity = clamp(scr, 0, 1);
-  J.mouth.scale.set(0.8 + Math.min(scr, 2) * 1.1, 0.5 + Math.min(scr, 2) * 0.55, 1);
-}
-
-// ---------- The Screecher: a lamprey mouth on a long neck; its shriek freezes you ----------
-function makeScreecher() {
-  const skin = dynMat({ map: MTEX.pale, normalMap: MTEX.nrm, roughness: 0.3, metalness: 0, color: 0xc2cab2 });
-  const flesh = dynMat({ color: 0x3a0c10, roughness: 0.3, emissive: 0x120000 });
-  const sac = dynMat({ color: 0xc89a90, roughness: 0.2, emissive: 0xff2010, emissiveIntensity: 0.0, transparent: true, opacity: 0.85 });
-  const M = { type: 'screecher', root: new THREE.Group(), mats: [skin, flesh, sac], j: {}, arms: [], petals: [], sac };
-  const J = M.j;
-  J.hips = mgrp(M.root, 0, 0.93, 0);
-  madd(J.hips, ellip(0.15, 0.11, 0.13, 14, 10, 0.05, 3), skin);
-  for (const s of [-1, 1]) {
-    const th = J['th' + s] = mgrp(J.hips, s * 0.13, -0.02, 0);
-    madd(th, tubeGeo([[0, 0, 0], [0, -0.2, 0.1], [0, -0.4, 0.16]], [0.08, 0.06, 0.045]), skin);
-    const kn = J['kn' + s] = mgrp(th, 0, -0.4, 0.16);
-    madd(kn, tubeGeo([[0, 0, 0], [0, -0.2, -0.12], [0, -0.42, -0.18]], [0.045, 0.035, 0.028]), skin);
-    const an = J['an' + s] = mgrp(kn, 0, -0.42, -0.18);
-    madd(an, tubeGeo([[0, 0, 0], [0, -0.05, 0.1], [0, -0.075, 0.2]], [0.03, 0.025, 0.01], 8, 8), skin);
-    for (const k of [-1, 0, 1]) madd(an, tubeGeo([[0, -0.065, 0.17], [k * 0.035, -0.08, 0.25], [k * 0.05, -0.088, 0.3]], [0.012, 0.009, 0.002], 6, 6), flesh);
-  }
-  J.spine = mgrp(J.hips, 0, 0.06, 0);
-  const prof = [[0, 0], [0.12, 0.02], [0.11, 0.12], [0.14, 0.26], [0.17, 0.4], [0.18, 0.5], [0.14, 0.6], [0.07, 0.66], [0, 0.68]].map(([r, y]) => new THREE.Vector2(r, y));
-  const tor = new THREE.LatheGeometry(prof, 18); tor.scale(1.12, 1, 0.78);
-  const tp = tor.attributes.position; for (let i = 0; i < tp.count; i++) { const y = tp.getY(i), z = tp.getZ(i); const rib = y > 0.22 && y < 0.55 ? Math.max(0, Math.sin(y * 64)) * 0.014 : 0; tp.setZ(i, z + (z > 0 ? rib : rib * 0.4)); }
-  tor.computeVertexNormals();
-  J.chest = mgrp(J.spine, 0, 0, 0); madd(J.chest, tor, skin);
-  for (let i = 0; i < 8; i++) madd(J.chest, ellip(0.022, 0.024, 0.03, 6, 5), skin, 0, 0.1 + i * 0.07, -0.13 - Math.sin(i * 0.4) * 0.02);
-  J.neck = mgrp(J.chest, 0, 0.62, 0.03);
-  madd(J.neck, tubeGeo([[0, 0, 0], [0, 0.15, -0.03], [0, 0.3, 0.0], [0, 0.42, 0.06]], [0.07, 0.052, 0.05, 0.058]), skin);
-  M.sacM = madd(J.neck, ellip(0.042, 0.075, 0.04, 12, 10), sac, 0, 0.2, 0.07); M.sacM.userData.keep = true;
-  J.head = mgrp(J.neck, 0, 0.42, 0.07);
-  madd(J.head, ellip(0.12, 0.11, 0.16, 22, 16, 0.06, 51), skin, 0, 0, -0.02);
-  madd(J.head, new THREE.TorusGeometry(0.085, 0.016, 10, 28), skin, 0, -0.01, 0.135);
-  const throatM = new THREE.MeshBasicMaterial({ color: 0x2a0204, fog: false });
-  const throat = madd(J.head, new THREE.SphereGeometry(0.082, 18, 12), throatM, 0, -0.01, 0.085); throat.scale.set(1, 1, 0.7);
-  const glowT = glowSprite(0xff1a10, 0.16, 0.5); glowT.position.set(0, -0.01, 0.08); J.head.add(glowT);
-  const rt = mulberry(313), dir = new V3(), up = new V3(0, 1, 0);
-  for (let ring = 0; ring < 4; ring++) {
-    const R = 0.074 - ring * 0.014, z = 0.14 - ring * 0.016, n = 18 - ring * 3;
-    for (let k = 0; k < n; k++) {
-      const a = (k / n) * TAU + ring * 0.35, tu = new THREE.Mesh(TOOTH_G, TOOTH_M);
-      tu.position.set(Math.cos(a) * R, -0.01 + Math.sin(a) * R, z);
-      dir.set(-Math.cos(a), -Math.sin(a), -0.28 - ring * 0.1).normalize(); tu.quaternion.setFromUnitVectors(up, dir);
-      const sc = (0.8 + rt() * 0.55) * (1 - ring * 0.12); tu.scale.set(0.9, sc, 0.9); J.head.add(tu);
-    }
-  }
-  for (let k = 0; k < 4; k++) {
-    const a = (k / 4) * TAU + Math.PI / 4, base = mgrp(J.head, Math.cos(a) * 0.085, -0.01 + Math.sin(a) * 0.085, 0.13);
-    base.rotation.z = a - Math.PI / 2;
-    const hinge = mgrp(base, 0, 0, 0);
-    madd(hinge, ellip(0.04, 0.01, 0.07, 12, 6), skin, 0, 0.0, 0.058);
-    madd(hinge, ellip(0.032, 0.004, 0.058, 10, 5), flesh, 0, -0.008, 0.058);
-    for (let k2 = -1; k2 <= 1; k2++) { const tt = new THREE.Mesh(TOOTH_G, TOOTH_M); tt.position.set(k2 * 0.018, -0.012, 0.075 + Math.abs(k2) * -0.012); tt.rotation.x = Math.PI; tt.scale.set(0.7, 0.55, 0.7); hinge.add(tt); }
-    M.petals.push(hinge);
-  }
-  for (const s of [-1, 1]) { madd(J.head, new THREE.SphereGeometry(0.011, 8, 6), EYE_RED, s * 0.1, 0.05, 0.06); }
-  for (const s of [-1, 1]) {
-    M.arms.push(mkArm(J.chest, s, s * 0.2, 0.53, 0.03, 0.42, 0.46, [0.045, 0.03, 0.024], skin, null, (ha) => {
-      madd(ha, ellip(0.035, 0.05, 0.022, 10, 8), skin, 0, -0.03, 0);
-      for (let f = 0; f < 4; f++) { const o = (f - 1.5) * 0.02; madd(ha, tubeGeo([[o, -0.05, 0], [o * 1.4, -0.14, 0.05], [o * 1.6, -0.2, 0.13]], [0.01, 0.007, 0.001], 6, 8), flesh); }
-    }));
-  }
-  mergeModel(M.root);
-  return M;
-}
-function animScreecher(M, a, dt, t) {
-  const J = M.j, sp = clamp(a.speed / 4.4, 0, 1), ph = a.ph, act = a.act || 0, stride = 0.25 + sp * 0.5;
-  J.hips.position.y = 0.93 - sp * 0.08 + Math.abs(Math.sin(ph)) * 0.05 * (0.4 + sp) - act * 0.05;
-  for (const s of [-1, 1]) {
-    const p = ph + (s > 0 ? Math.PI : 0), sw = Math.sin(p), lift = Math.max(0, Math.cos(p));
-    J['th' + s].rotation.x = -sw * stride - sp * 0.25 - act * 0.2;
-    J['kn' + s].rotation.x = 0.15 + lift * (0.6 + sp * 0.5) + act * 0.3;
-    J['an' + s].rotation.x = -0.1 - lift * 0.4;
-  }
-  J.spine.rotation.x = 0.9 + sp * 0.15 - act * 0.55;
-  J.neck.rotation.x = 0.25 - sp * 0.1 + act * 0.35 + Math.sin(t * 1.3) * 0.05;
-  J.neck.rotation.z = Math.sin(t * 0.7) * 0.08;
-  const tw = a.twitch > 0 ? Math.sin(t * 55) * 0.25 * a.twitch : 0;
-  J.head.rotation.set(-1.15 + sp * 0.1 - act * 0.15, (a.look || 0) + tw, Math.sin(t * 0.9) * 0.12 + tw);
-  const open = clamp(Math.max(a.jaw || 0, act), 0, 1);
-  for (const p of M.petals) p.rotation.x = lerp(0.55, -1.05, open) + Math.sin(t * 9 + p.id) * 0.04 * open;
-  M.sac.emissiveIntensity = act * (2.5 + Math.sin(t * 30) * 0.8) + (a.jaw || 0) * 0.3;
-  M.sacM.scale.setScalar(1 + act * 0.6 + Math.sin(t * 3) * 0.04);
-  for (const A of M.arms) {
-    const s = A.s, r = a.reach || 0, p = ph + (s > 0 ? 0 : Math.PI);
-    A.sh.rotation.x = lerp(-1.2 + Math.sin(p) * 0.3 * sp, -2.3, r) + act * 0.9;
-    A.sh.rotation.z = s * (0.2 + act * 0.6);
-    A.el.rotation.x = lerp(-0.5, -0.2, r); A.el.rotation.z = 0;
-  }
-}
-
 // ---------- The Mimic: wears the face of a monke (the player model) until you get close ----------
 function makeMimicBeast(own) {
   const g = makeMonke(false);
@@ -4046,134 +3736,6 @@ function setMimicLook(M, reveal, col) {
 }
 function poseMimicFace(M, hp, hq) { M.face.position.copy(hp); M.face.quaternion.copy(hq); }
 
-// ---------- Porcelain: a cracked doll that only moves when nobody is looking ----------
-function makePorcelain() {
-  const porc = dynMat({ map: MTEX.porc, roughness: 0.14, metalness: 0, color: 0xffffff });
-  const joint = dynMat({ map: MTEX.porc, roughness: 0.3, color: 0xcfc6b8 });
-  const face = dynMat({ map: MTEX.porcFace, roughness: 0.12, color: 0xffffff });
-  const dark = dynMat({ color: 0x060404, roughness: 1 });
-  const M = { type: 'porcelain', root: new THREE.Group(), mats: [porc, joint, face, dark], j: {}, arms: [], pose: -1 };
-  const J = M.j;
-  J.hips = mgrp(M.root, 0, 0.98, 0);
-  madd(J.hips, ellip(0.14, 0.09, 0.1, 20, 12), porc);
-  for (const s of [-1, 1]) {
-    const th = J['th' + s] = mgrp(J.hips, s * 0.09, -0.05, 0);
-    madd(th, new THREE.SphereGeometry(0.05, 12, 10), joint);
-    madd(th, limbGeo(0.44, 0.064, 0.046, 0.006, 12), porc);
-    const kn = J['kn' + s] = mgrp(th, 0, -0.44, 0);
-    madd(kn, new THREE.SphereGeometry(0.04, 12, 10), joint);
-    madd(kn, limbGeo(0.44, 0.045, 0.031, 0.004, 12), porc);
-    const an = J['an' + s] = mgrp(kn, 0, -0.44, 0);
-    madd(an, new THREE.SphereGeometry(0.032, 10, 8), joint);
-    madd(an, ellip(0.042, 0.03, 0.11, 12, 8), porc, 0, -0.036, 0.05);
-  }
-  J.spine = mgrp(J.hips, 0, 0.05, 0);
-  madd(J.spine, new THREE.SphereGeometry(0.075, 14, 10), joint, 0, 0.02, 0);
-  const prof = [[0, 0], [0.1, 0.03], [0.095, 0.1], [0.11, 0.22], [0.15, 0.36], [0.16, 0.45], [0.13, 0.52], [0.06, 0.56], [0, 0.57]].map(([r, y]) => new THREE.Vector2(r, y));
-  const tor = new THREE.LatheGeometry(prof, 26); tor.scale(1.15, 1, 0.74);
-  J.chest = mgrp(J.spine, 0, 0.05, 0); madd(J.chest, tor, porc);
-  J.neck = mgrp(J.chest, 0, 0.56, 0);
-  madd(J.neck, new THREE.CylinderGeometry(0.028, 0.034, 0.1, 12).translate(0, 0.05, 0), porc);
-  J.head = mgrp(J.neck, 0, 0.1, 0);
-  madd(J.head, new THREE.SphereGeometry(0.03, 10, 8), joint, 0, 0, 0);
-  const hg = new THREE.SphereGeometry(1, 40, 28); { const p = hg.attributes.position; for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) * 0.085, p.getY(i) * 0.115, p.getZ(i) * 0.095 * (p.getZ(i) > 0 && p.getY(i) < 0 ? 1 - p.getY(i) * 0.15 : 1)); hg.computeVertexNormals(); }
-  madd(J.head, hg, face, 0, 0.11, 0);
-  madd(J.head, ellip(0.018, 0.022, 0.008, 8, 6), dark, -0.07, 0.17, 0.03, 0, -1.0, 0);
-  for (const s of [-1, 1]) {
-    M.arms.push(mkArm(J.chest, s, s * 0.17, 0.47, 0, 0.3, 0.27, [0.036, 0.029, 0.023], porc, joint, (ha) => {
-      madd(ha, new THREE.SphereGeometry(0.027, 10, 8), joint);
-      madd(ha, ellip(0.032, 0.048, 0.014, 10, 8), porc, 0, -0.05, 0);
-      for (let f = 0; f < 4; f++) { const o = (f - 1.5) * 0.016; madd(ha, tubeGeo([[o, -0.085, 0], [o * 1.1, -0.12, 0.008], [o * 1.15, -0.155, 0.02]], [0.0075, 0.0065, 0.005], 6, 6), porc); }
-      madd(ha, tubeGeo([[-s * 0.025, -0.06, 0.008], [-s * 0.04, -0.09, 0.02], [-s * 0.045, -0.11, 0.03]], [0.008, 0.007, 0.005], 6, 6), porc);
-    }));
-  }
-  mergeModel(M.root);
-  return M;
-}
-// creepy held poses (it never animates in front of you: it snaps to a new pose while unseen)
-const PORC_POSES = [
-  { sh: [[-1.45, 0.12], [-1.5, -0.1]], el: [-0.15, -0.1], head: [0.1, 0, 0.35], spine: 0.12, legs: [0.15, -0.2] },
-  { sh: [[0.1, 0.1], [-2.6, -0.2]], el: [0, -0.4], head: [0, 0.3, 1.25], spine: 0.05, legs: [0, 0] },
-  { sh: [[-0.9, 0.3], [-0.9, -0.3]], el: [-1.6, -1.6], head: [0.45, 0, -0.2], spine: 0.55, legs: [-0.6, -0.6] },
-  { sh: [[-2.9, 0.4], [-2.9, -0.4]], el: [-0.2, -0.2], head: [-0.4, 0, 0.1], spine: -0.08, legs: [0.05, 0.05] },
-  { sh: [[-1.2, 0.5], [0.2, -0.05]], el: [-2.0, 0], head: [0.2, -0.6, 0.5], spine: 0.25, legs: [0.3, -0.1] },
-  { sh: [[-0.2, 1.2], [-0.2, -1.2]], el: [0, 0], head: [0, 0, -0.8], spine: 0, legs: [0, 0] },
-];
-function animPorcelain(M, a, dt, t) {
-  const J = M.j, pi = ((a.pose | 0) % PORC_POSES.length + PORC_POSES.length) % PORC_POSES.length, P0 = PORC_POSES[pi];
-  if (a.frozenPose && M.pose === pi) return;
-  M.pose = pi;
-  J.spine.rotation.set(P0.spine, 0, 0);
-  J.head.rotation.set(P0.head[0], P0.head[1], P0.head[2]);
-  M.arms.forEach((A, i) => { A.sh.rotation.set(P0.sh[i][0], 0, P0.sh[i][1]); A.el.rotation.set(P0.el[i], 0, 0); });
-  for (const s of [-1, 1]) { const k = s < 0 ? 0 : 1; J['th' + s].rotation.x = P0.legs[k]; J['kn' + s].rotation.x = Math.max(0, -P0.legs[k]) * 1.6; J['an' + s].rotation.x = -Math.max(0, -P0.legs[k]) * 0.7; }
-  J.hips.position.y = 0.98 - Math.max(0, -Math.min(P0.legs[0], P0.legs[1])) * 0.22;
-}
-
-// ---------- The Weaver: a spider the size of a car with a skull on its back; leaves webs ----------
-function makeWeaver() {
-  const chit = dynMat({ map: MTEX.chitin, normalMap: MTEX.nrm, roughness: 0.24, metalness: 0.12, color: 0x9a82b0 });
-  const abd = dynMat({ map: MTEX.weav, roughness: 0.32, metalness: 0.05, color: 0xffffff });
-  const hair = dynMat({ color: 0x241a2a, roughness: 0.85 });
-  const eyeBlack = new THREE.MeshStandardMaterial({ color: 0x060406, roughness: 0.05, metalness: 0.3 });
-  const M = { type: 'weaver', root: new THREE.Group(), mats: [chit, abd, hair], j: {}, legs: [], arms: [], fangs: [] };
-  const J = M.j;
-  J.body = mgrp(M.root, 0, 0.52, 0);
-  madd(J.body, ellip(0.23, 0.14, 0.27, 20, 14, 0.04, 61), chit, 0, 0, 0.1);
-  J.abd = mgrp(J.body, 0, 0.06, -0.12);
-  const ab = new THREE.SphereGeometry(1, 28, 20); ab.rotateX(-Math.PI / 2);
-  { const p = ab.attributes.position; for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) * 0.36, p.getY(i) * 0.3, p.getZ(i) * 0.46); ab.computeVertexNormals(); }
-  madd(J.abd, ab, abd, 0, 0.14, -0.42, -0.32, 0, 0);
-  for (const s of [-1, 0, 1]) madd(J.abd, new THREE.ConeGeometry(0.025, 0.08, 6), chit, s * 0.03, 0.0, -0.86, -2.0, 0, 0);
-  J.head = mgrp(J.body, 0, 0.02, 0.35);
-  madd(J.head, ellip(0.14, 0.1, 0.1, 16, 10, 0.03, 62), chit);
-  const EYES = [[-0.05, 0.05, 0.08, 0.042], [0.05, 0.05, 0.08, 0.042], [-0.1, 0.07, 0.05, 0.022], [0.1, 0.07, 0.05, 0.022], [-0.03, 0.1, 0.06, 0.02], [0.03, 0.1, 0.06, 0.02], [-0.075, 0.1, 0.02, 0.016], [0.075, 0.1, 0.02, 0.016]];
-  for (const [x, y, z, r] of EYES) { madd(J.head, new THREE.SphereGeometry(r, 12, 8), eyeBlack, x, y, z); madd(J.head, new THREE.SphereGeometry(r * 0.5, 8, 6), EYE_RED, x + r * 0.15, y + r * 0.2, z + r * 0.62); }
-  const gl = glowSprite(0xff2a20, 0.34, 0.6); gl.position.set(0, 0.07, 0.13); J.head.add(gl);
-  for (const s of [-1, 1]) {
-    const f = mgrp(J.head, s * 0.045, -0.06, 0.07);
-    madd(f, tubeGeo([[0, 0, 0], [s * 0.015, -0.06, 0.03], [s * 0.0, -0.13, 0.03], [-s * 0.02, -0.17, 0.0]], [0.032, 0.026, 0.012, 0.002], 8, 10), chit);
-    M.fangs.push(f);
-    // pedipalps: the little arms by its mouth (a player's hands drive these)
-    M.arms.push(mkArm(J.head, s, s * 0.09, -0.03, 0.04, 0.26, 0.24, [0.026, 0.02, 0.014], chit, null, (ha) => { madd(ha, new THREE.ConeGeometry(0.014, 0.07, 6).translate(0, -0.035, 0).rotateX(Math.PI), chit); }));
-  }
-  const ANG = [0.62, 0.22, -0.22, -0.62], up = new V3(0, 1, 0);
-  for (const s of [-1, 1]) for (let i = 0; i < 4; i++) {
-    const a = ANG[i], hip = mgrp(J.body, s * 0.17, -0.01, 0.12 + (1.5 - i) * 0.07);
-    hip.rotation.y = s > 0 ? -a : Math.PI + a;
-    const fe = mgrp(hip);
-    madd(fe, tubeGeo([[0, 0, 0], [0.28, 0.05, 0], [0.56, 0, 0]], [0.04, 0.032, 0.026], 8, 10), chit);
-    const ti = mgrp(fe, 0.56, 0, 0);
-    madd(ti, new THREE.SphereGeometry(0.03, 8, 6), chit);
-    madd(ti, tubeGeo([[0, 0, 0], [0.32, -0.02, 0], [0.64, 0, 0]], [0.026, 0.02, 0.013], 8, 10), chit);
-    const ta = mgrp(ti, 0.64, 0, 0);
-    madd(ta, tubeGeo([[0, 0, 0], [0.13, 0.004, 0], [0.26, 0, 0]], [0.013, 0.009, 0.0015], 6, 8), chit);
-    const rh = mulberry(700 + i + (s > 0 ? 10 : 0));
-    for (let k = 0; k < 7; k++) { const hm = new THREE.Mesh(new THREE.ConeGeometry(0.005, 0.05, 4), hair); const x = 0.05 + rh() * 0.55; hm.position.set(x, 0.025, (rh() - 0.5) * 0.03); hm.quaternion.setFromUnitVectors(up, new V3(0.4, 1, (rh() - 0.5)).normalize()); (k < 4 ? fe : ti).add(hm); }
-    M.legs.push({ s, i, a, hip, fe, ti, ta });
-  }
-  mergeModel(M.root);
-  return M;
-}
-function animWeaver(M, a, dt, t) {
-  const J = M.j, sp = clamp(a.speed / 5, 0, 1), ph = a.ph, act = a.act || 0;
-  J.body.position.y = 0.52 + Math.sin(ph * 2) * 0.025 * sp - (a.crouch || 0) * 0.18 + act * 0.1;
-  J.body.rotation.x = -act * 0.45 - (a.rear || 0) * 0.4;
-  J.body.rotation.z = Math.sin(ph) * 0.05 * sp;
-  J.abd.rotation.x = Math.sin(t * 1.6) * 0.04 + act * 0.25;
-  for (const L of M.legs) {
-    const grp = (L.i % 2 === 0) === (L.s > 0) ? 0 : Math.PI, p = ph + grp, sw = Math.sin(p), lift = Math.max(0, Math.cos(p)) * (0.3 + sp);
-    L.hip.rotation.y = (L.s > 0 ? -L.a : Math.PI + L.a) + L.s * sw * 0.3 * (0.2 + sp);
-    const front = L.i === 0 ? act * 0.9 : 0;
-    L.fe.rotation.z = 0.72 + lift * 0.35 + front + (a.crouch || 0) * 0.2;
-    L.ti.rotation.z = -1.95 - lift * 0.15 + front * 0.6;
-    L.ta.rotation.z = -0.45 + front * 0.4;
-  }
-  for (const f of M.fangs) f.rotation.x = Math.sin(t * 11) * 0.12 * (0.3 + (a.jaw || 0)) + (a.jaw || 0) * 0.35;
-  for (const A of M.arms) { const s = A.s; A.sh.rotation.x = -0.9 + Math.sin(t * 6 + s) * 0.15 - (a.reach || 0) * 0.7; A.sh.rotation.z = s * 0.25; A.el.rotation.x = -0.6; }
-  J.head.rotation.set(-(a.rear || 0) * 0.2 + Math.sin(t * 1.1) * 0.05, (a.look || 0) * 0.4, 0);
-}
-
 // ---------- The Watcher: tall, slow, its head is a cluster of eyes; when it looks, everything knows ----------
 const EYE_GEO = (() => {
   const sc = new THREE.SphereGeometry(1, 16, 12), pu = new THREE.SphereGeometry(1.02, 14, 4, 0, TAU, 0, 0.12); pu.rotateX(Math.PI / 2); pu.scale(0.45, 1, 1);
@@ -4183,148 +3745,78 @@ const EYE_GEO = (() => {
 })();
 const IRIS_GEO = (() => { const g = new THREE.SphereGeometry(1.012, 18, 3, 0, TAU, 0.0, 0.36); g.rotateX(Math.PI / 2); return g; })();
 const LID_GEO = (() => { const g = new THREE.TorusGeometry(1.0, 0.32, 8, 16); g.translate(0, 0, 0.42); return g; })();
-function makeWatcher() {
-  const skin = dynMat({ map: MTEX.pale, normalMap: MTEX.nrm, roughness: 0.46, metalness: 0, color: 0xd6c2b8 });
-  const dark = dynMat({ color: 0x24161a, roughness: 0.6 });
-  const ball = dynMat({ vertexColors: true, roughness: 0.12, metalness: 0 });
-  const M = { type: 'watcher', root: new THREE.Group(), mats: [skin, dark, ball], j: {}, arms: [], eyes: [], blink: [] };
-  const J = M.j;
-  J.hips = mgrp(M.root, 0, 1.15, 0);
-  madd(J.hips, ellip(0.15, 0.1, 0.12, 16, 10, 0.04, 7), skin);
-  for (const s of [-1, 1]) {
-    const th = J['th' + s] = mgrp(J.hips, s * 0.1, -0.03, 0);
-    madd(th, limbGeo(0.56, 0.07, 0.048, 0.02), skin);
-    const kn = J['kn' + s] = mgrp(th, 0, -0.56, 0);
-    madd(kn, new THREE.SphereGeometry(0.05, 10, 8), skin);
-    madd(kn, limbGeo(0.54, 0.046, 0.032, -0.015), skin);
-    const an = J['an' + s] = mgrp(kn, 0, -0.54, 0);
-    madd(an, tubeGeo([[0, 0, -0.03], [0, -0.04, 0.08], [0, -0.05, 0.2]], [0.035, 0.03, 0.012], 8, 8), skin);
-  }
-  J.spine = mgrp(J.hips, 0, 0.05, 0);
-  const prof = [[0, 0], [0.11, 0.02], [0.09, 0.16], [0.11, 0.34], [0.16, 0.53], [0.17, 0.62], [0.12, 0.7], [0.05, 0.74], [0, 0.75]].map(([r, y]) => new THREE.Vector2(r, y));
-  const tor = new THREE.LatheGeometry(prof, 20); tor.scale(1.12, 1, 0.68);
-  J.chest = mgrp(J.spine, 0, 0, 0); madd(J.chest, tor, skin);
-  for (let i = 0; i < 9; i++) madd(J.chest, ellip(0.02, 0.022, 0.025, 6, 5), skin, 0, 0.08 + i * 0.07, -0.11);
-  J.neck = mgrp(J.chest, 0, 0.72, 0.01);
-  madd(J.neck, tubeGeo([[0, 0, 0], [0, 0.1, 0.02], [0, 0.18, 0.05]], [0.05, 0.04, 0.045], 8, 6), skin);
-  J.head = mgrp(J.neck, 0, 0.18, 0.05);
-  madd(J.head, ellip(0.17, 0.2, 0.16, 26, 20, 0.09, 71), skin, 0, 0.1, 0);
-  // the eyes: one instanced mesh for the eyeballs, one for the glowing irises (13 eyes, two draw calls)
-  const N = 13, inst = new THREE.InstancedMesh(EYE_GEO, ball, N), iris = new THREE.InstancedMesh(IRIS_GEO, EYE_GOLD, N), lids = new THREE.InstancedMesh(LID_GEO, skin, N);
-  inst.userData.keep = iris.userData.keep = lids.userData.keep = true; inst.frustumCulled = iris.frustumCulled = lids.frustumCulled = false;
-  const ga = Math.PI * (3 - Math.sqrt(5));
-  for (let i = 0; i < N; i++) {
-    const y = 0.85 - (i / (N - 1)) * 1.45, r = Math.sqrt(Math.max(0, 1 - y * y)), th = i * ga, x = Math.cos(th) * r, z = Math.sin(th) * r;
-    const n = new V3(x, y, z < 0 ? -z * 0.6 + 0.4 : z).normalize();
-    const size = i === 6 ? 0.075 : 0.03 + ((i * 7) % 5) * 0.009;
-    const p = new V3(n.x * 0.17, 0.1 + n.y * 0.2, n.z * 0.16).addScaledVector(n, size * 0.15);
-    M.eyes.push({ p, n, size, blink: 0, t: Math.random() * 6 });
-  }
-  { const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), z = new V3(0, 0, 1); M.eyes.forEach((e, i) => { q.setFromUnitVectors(z, e.n); m4.compose(e.p, q, new V3(e.size, e.size, e.size)); lids.setMatrixAt(i, m4); }); }
-  J.head.add(inst, iris, lids); M.eyeInst = inst; M.irisInst = iris;
-  const eg = glowSprite(0xffc040, 0.55, 0.35); eg.position.set(0, 0.1, 0.18); J.head.add(eg); M.eyeGlow = eg;
-  for (const s of [-1, 1]) {
-    M.arms.push(mkArm(J.chest, s, s * 0.2, 0.64, 0, 0.62, 0.66, [0.05, 0.036, 0.028], skin, null, (ha) => {
-      madd(ha, ellip(0.045, 0.06, 0.022, 10, 8), skin, 0, -0.04, 0);
-      madd(ha, new THREE.SphereGeometry(0.016, 10, 8), EYE_GOLD, 0, -0.05, 0.02);
-      for (let f = 0; f < 5; f++) { const o = (f - 2) * 0.017; madd(ha, tubeGeo([[o, -0.08, 0], [o * 1.5, -0.2, 0.02], [o * 1.8, -0.31, 0.05]], [0.009, 0.007, 0.002], 6, 8), dark); }
-    }));
-  }
-  mergeModel(M.root);
-  return M;
-}
 const _we = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), s: new V3(), l: new V3(), w: new V3(), z: new V3(0, 0, 1), hq: new THREE.Quaternion() };
-function animWatcher(M, a, dt, t) {
-  const J = M.j, sp = clamp(a.speed / 3, 0, 1), ph = a.ph, act = a.act || 0, stride = 0.2 + sp * 0.4;
-  J.hips.position.y = 1.15 + Math.abs(Math.sin(ph)) * 0.04;
-  for (const s of [-1, 1]) {
-    const p = ph + (s > 0 ? Math.PI : 0), sw = Math.sin(p), lift = Math.max(0, Math.cos(p));
-    J['th' + s].rotation.x = -sw * stride; J['kn' + s].rotation.x = 0.1 + lift * 0.7 * (0.3 + sp); J['an' + s].rotation.x = -lift * 0.3;
-  }
-  J.spine.rotation.x = 0.28 + sp * 0.1 + Math.sin(t * 0.5) * 0.03;
-  J.neck.rotation.x = -0.2;
-  J.head.rotation.set(-0.15 + act * -0.2, (a.look || 0), Math.sin(t * 0.4) * 0.15);
-  for (const A of M.arms) {
-    const s = A.s, r = a.reach || 0, p = ph + (s > 0 ? 0 : Math.PI);
-    A.sh.rotation.x = lerp(0.05 + Math.sin(p) * 0.2 * sp, -1.3, r) - act * 0.3;
-    A.sh.rotation.z = s * (0.1 + act * 0.6); A.el.rotation.x = lerp(-0.15, -0.1, r); A.el.rotation.z = 0;
-  }
-  // every eye turns toward what it watches (a.target in world space, or straight ahead), blinking out of step
-  J.head.updateWorldMatrix(true, false); J.head.getWorldQuaternion(_we.hq).invert();
-  const tgt = a.target;
-  M.eyes.forEach((e, i) => {
-    e.t -= dt; if (e.t <= 0) { e.t = 2 + Math.random() * 5; e.blink = 0.16; } e.blink = Math.max(0, e.blink - dt);
-    if (tgt) { _we.w.copy(e.p); J.head.localToWorld(_we.w); _we.l.subVectors(tgt, _we.w).applyQuaternion(_we.hq).normalize(); }
-    else _we.l.copy(e.n).lerp(_we.z, 0.6).normalize();
-    _we.l.lerp(e.n, 0.25).normalize();
-    _we.q.setFromUnitVectors(_we.z, _we.l);
-    const k = e.size * (1 + act * 0.25), bl = e.blink > 0 ? 0.08 : 1;
-    _we.s.set(k, k * bl, k); _we.m.compose(e.p, _we.q, _we.s);
-    M.eyeInst.setMatrixAt(i, _we.m); M.irisInst.setMatrixAt(i, _we.m);
-  });
-  M.eyeInst.instanceMatrix.needsUpdate = true; M.irisInst.instanceMatrix.needsUpdate = true;
-  M.eyeGlow.material.opacity = 0.3 + act * 0.6 + Math.sin(t * 2) * 0.05;
-}
-
 // ---------- the roster: names, abilities, how each one plays ----------
 // reach: how close (m) the AI has to get to catch you; hand: catch radius around a player-monster's claws
 const MON = {
-  stalker: { name: 'The Stalker', short: 'STALKER', code: 'SPECIMEN 01', col: '#d8d2c8', vis: [1.0, 0.9, 0.85], ability: 'LUNGE', abDesc: 'Leap forward at a monke', cd: 5, speed: 1.15, reach: 1.0, hand: 0.42, hY: 1.9, tank: 0.48, scare: 0.34, blurb: 'Long arms. Hates flashlights.', make: () => makeStalker(), anim: (M, a, dt, t) => animStalker(M, a, dt, t) },
-  crawler: { name: 'The Crawler', short: 'CRAWLER', code: 'SPECIMEN 02', col: '#ff5a3a', vis: [1.0, 0.55, 0.45], ability: 'HIDE', abDesc: 'Curl up unseen, then pounce', cd: 2, speed: 1.2, reach: 0.75, hand: 0.4, hY: 0.5, tank: 0.55, scare: 0.42, blurb: 'Waits in vents and lockers.', make: () => makeCrawler(), anim: (M, a, dt, t) => animCrawler(M, a, dt, t) },
-  shade: { name: 'The Shade', short: 'SHADE', code: 'SPECIMEN 07', col: '#a47aff', vis: [0.75, 0.62, 1.0], ability: 'BLACKOUT', abDesc: 'Kill every light around you', cd: 25, speed: 1.12, reach: 1.0, hand: 0.42, hY: 2.0, tank: 0.5, scare: 0.36, blurb: 'Made of smoke. Lives in the dark.', make: makeShade, anim: animShade },
-  screecher: { name: 'The Screecher', short: 'SCREECHER', code: 'SPECIMEN 12', col: '#ff6a5a', vis: [1.0, 0.7, 0.6], ability: 'SHRIEK', abDesc: 'Scream that freezes monkes', cd: 14, speed: 1.1, reach: 1.0, hand: 0.42, hY: 1.45, tank: 0.6, scare: 0.4, blurb: 'Its scream stops your heart.', make: makeScreecher, anim: animScreecher },
+  stalker: { name: 'The Stalker', short: 'STALKER', code: 'SPECIMEN 01', col: '#d8d2c8', vis: [1.0, 0.9, 0.85], ability: 'LUNGE', abDesc: 'Leap forward at a monke', cd: 5, speed: 1.15, reach: 1.0, hand: 0.42, hY: 1.87, tank: 0.8, scare: 0.34, blurb: 'Long arms. Hates flashlights.', make: () => makeStalker(), anim: animApe },
+  crawler: { name: 'The Crawler', short: 'CRAWLER', code: 'SPECIMEN 02', col: '#ff5a3a', vis: [1.0, 0.55, 0.45], ability: 'HIDE', abDesc: 'Curl up unseen, then pounce', cd: 2, speed: 1.2, reach: 0.75, hand: 0.4, hY: 0.52, tank: 0.8, scare: 0.42, blurb: 'Waits in vents and lockers.', make: () => makeCrawler(), anim: animApe },
+  shade: { name: 'The Shade', short: 'SHADE', code: 'SPECIMEN 07', col: '#a47aff', vis: [0.75, 0.62, 1.0], ability: 'BLACKOUT', abDesc: 'Kill every light around you', cd: 25, speed: 1.12, reach: 1.0, hand: 0.42, hY: 2.0, tank: 0.8, scare: 0.36, blurb: 'Made of smoke. Lives in the dark.', make: () => makeShade(), anim: animApe },
+  screecher: { name: 'The Screecher', short: 'SCREECHER', code: 'SPECIMEN 12', col: '#ff6a5a', vis: [1.0, 0.7, 0.6], ability: 'SHRIEK', abDesc: 'Scream that freezes monkes', cd: 14, speed: 1.1, reach: 1.0, hand: 0.42, hY: 1.48, tank: 0.8, scare: 0.4, blurb: 'Its scream stops your heart.', make: () => makeScreecher(), anim: animApe },
   mimic: { name: 'The Mimic', short: 'MIMIC', code: 'SPECIMEN 03', col: '#ff3a4a', vis: [1.0, 0.75, 0.75], ability: 'DISGUISE', abDesc: 'Look like a monke (or not)', cd: 3, speed: 1.1, reach: 0.9, hand: 0.4, hY: 0.62, tank: 0.9, scare: 0.3, blurb: 'Wears the face of a friend.', make: () => makeMimicBeast(), anim: null },
-  porcelain: { name: 'Porcelain', short: 'PORCELAIN', code: 'SPECIMEN 21', col: '#f4efe6', vis: [0.95, 0.95, 1.0], ability: 'SNAP', abDesc: 'Blink forward while unseen', cd: 6, speed: 1.6, reach: 0.9, hand: 0.42, hY: 1.6, tank: 0.58, scare: 0.32, blurb: 'Only moves when nobody looks.', make: makePorcelain, anim: animPorcelain },
-  weaver: { name: 'The Weaver', short: 'WEAVER', code: 'SPECIMEN 16', col: '#c070ff', vis: [0.85, 0.7, 1.0], ability: 'WEB', abDesc: 'Lay a web that traps monkes', cd: 5, speed: 1.12, reach: 1.0, hand: 0.45, hY: 0.6, tank: 0.42, scare: 0.42, blurb: 'Check the floor. Check the ceiling.', make: makeWeaver, anim: animWeaver },
-  watcher: { name: 'The Watcher', short: 'WATCHER', code: 'SPECIMEN 09', col: '#ffc83a', vis: [1.0, 0.92, 0.6], ability: 'SENSE', abDesc: 'See every monke through walls', cd: 20, speed: 1.08, reach: 1.15, hand: 0.45, hY: 2.1, tank: 0.46, scare: 0.46, blurb: 'It sees you. Every one of you.', make: makeWatcher, anim: animWatcher },
+  porcelain: { name: 'Porcelain', short: 'PORCELAIN', code: 'SPECIMEN 21', col: '#f4efe6', vis: [0.95, 0.95, 1.0], ability: 'SNAP', abDesc: 'Blink forward while unseen', cd: 6, speed: 1.6, reach: 0.9, hand: 0.42, hY: 1.6, tank: 0.8, scare: 0.32, blurb: 'Only moves when nobody looks.', make: () => makePorcelain(), anim: animPorcelain },
+  weaver: { name: 'The Weaver', short: 'WEAVER', code: 'SPECIMEN 16', col: '#c070ff', vis: [0.85, 0.7, 1.0], ability: 'WEB', abDesc: 'Lay a web that traps monkes', cd: 5, speed: 1.12, reach: 1.0, hand: 0.45, hY: 1.28, tank: 0.8, scare: 0.42, blurb: 'Check the floor. Check the ceiling.', make: () => makeWeaver(), anim: animApe },
+  watcher: { name: 'The Watcher', short: 'WATCHER', code: 'SPECIMEN 09', col: '#ffc83a', vis: [1.0, 0.92, 0.6], ability: 'SENSE', abDesc: 'See every monke through walls', cd: 20, speed: 1.08, reach: 1.15, hand: 0.45, hY: 2.0, tank: 0.8, scare: 0.46, blurb: 'It sees you. Every one of you.', make: () => makeWatcher(), anim: animApe },
 };
 // Don't Splash's blind hunter (not one of the eight you can pick in Be the Monster)
-MON.listener = { name: 'The Listener', short: 'LISTENER', code: 'SPECIMEN 00', col: '#cfe0ec', vis: [0.85, 0.92, 1.0], ability: 'LISTEN', abDesc: 'Hears every splash', cd: 5, speed: 1.1, reach: 1.1, hand: 0.42, hY: 1.9, tank: 0.48, scare: 0.34, blurb: 'Blind. It hears you.', make: () => makeListener(), anim: (M, a, dt, t) => animStalker(M, a, dt, t) };
+MON.listener = { name: 'The Listener', short: 'LISTENER', code: 'SPECIMEN 00', col: '#cfe0ec', vis: [0.85, 0.92, 1.0], ability: 'LISTEN', abDesc: 'Hears every splash', cd: 5, speed: 1.1, reach: 1.1, hand: 0.42, hY: 1.77, tank: 0.8, scare: 0.34, blurb: 'Blind. It hears you.', make: () => makeListener(), anim: animApe };
 const monType = (i) => MON_KEYS[i] || 'stalker';
 const monIdx = (k) => Math.max(0, MON_KEYS.indexOf(k));
-// the joint a jump scare frames in front of your eyes
-function monFace(M) { return M.type === 'watcher' ? M.j.head : M.j.head; }
+// the joint a jump scare frames in front of your eyes (apes also say where their face is on it: M.faceOff)
+function monFace(M) { return M.j.head; }
 function monAnim(M, a, dt, t) { const T = MON[M.type]; if (T && T.anim) T.anim(M, a, dt, t); }
-// arms for the older two (posable by IK when a player wears them)
-function stalkerArms(M) { if (!M.arms) M.arms = [-1, 1].map((s) => ({ sh: M.j['sh' + s], el: M.j['el' + s], ha: M.j['ha' + s], la: 0.62, lb: 0.64, s })); return M.arms; }
+// arms posable by IK when a player wears the monster (every ape builds them; kept for older callers)
+function stalkerArms(M) { return M.arms; }
 function freeMon(M) {
   if (!M) return;
   if (M.isPM) { removeMimicBeast(M); return; }
   M.root.removeFromParent();
-  M.root.traverse((o) => { if (o.geometry && o.geometry !== TOOTH_G && o.geometry !== EYE_GEO && o.geometry !== IRIS_GEO && o.geometry !== LID_GEO) o.geometry.dispose(); if (o.skeleton) o.skeleton.dispose(); });
+  M.root.traverse((o) => { if (o.geometry && o.geometry !== TOOTH_G && o.geometry !== SHAG_G && o.geometry !== EYE_GEO && o.geometry !== IRIS_GEO && o.geometry !== LID_GEO) o.geometry.dispose(); if (o.skeleton) o.skeleton.dispose(); });
 }
 
 // ---------- claws: what your hands become (first person) ----------
-// built in the hand frame used everywhere: fingers along -Z, back of the hand +Y
+// a heavy, furry ape forearm and a leathery hand with four clawed fingers and a thumb, dressed like your specimen.
+// Built in the hand frame used everywhere: fingers along -Z, back of the hand +Y
 const CLAW_STYLE = {
-  stalker: { skin: () => dynMat({ map: MTEX.pale, normalMap: MTEX.nrm, roughness: 0.42, color: 0xd8d2c8 }), nail: 0x1a0e10, n: 3, len: 0.3, r: 0.012, arm: 0.04, glow: 0xffe6c8 },
-  crawler: { skin: () => dynMat({ map: MTEX.chitin, normalMap: MTEX.nrm, roughness: 0.28, metalness: 0.15 }), nail: 0x2a1410, n: 2, len: 0.26, r: 0.018, arm: 0.035, glow: 0xff5030, hook: 1 },
-  shade: { skin: () => dynMat({ color: 0x0c0a12, roughness: 0.85 }, 'std', rimHook('shadeclaw', 0x6a3cc8, 2.4, 1.1)), nail: 0x050407, n: 4, len: 0.32, r: 0.008, arm: 0.03, glow: 0xa47aff, smoke: 1 },
-  screecher: { skin: () => dynMat({ map: MTEX.pale, normalMap: MTEX.nrm, roughness: 0.36, color: 0xa4b498 }), nail: 0x5c1418, n: 4, len: 0.2, r: 0.01, arm: 0.032, glow: 0xff5040 },
-  porcelain: { skin: () => dynMat({ map: MTEX.porc, roughness: 0.14, color: 0xffffff }), nail: 0xcfc6b8, n: 4, len: 0.13, r: 0.0075, arm: 0.028, glow: 0xffffff, doll: 1 },
-  weaver: { skin: () => dynMat({ map: MTEX.chitin, normalMap: MTEX.nrm, roughness: 0.24, metalness: 0.12, color: 0x9a82b0 }), nail: 0x120a14, n: 2, len: 0.3, r: 0.014, arm: 0.03, glow: 0xc070ff, hook: 1 },
-  watcher: { skin: () => dynMat({ map: MTEX.pale, normalMap: MTEX.nrm, roughness: 0.46, color: 0xd6c2b8 }), nail: 0x24161a, n: 5, len: 0.26, r: 0.008, arm: 0.034, glow: 0xffc83a, eye: 1 },
+  stalker: { fur: 0x8c867e, skin: 0x9a948c, nail: 0x1a0e10, glow: 0xffb84a, finger: 1.5, claw: 0.075, arm: 0.04 },
+  crawler: { fur: 0x3e312a, skin: 0x584038, nail: 0x2a1410, glow: 0xff5030, finger: 1.2, claw: 0.058, arm: 0.04, hook: 1 },
+  shade: { fur: 0x0d0b12, skin: 0x0a090e, rim: 0x6a3cc8, nail: 0x050407, glow: 0xa47aff, finger: 1.45, claw: 0.085, arm: 0.042, smoke: 1 },
+  screecher: { fur: 0x7c3a26, skin: 0x8a5450, nail: 0x3a1010, glow: 0xff5040, finger: 1, claw: 0.042, arm: 0.046 },
+  porcelain: { doll: 1, nail: 0xcfc6b8, glow: 0xffffff, finger: 0.9, claw: 0, arm: 0.04 },
+  weaver: { fur: 0x302438, skin: 0x463650, nail: 0x120a14, glow: 0xc070ff, finger: 1.2, claw: 0.058, arm: 0.04, hook: 1 },
+  watcher: { fur: 0x8e6c34, skin: 0xb49c8c, nail: 0x24161a, glow: 0xffc83a, finger: 1, claw: 0.042, arm: 0.046, eye: 1 },
 };
 function makeClaw(type, side) {
   const C = CLAW_STYLE[type]; if (!C) return null;
-  const g = new THREE.Group(), skin = C.skin(), nail = new THREE.MeshStandardMaterial({ color: C.nail, roughness: 0.3, emissive: C.glow, emissiveIntensity: 0 });
-  const s = side ? 1 : -1, fingers = [];
-  madd(g, tubeGeo([[0, -0.005, 0.3], [0, 0.0, 0.14], [0, 0.004, 0.02]], [C.arm * 0.85, C.arm, C.arm * 0.9], 10, 10), skin);
-  madd(g, ellip(C.arm * 1.15, C.arm * 0.6, C.arm * 1.4, 12, 8), skin, 0, 0, -0.02);
-  for (let i = 0; i < C.n; i++) {
-    const f = C.n > 1 ? i / (C.n - 1) - 0.5 : 0, fg = mgrp(g, f * C.arm * 1.8, 0, -0.04);
-    fg.rotation.y = -f * 0.35;
-    const L = C.len * (i === 0 && C.n > 3 ? 0.75 : 1) * (C.doll ? 1 : 1 - Math.abs(f) * 0.25);
-    madd(fg, tubeGeo([[0, 0, 0], [0, -0.006, -L * 0.5], [0, -0.025 - (C.hook ? 0.02 : 0), -L * (C.hook ? 0.9 : 1)]], [C.r, C.r * 0.8, C.r * 0.25], 7, 10), skin);
-    const tip = madd(fg, new THREE.ConeGeometry(C.r * 0.9, C.r * 6, 6), nail, 0, -0.03 - (C.hook ? 0.035 : 0), -L - C.r * 2, -Math.PI / 2 - (C.hook ? 0.6 : 0.15), 0, 0);
-    if (C.doll) { madd(fg, new THREE.SphereGeometry(C.r * 1.4, 8, 6), skin); tip.visible = false; }
+  const g = new THREE.Group(), s = side ? 1 : -1, A = C.arm, F = C.finger;
+  const rim = (k, p) => (C.rim ? rimHook('claw' + k + type, C.rim, p, 0.45) : null);
+  const fur = C.doll ? dynMat({ map: MTEX.porc, roughness: 0.14, color: 0xffffff }) : apeFur(C.fur, rim('f', 3.0));
+  const skin = C.doll ? fur : apeSkin(C.skin, 0.5, MTEX.hide, rim('s', 3.2));
+  const joint = C.doll ? dynMat({ map: MTEX.porc, roughness: 0.3, color: 0xcfc6b8 }) : null;
+  const nail = new THREE.MeshStandardMaterial({ color: C.nail, roughness: 0.3, emissive: C.glow, emissiveIntensity: 0 });
+  // the forearm, back toward your elbow, and the wrist
+  madd(g, tubeGeo([[0, 0.004, 0.34], [0, 0.006, 0.18], [0, 0.002, 0.04]], [A * 1.25, A * 1.35, A * 1.05], 12, 10), fur);
+  if (!C.doll) apeShag(g, fur, [0, 0.006, 0.2], [A * 1.28, A * 1.28, 0.13], 10, 0.07, 0.026, 900 + side, { lie: 0, drift: -1, lift: 0.07, y0: -0.2 });
+  madd(g, C.doll ? new THREE.SphereGeometry(A * 1.1, 12, 10) : ellip(A * 1.15, A * 0.95, A * 1.05, 10, 8), C.doll ? joint : fur, 0, 0.002, 0.03);
+  // the hand: wide and leathery, knuckles, four thick fingers that curl, claws
+  madd(g, ellip(A * 1.35, A * 0.62, A * 1.5, 12, 8, 0.04, 910 + side), skin, 0, 0, -0.03);
+  const fingers = [];
+  for (let i = 0; i < 4; i++) {
+    const f = i / 3 - 0.5, L = (i === 1 || i === 2 ? 1.08 : 0.95) * F * 0.045, fg = mgrp(g, f * A * 2.1, -0.002, -0.08);
+    fg.rotation.y = -f * 0.18;
+    madd(fg, C.doll ? new THREE.SphereGeometry(0.012, 8, 6) : ellip(0.015, 0.012, 0.015, 8, 6), C.doll ? joint : skin);
+    madd(fg, tubeGeo([[0, 0, 0], [0, -0.004, -L], [0, -0.018, -L * 1.8]], [0.0135, 0.012, 0.0095], 8, 8), skin);
+    if (C.claw > 0) madd(fg, new THREE.ConeGeometry(0.008, C.claw, 6), nail, 0, -0.026 - (C.hook ? 0.012 : 0), -L * 1.8 - C.claw * 0.42, -Math.PI / 2 - (C.hook ? 0.5 : 0.22), 0, 0);
     fingers.push(fg);
   }
-  if (C.n > 3 || C.doll) { const th = mgrp(g, -s * C.arm * 1.3, -0.005, -0.01); th.rotation.y = s * 0.9; madd(th, tubeGeo([[0, 0, 0], [0, -0.004, -0.05], [0, -0.012, -0.09]], [C.r, C.r * 0.8, C.r * 0.3], 6, 8), skin); fingers.push(th); }
-  if (C.eye) madd(g, new THREE.SphereGeometry(0.014, 10, 8), EYE_GOLD, 0, -C.arm * 0.6, -0.02);
-  if (C.smoke) { const sm = madd(g, ellip(C.arm * 2.2, C.arm * 2.0, 0.2, 12, 8), SMOKE_M, 0, 0, 0.14); sm.renderOrder = 3; }
+  const th = mgrp(g, -s * A * 1.25, -0.006, -0.01); th.rotation.y = s * 0.8;
+  madd(th, tubeGeo([[0, 0, 0], [0, -0.006, -0.035], [0, -0.016, -0.065]], [0.014, 0.012, 0.009], 6, 8), skin);
+  if (C.claw > 0) madd(th, new THREE.ConeGeometry(0.007, C.claw * 0.7, 6), nail, 0, -0.022, -0.065 - C.claw * 0.3, -Math.PI / 2 - 0.25, 0, 0);
+  fingers.push(th);
+  if (C.eye) { madd(g, new THREE.SphereGeometry(0.015, 10, 8), EYE_GOLD, 0, -A * 0.6, -0.03); madd(g, ellip(0.024, 0.008, 0.02, 8, 6), apeMouth(), 0, -A * 0.56, -0.03); }
+  if (C.smoke) { const sm = madd(g, ellip(A * 2.4, A * 2.2, 0.2, 12, 8), SMOKE_M, 0, 0, 0.16); sm.renderOrder = 3; }
   g.traverse((o) => { o.frustumCulled = false; });
-  return { g, fingers, skin, nail, mats: [skin] };
+  return { g, fingers, skin, nail, mats: [...new Set([fur, skin, joint].filter(Boolean))] };
 }
 // fingers curl with trigger / grip (fc 0..1 per finger group)
 function poseClaw(c, fc, k) {
@@ -4637,7 +4129,7 @@ function becomeMonke(quiet) {
   updTouchAbility(); onLookChanged();
 }
 function clearMonsterParts() {
-  for (const c of BM.claws) if (c) { scene.remove(c.g); c.g.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+  for (const c of BM.claws) if (c) { scene.remove(c.g); c.g.traverse((o) => { if (o.geometry && o.geometry !== SHAG_G) o.geometry.dispose(); }); }
   BM.claws = [null, null];
   if (BM.mclaws) { for (const c of BM.mclaws) c.removeFromParent(); BM.mclaws = null; }
   if (me) { setColor(me, colorOf(save.col)); me.pm.face.color.set(0xffffff); }
@@ -4996,11 +4488,15 @@ function buildStation(sp) {
     if (M.isPM) { setMimicLook(M, 1, colorOf([5, 5, 5])); M.g.shadow.visible = false; tank.pm = M; tank.mats = M.mats; poseTankMimic(tank, 0); }
     else {
       if (type === 'stalker') stalkerArms(M);
-      monAnim(M, { speed: 0, ph: 0.4, jaw: 0.25, reach: 0, twitch: 0, look: 0.2, act: 0, pose: 3, target: null }, 0.016, 2.0);
-      if (type === 'crawler') M.root.rotation.x = -0.2;
+      monAnim(M, { speed: 0, ph: 0.4, jaw: 0.25, reach: 0, twitch: 0, look: 0.2, act: 0, pose: 3, target: null, tank: 1 }, 0.016, 2.0);
       M.root.traverse((o) => { if (o.isSprite) o.visible = false; });
-      const S = mergeStatic(M.root); S.scale.setScalar(T.tank); S.position.set(x, y + 0.12, z); S.rotation.y = ry; grp.add(S);
-      tank.spec = S; tank.mats = S.userData.mats; freeMon(M);
+      // fit it in the tank: centred on the glass, no taller than the liquid, no wider than the glass
+      const S = mergeStatic(M.root), bb = new THREE.Box3().setFromObject(S), sz = bb.getSize(new V3()), ctr = bb.getCenter(new V3());
+      const sc = Math.min(T.tank, 1.28 / Math.max(sz.y, 0.01), 0.62 / Math.max(sz.x, sz.z, 0.01));
+      S.scale.setScalar(sc); S.position.set(-ctr.x * sc, 0.02 - bb.min.y * sc, -ctr.z * sc);
+      // it turns and bobs about the middle of the tank
+      const piv = new THREE.Group(); piv.position.set(x, y + 0.12, z); piv.rotation.y = ry; piv.add(S); grp.add(piv);
+      tank.spec = piv; tank.mats = S.userData.mats; freeMon(M);
     }
     // the console in front: a plate with the specimen's name and power, and a big button
     const fx = Math.sin(ry), fz = Math.cos(ry), cx = x + fx * 0.82, cz = z + fz * 0.82;
@@ -5063,7 +4559,7 @@ function updStation(dt, t) {
     if (k.pm && show) poseTankMimic(k, t);
     k.btnM.emissiveIntensity = save.pf === k.type ? 0.9 + Math.sin(t * 6) * 0.3 : 0.25;
   }
-  if ((t * 2 | 0) !== STATION.lt) { STATION.lt = t * 2 | 0; for (const k of STATION.tanks) if (k.mats) { lightDyn(k.mats, _st.p.set(k.x, 1.1, k.z), 1); for (const m of k.mats) if (m.userData.sh) { m.userData.sh[0].x += 0.04; m.userData.sh[0].y += 0.2; m.userData.sh[0].z += 0.1; } } }
+  if ((t * 2 | 0) !== STATION.lt) { STATION.lt = t * 2 | 0; for (const k of STATION.tanks) if (k.mats) { lightDyn(k.mats, _st.p.set(k.x, 1.1, k.z), 1); for (const m of k.mats) if (m.userData.sh) { m.userData.sh[0].x += 0.1; m.userData.sh[0].y += 0.42; m.userData.sh[0].z += 0.26; m.userData.sh[2].y += 0.12; } } }
   const B = STATION.bubbles;
   STATION.bub.forEach((b, i) => {
     b.t += dt * b.v / 1.4; if (b.t > 1) { b.t = 0; b.x = (Math.random() - 0.5) * 0.5; b.z = (Math.random() - 0.5) * 0.5; }
@@ -6219,7 +5715,6 @@ function dsMonStep(mo, dt, rt, pl) {
 }
 
 // ---------- what you see: the Listeners, being caught, escaping, the round ----------
-function makeListener() { return makeStalker({ type: 'listener', col: 0xdde8ee, rough: 0.22, blind: true }); }
 function dsUpdMons(g, dt, t) {
   const live = g && g.st === 'play' ? g.m || [] : [];
   live.forEach((a, i) => {
@@ -7209,6 +6704,516 @@ addEventListener('blur', () => { CP.desk = false; });
   for (const ev of ['touchend', 'touchcancel']) g.addEventListener(ev, () => { CP.desk = false; g.classList.remove('down'); });
   for (const id of ['tJump', 'tUse', 'tLight']) { const b = $(id); if (b) b.addEventListener('touchstart', () => { if (CP.held) CP.mash++; if (id === 'tUse' && CP.mine) CP.yank++; }, { passive: true }); }
 })();
+// ---------- the specimens, rebuilt as horror gorillas ----------
+// Underneath, every monster is the same kind of thing: a huge ape. One builder makes the body (bowed legs, a barrel
+// chest, long arms with heavy forearms and clawed knuckles, a gorilla head with a heavy brow, a muzzle and a jaw that
+// drops open, shaggy fur) and each specimen is dressed its own way. They all move the same way: knuckle-walking when
+// they prowl, galloping when they chase, rearing up to grab, and their own move when they use their power (the chest
+// beat, a scream, a lunge...). The joints keep the names the rest of the game uses (hips, th/kn/an, spine, chest, neck,
+// head, jaw, sh/el/ha), so the AI, the tanks, the jump scares and players wearing a monster all work with them.
+
+// ---------- fur ----------
+// thousands of short strokes running down the texture (it tiles), and a normal map made from them
+function buildApeTextures() {
+  const W = 256, c = document.createElement('canvas'); c.width = c.height = W; const g = c.getContext('2d');
+  g.fillStyle = '#b4b4b4'; g.fillRect(0, 0, W, W);
+  const rnd = mulberry(404);
+  for (let i = 0; i < 2800; i++) {
+    const x = rnd() * W, y = rnd() * W, L = 7 + rnd() * 14, a = Math.PI / 2 + (rnd() - 0.5) * 0.5, v = (95 + rnd() * 160) | 0, al = 0.3 + rnd() * 0.55, lw = 0.7 + rnd() * 1.6, bend = (rnd() - 0.5) * 5;
+    const dx = Math.cos(a) * L, dy = Math.sin(a) * L;
+    g.strokeStyle = `rgba(${v},${v},${v},${al})`; g.lineWidth = lw;
+    for (const ox of [-W, 0, W]) for (const oy of [-W, 0, W]) {
+      const x0 = x + ox, y0 = y + oy; if (x0 < -30 || x0 > W + 30 || y0 < -30 || y0 > W + 30) continue;
+      g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo(x0 + dx * 0.5 + bend, y0 + dy * 0.5, x0 + dx, y0 + dy); g.stroke();
+    }
+  }
+  const fur = new THREE.CanvasTexture(c); fur.colorSpace = THREE.SRGBColorSpace; fur.wrapS = fur.wrapT = THREE.RepeatWrapping; fur.anisotropy = 4; MTEX.fur = fur;
+  const d = g.getImageData(0, 0, W, W).data, nc = document.createElement('canvas'); nc.width = nc.height = W;
+  const ng = nc.getContext('2d'), im = ng.createImageData(W, W), L = (x, y) => d[((((y + W) % W) * W) + ((x + W) % W)) * 4] / 255;
+  for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
+    const ax = L(x + 1, y) - L(x - 1, y), ay = L(x, y + 1) - L(x, y - 1), o = (y * W + x) * 4;
+    im.data[o] = clamp(128 - ax * 200, 0, 255); im.data[o + 1] = clamp(128 - ay * 200, 0, 255); im.data[o + 2] = 255; im.data[o + 3] = 255;
+  }
+  ng.putImageData(im, 0, 0);
+  const fn = new THREE.CanvasTexture(nc); fn.colorSpace = THREE.NoColorSpace; fn.wrapS = fn.wrapT = THREE.RepeatWrapping; MTEX.furN = fn;
+  // leathery hide: mottled, with fine creases
+  const n1 = noiseCanvas(W, W, 31, 6, 4), n2 = noiseCanvas(W, W, 32, 26, 2);
+  MTEX.hide = paintTex(W, W, (g2, w, h) => {
+    const im2 = g2.createImageData(w, h);
+    for (let i = 0; i < w * h; i++) { const k = n1[i] / 1.9, cr = Math.abs(n2[i] / 1.75 - 0.5), v = 172 * (0.8 + k * 0.36) * (cr < 0.022 ? 0.86 + cr * 6 : 1); im2.data[i * 4] = im2.data[i * 4 + 1] = im2.data[i * 4 + 2] = clamp(v, 0, 255); im2.data[i * 4 + 3] = 255; }
+    g2.putImageData(im2, 0, 0);
+  });
+}
+const apeFur = (col, extra, rough = 0.95) => dynMat({ map: MTEX.fur, normalMap: MTEX.furN, normalScale: new THREE.Vector2(1.1, 1.1), roughness: rough, metalness: 0, color: col }, 'std', extra || null);
+const apeSkin = (col, rough = 0.55, map = MTEX.hide, extra) => dynMat({ map, normalMap: MTEX.nrm, roughness: rough, metalness: 0, color: col }, 'std', extra || null);
+const apeMouth = () => dynMat({ color: 0x160608, roughness: 0.55, metalness: 0 });
+const apeNail = (col) => dynMat({ color: col, roughness: 0.32, metalness: 0.1 });
+
+// ---------- the body ----------
+// a lock of fur: a flat, tapering blade (thin along its local Z) that curls away from the body at the tip
+const SHAG_G = (() => {
+  const g = new THREE.ConeGeometry(1, 1, 4, 3); g.translate(0, 0.5, 0);
+  const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i); p.setZ(i, p.getZ(i) * 0.22 + y * y * 0.32); }
+  g.computeVertexNormals(); return g;
+})();
+const _ap = { n: new V3(), d: new V3(), v: new V3(), x: new V3(), z: new V3(), m: new THREE.Matrix4() };
+// shaggy fur: locks laid over an ellipsoid's surface, lying down and back the way fur does (flat side against the body).
+// o.y0..o.y1 keep a height band (-1..1), o.back / o.front keep z below / above it, o.lie / o.drift = which way it lies
+function apeShag(parent, mat, c, r, n, len, rad, seed, o = {}) {
+  const rnd = mulberry(seed); n = Math.round(n);
+  for (let i = 0; i < n; i++) {
+    let x = 0, y = 0, z = 0;
+    for (let k = 0; k < 24; k++) {
+      const u = rnd() * 2 - 1, th = rnd() * TAU, rr = Math.sqrt(1 - u * u); x = rr * Math.cos(th); y = u; z = rr * Math.sin(th);
+      if (y >= (o.y0 ?? -1) && y <= (o.y1 ?? 1) && !(o.back !== undefined && z > o.back) && !(o.front !== undefined && z < o.front)) break;
+    }
+    const N = _ap.n.set(x / r[0], y / r[1], z / r[2]).normalize();
+    // the way it lies: down (and a little back) along the surface, turned a little at random, lifted off it slightly
+    const V = _ap.v.set((rnd() - 0.5) * 0.5, o.lie ?? -0.85, o.drift ?? -0.25);
+    const D = _ap.d.copy(V).addScaledVector(N, -V.dot(N));
+    if (D.lengthSq() < 1e-4) D.set(0, 0, -1).addScaledVector(N, N.z);
+    D.normalize().addScaledVector(N, o.lift ?? 0.26).normalize();
+    const X = _ap.x.crossVectors(D, N).normalize(), Z = _ap.z.crossVectors(X, D);
+    const Ln = len * (0.65 + rnd() * 0.7), m = new THREE.Mesh(SHAG_G, mat);
+    m.quaternion.setFromRotationMatrix(_ap.m.makeBasis(X, D, Z));
+    m.scale.set(rad * (0.95 + rnd() * 0.55), Ln, rad * (0.8 + rnd() * 0.4));
+    m.position.set(c[0] + x * r[0], c[1] + y * r[1], c[2] + z * r[2]).addScaledVector(D, -Ln * 0.18).addScaledVector(N, -rad * 0.15);
+    parent.add(m);
+  }
+}
+function apeOpts(o) {
+  return Object.assign({
+    s: 1, w: 1, d: 1, ch: 0.6, hs: 1, la: 0.5, lb: 0.48, ar: [0.11, 0.09, 0.075, 0.085, 0.06],
+    legs: true, thigh: 0.3, shin: 0.27, lr: [0.1, 0.085, 0.07, 0.062, 0.05], hipX: 0.13,
+    hand: 1, finger: 1, claw: 0.05, shag: 1, gaunt: 0, crest: 1, jaw: 1, fang: 1, teeth: 10, muzzle: 1, brow: 1, ears: 1,
+    eyes: [[-0.048, 0.024, 0.168, 0.011], [0.048, 0.024, 0.168, 0.011]], eye: 0xffa040, eyeGlow: 0.08, eyeShape: [1, 1], blind: false,
+  }, o);
+}
+function makeApe(o, mats) {
+  o = apeOpts(o);
+  const M = { type: o.type, root: new THREE.Group(), mats: [], j: {}, arms: [], S: o.s, o, seed: Math.random() * 10, gait: null, faceOff: new V3(0, -0.03 * o.hs, 0.2 * o.hs) };
+  const J = M.j;
+  J.base = mgrp(M.root); J.base.scale.setScalar(o.s);
+  J.hips = mgrp(J.base, 0, 0.62, 0);
+  madd(J.hips, ellip(0.17 * o.w, 0.12, 0.14 * o.d, 14, 10, 0.05, 11), mats.fur);
+  if (o.legs) for (const s of [-1, 1]) apeLeg(J, s, o, mats);
+  apeTorso(J, o, mats);
+  apeHead(J, o, mats, M);
+  for (const s of [-1, 1]) M.arms.push(apeArm(J, s, o, mats));
+  M.mats = [...new Set([mats.fur, mats.skin, mats.nail, mats.mouth, mats.face].filter((m) => m && m.userData && m.userData.sh))];
+  return M;
+}
+function apeLeg(J, s, o, mats) {
+  const lr = o.lr, T = o.thigh, S = o.shin;
+  const th = J['th' + s] = mgrp(J.hips, s * o.hipX * o.w, -0.03, 0);
+  madd(th, ellip(lr[0] * 1.12, lr[0] * 1.15, lr[0] * 1.1, 12, 8, 0.04, 101 + s), mats.fur, 0, -0.02, 0);
+  madd(th, tubeGeo([[0, 0, 0], [0.012 * s, -T * 0.5, 0.03], [0, -T, 0.02]], [lr[0], lr[1], lr[2]], 12, 10), mats.fur);
+  if (o.shag) apeShag(th, mats.fur, [0, -T * 0.42, -0.02], [lr[0] * 1.05, T * 0.45, lr[0] * 1.05], 7 * o.shag, 0.08, 0.026, 120 + s, { lie: -0.9, drift: -0.3 });
+  const kn = J['kn' + s] = mgrp(th, 0, -T, 0.02);
+  madd(kn, ellip(lr[2], lr[2], lr[2], 10, 8), mats.fur);
+  madd(kn, tubeGeo([[0, 0, 0], [0, -S * 0.5, -0.015], [0, -S, -0.02]], [lr[2], lr[3], lr[4]], 10, 10), mats.fur);
+  const an = J['an' + s] = mgrp(kn, 0, -S, -0.02);
+  // a long ape foot: a sole, four toes, and a big toe that sticks out to the side like a thumb
+  madd(an, ellip(0.07, 0.04, 0.13, 12, 8, 0.04, 130 + s), mats.skin, 0, -0.045, 0.06);
+  for (let k = 0; k < 4; k++) { const x = (k - 1.5) * 0.026; madd(an, tubeGeo([[x, -0.06, 0.15], [x * 1.1, -0.07, 0.2], [x * 1.15, -0.08, 0.226]], [0.016, 0.013, 0.009], 6, 6), mats.skin); }
+  madd(an, tubeGeo([[-s * 0.055, -0.055, 0.06], [-s * 0.09, -0.065, 0.1], [-s * 0.1, -0.075, 0.13]], [0.02, 0.016, 0.011], 6, 6), mats.skin);
+}
+function apeTorso(J, o, mats) {
+  J.spine = mgrp(J.hips, 0, 0.06, 0);
+  madd(J.spine, ellip(0.19 * o.w, 0.16, 0.16 * o.d, 16, 12, 0.05, 21), mats.fur, 0, 0.1, 0);       // belly
+  J.chest = mgrp(J.spine, 0, 0.17, 0);
+  const k = o.ch / 0.6;
+  const prof = [[0.15, 0], [0.19, 0.07], [0.24, 0.18], [0.29, 0.3], [0.31, 0.4], [0.28, 0.49], [0.19, 0.56], [0.08, 0.595], [0, 0.6]].map(([r, y]) => new THREE.Vector2(r, y * k));
+  const tor = new THREE.LatheGeometry(prof, 26); tor.scale(1.2 * o.w, 1, 0.8 * o.d);
+  if (o.gaunt) {   // ribs showing through a thin coat
+    const p = tor.attributes.position;
+    for (let i = 0; i < p.count; i++) { const y = p.getY(i) / k; if (y > 0.12 && y < 0.42) { const rib = Math.max(0, Math.sin(y * 62)) * 0.017 * o.gaunt, x = p.getX(i), z = p.getZ(i), rr = Math.hypot(x, z) || 1; p.setX(i, x + (x / rr) * rib); p.setZ(i, z + (z / rr) * rib); } }
+    tor.computeVertexNormals();
+  }
+  madd(J.chest, tor, mats.fur);
+  madd(J.chest, ellip(0.19 * o.w, 0.15 * k, 0.07, 14, 10, 0.03, 22), mats.chest || mats.skin, 0, 0.3 * k, 0.2 * o.d);     // the bare leathery chest
+  madd(J.chest, ellip(0.24 * o.w, 0.1 * k, 0.15 * o.d, 14, 10, 0.05, 23), mats.fur, 0, 0.53 * k, -0.06);                  // the hump of muscle behind the head
+  if (o.shag) {
+    apeShag(J.chest, mats.fur, [0, 0.36 * k, -0.02], [0.34 * o.w, 0.26 * k, 0.24 * o.d], 34 * o.shag, 0.11, 0.032, 24, { back: 0.2, lie: -0.8, drift: -0.35 });
+    apeShag(J.chest, mats.fur, [0, 0.53 * k, -0.06], [0.26 * o.w, 0.1 * k, 0.16 * o.d], 14 * o.shag, 0.09, 0.03, 25, { y0: -0.2, lie: -0.6, drift: -0.5 });
+  }
+}
+function apeHead(J, o, mats, M) {
+  const k = o.ch / 0.6, h = o.hs;
+  J.neck = mgrp(J.chest, 0, 0.56 * k, 0.09 * o.d);
+  madd(J.neck, tubeGeo([[0, -0.06, -0.03], [0, 0.02, 0.01], [0, 0.07, 0.04]], [0.1 * h, 0.09 * h, 0.085 * h], 10, 6), mats.fur);
+  const H = J.head = mgrp(J.neck, 0, 0.07, 0.05);
+  madd(H, ellip(0.13 * h, 0.13 * h, 0.14 * h, 18, 14, 0.04, 31), mats.fur, 0, 0.035 * h, -0.025 * h);                         // skull
+  if (o.crest) madd(H, ellip(0.03 * h, 0.06 * h * o.crest, 0.1 * h, 10, 8, 0.05, 32), mats.fur, 0, 0.135 * h, -0.045 * h);    // the ridge on top
+  madd(H, ellip(0.112 * h, 0.115 * h, 0.075 * h, 16, 12, 0.03, 33), mats.face || mats.skin, 0, 0, 0.08 * h);                   // face
+  if (o.brow) { const b = o.brow; madd(H, tubeGeo([[-0.104, 0.03, 0.098], [-0.056, 0.054, 0.15], [0, 0.046, 0.163], [0.056, 0.054, 0.15], [0.104, 0.03, 0.098]].map(([x, y, z]) => [x * h, y * h, z * h]), [0.016, 0.026, 0.021, 0.026, 0.016].map((r) => r * h * b), 10, 16), mats.skin); }   // the heavy brow ridge
+  if (o.muzzle) {
+    madd(H, ellip(0.084 * h, 0.058 * h, 0.068 * h * o.muzzle, 14, 10, 0.03, 35), mats.skin, 0, -0.045 * h, 0.13 * h);         // muzzle
+    madd(H, ellip(0.046 * h, 0.026 * h, 0.016 * h, 10, 6, 0.06, 39), mats.skin, 0, -0.004 * h, (0.128 + 0.056 * o.muzzle) * h, -0.35, 0, 0);   // the flat, wide nose
+    for (const s of [-1, 1]) madd(H, ellip(0.012 * h, 0.005 * h, 0.008 * h, 6, 5), mats.mouth, s * 0.02 * h, -0.02 * h, (0.138 + 0.056 * o.muzzle) * h, 0.5, 0, s * 0.55);   // flared nostrils
+    madd(H, ellip(0.068 * h, 0.026 * h, 0.06 * h, 12, 8), mats.mouth, 0, -0.088 * h, 0.125 * h);                              // inside the mouth
+  }
+  if (o.ears) for (const s of [-1, 1]) madd(H, ellip(0.014 * h, 0.034 * h * o.ears, 0.026 * h * o.ears, 8, 8, 0.05, 36 + s), mats.skin, s * 0.128 * h, 0.02 * h, 0, 0, s * 0.3, 0);
+  // the jaw drops open; fangs top and bottom
+  J.jaw = mgrp(H, 0, -0.07 * h, 0.04 * h);
+  madd(J.jaw, ellip(0.076 * h, 0.03 * h * o.jaw, 0.085 * h * o.jaw, 14, 8, 0.03, 37), o.jawMat ? mats[o.jawMat] : mats.skin, 0, -0.03 * h, 0.075 * h * o.jaw);
+  madd(J.jaw, ellip(0.06 * h, 0.012 * h, 0.07 * h * o.jaw, 10, 6), mats.mouth, 0, -0.008 * h, 0.075 * h * o.jaw);
+  if (o.teeth || o.fang) apeTeeth(H, J.jaw, o, h);
+  // eyes, deep under the brow
+  if (!o.blind) {
+    const em = M.eyeM = new THREE.MeshBasicMaterial({ color: o.eye, toneMapped: false, fog: false });
+    for (const [x, y, z, r] of o.eyes) {
+      madd(H, ellip(r * 2.3 * o.eyeShape[0], r * 1.9 * o.eyeShape[1], r * 1.2, 10, 8), mats.mouth, x * h, y * h, (z - 0.01) * h);
+      const e = madd(H, new THREE.SphereGeometry(r * h, 10, 8), em, x * h, y * h, z * h); e.scale.set(o.eyeShape[0], o.eyeShape[1], 1);
+      const gl = glowSprite(o.eye, o.eyeGlow * h, 0.8); gl.position.set(x * h, y * h, (z + 0.014) * h); H.add(gl);
+    }
+  }
+  if (o.shag) apeShag(H, mats.fur, [0, 0.06 * h, -0.04 * h], [0.135 * h, 0.11 * h, 0.13 * h], 12 * o.shag, 0.07 * h, 0.022 * h, 38, { back: 0.25, y0: -0.3, lie: -0.5, drift: -0.6 });
+}
+function apeTeeth(H, jaw, o, h) {
+  const f = o.fang;
+  if (f) for (const s of [-1, 1]) {
+    const up = new THREE.Mesh(TOOTH_G, TOOTH_M); up.position.set(s * 0.042 * h, -0.098 * h, 0.17 * h); up.rotation.set(Math.PI - 0.12, 0, s * 0.1); up.scale.set(1.3 * h, 1.4 * f * h, 1.3 * h); H.add(up);
+    const lo = new THREE.Mesh(TOOTH_G, TOOTH_M); lo.position.set(s * 0.037 * h, -0.008 * h, 0.155 * h); lo.rotation.set(0.12, 0, -s * 0.1); lo.scale.set(1.1 * h, 1.1 * f * h, 1.1 * h); jaw.add(lo);
+  }
+  const n = o.teeth;
+  for (let i = 0; i < n; i++) {
+    const a = (i / Math.max(1, n - 1) - 0.5) * 1.7, x = Math.sin(a) * 0.052 * h, z = (0.122 + Math.cos(a) * 0.05) * h;
+    const t1 = new THREE.Mesh(TOOTH_G, TOOTH_M); t1.position.set(x, -0.094 * h, z); t1.rotation.set(Math.PI, 0, 0); t1.scale.set(0.8 * h, 0.6 * h, 0.8 * h); H.add(t1);
+    const t2 = new THREE.Mesh(TOOTH_G, TOOTH_M); t2.position.set(x * 0.94, -0.006 * h, z - 0.008 * h); t2.scale.set(0.8 * h, 0.55 * h, 0.8 * h); jaw.add(t2);
+  }
+}
+// shoulder -> elbow -> hand, both bones hanging along -Y (posable by angle or by IK); la/lb come back in world size
+function apeArm(J, s, o, mats) {
+  const k = o.ch / 0.6, r = o.ar, la = o.la, lb = o.lb;
+  const sh = J['sh' + s] = mgrp(J.chest, s * 0.34 * o.w, 0.43 * k, 0);
+  madd(sh, ellip(r[0] * 1.05, r[0] * 1.05, r[0] * 1.05, 14, 10, 0.05, 41 + s), mats.fur, -s * 0.012, 0.0, 0);
+  madd(sh, tubeGeo([[0, 0, 0], [0.01 * s, -la * 0.45, 0.015], [0, -la, 0]], [r[0], r[1], r[2]], 12, 10), mats.fur);
+  if (o.shag) {
+    apeShag(sh, mats.fur, [0, -0.01, 0], [r[0] * 1.15, r[0] * 1.1, r[0] * 1.15], 8 * o.shag, 0.1, 0.034, 40 + s, { y0: -0.2, lie: -0.9, drift: -0.15 });
+    apeShag(sh, mats.fur, [0, -la * 0.3, -0.01], [r[0] * 1.05, la * 0.38, r[0] * 1.05], 10 * o.shag, 0.09, 0.03, 42 + s, { lie: -0.85, drift: -0.25 });
+  }
+  const el = J['el' + s] = mgrp(sh, 0, -la, 0);
+  madd(el, ellip(r[2], r[2], r[2], 10, 8), mats.fur);
+  madd(el, tubeGeo([[0, 0, 0], [0, -lb * 0.35, 0.015], [0, -lb * 0.8, 0.005], [0, -lb, 0]], [r[2], r[3], r[3] * 0.85, r[4]], 12, 12), mats.fur);   // the heavy forearm
+  if (o.shag) apeShag(el, mats.fur, [0, -lb * 0.42, -0.01], [r[3] * 1.05, lb * 0.42, r[3] * 1.05], 9 * o.shag, 0.08, 0.026, 44 + s, { lie: -0.9, drift: -0.15 });
+  const ha = J['ha' + s] = mgrp(el, 0, -lb, 0);
+  apeHand(ha, s, o, mats);
+  return { sh, el, ha, la: la * o.s, lb: lb * o.s, s };
+}
+function apeHand(ha, s, o, mats) {
+  const h = o.hand, F = o.finger, C = o.claw;
+  madd(ha, ellip(0.062 * h, 0.05 * h, 0.05 * h, 10, 8), mats.fur, 0, -0.005, 0);                              // furry wrist
+  madd(ha, ellip(0.06 * h, 0.075 * h, 0.04 * h, 12, 10, 0.04, 51 + s), mats.skin, 0, -0.065 * h, 0.006);        // the hand
+  for (let f = 0; f < 4; f++) {
+    const x = (f - 1.5) * 0.027 * h, L = (f === 1 || f === 2 ? 1.08 : 1) * F, y0 = -0.12 * h;
+    // fingers hook down and forward, claws out
+    madd(ha, tubeGeo([[x, y0, 0.012 * h], [x * 1.05, y0 - 0.06 * h * L, 0.03 * h], [x * 1.08, y0 - 0.1 * h * L, 0.06 * h * L]], [0.017 * h, 0.015 * h, 0.012 * h], 8, 8), mats.skin);
+    if (C > 0) madd(ha, new THREE.ConeGeometry(0.011 * h, C, 6), mats.nail, x * 1.08, y0 - 0.1 * h * L - C * 0.2, 0.06 * h * L + C * 0.46, 1.98, 0, 0);
+  }
+  madd(ha, tubeGeo([[-s * 0.045 * h, -0.07 * h, 0.03 * h], [-s * 0.062 * h, -0.1 * h, 0.06 * h], [-s * 0.056 * h, -0.122 * h, 0.086 * h]], [0.018 * h, 0.015 * h, 0.011 * h], 6, 6), mats.skin);   // thumb
+}
+// gait settings (in the model's own size, before scaling) with the defaults for a prowling gorilla
+function apeGait(M, g) {
+  const o = M.o;
+  M.gait = Object.assign({
+    mode: 'walk', vmax: 4.2, lean0: 0.55, lean1: 1.0, legs: o.legs, thigh: o.thigh, shin: o.shin, footH: 0.085, thA: -0.25, knA: 0.5, splay: 0.06, crouch: 0,
+    hipY: 0.62, handX: 0.36 * o.w, handZ: 0.42, knuckle: 0.2, armPh: 0.6, grabY: 1.15, grabZ: 0.65, chestY: 1.12, chestZ: 0.3,
+    jawMax: 0.75, headTilt: 0, act: 'beat', actLean: 0.05,
+  }, g);
+  return M;
+}
+
+// ---------- how they move ----------
+// a: speed (m/s), ph (gait phase), reach (0..1, grabbing), jaw, act (its power, 0..1), look, twitch, lean, rear, target
+const _am = { t: new V3(), p: new V3(), w: new V3(), pole: new V3(), m: new THREE.Matrix4(), q: new THREE.Quaternion(), e: new THREE.Euler() };
+function animApe(M, a, dt, t) {
+  const J = M.j, G = M.gait, sp = clamp((a.speed || 0) / G.vmax, 0, 1), ph = a.ph || 0, r = clamp(a.reach || 0, 0, 1);
+  const act = clamp(Math.max(a.act || 0, (a.rear || 0) * 0.8), 0, 1), walk = sp * sp * (3 - 2 * sp), br = Math.sin(t * 1.7 + M.seed);
+  // posture: hunched at rest, low when it runs, up on its legs to grab or to use its power
+  let lean = lerp(G.lean0, G.lean1, sp) * (1 - r * 0.45) + (a.lean || 0);
+  lean = lerp(lean, G.actLean, act);
+  const tank = a.tank ? 1 : 0;            // floating in a specimen tank: upright and limp, head hanging
+  if (tank) lean = G.mode === 'crawl' ? 0.9 : 0.12;
+  J.spine.rotation.set(lean + br * 0.025, Math.sin(ph) * 0.1 * walk, Math.sin(ph * 2) * 0.03 * walk);
+  if (G.legs) {
+    // the standing leg sets how high the hips are, so the feet stay on the floor
+    const a1 = G.thA - G.crouch * 1.2, a2 = G.knA + G.crouch * 2.2, cz = Math.cos(G.splay);
+    J.hips.position.y = (G.thigh * Math.cos(a1) + G.shin * Math.cos(a1 + a2)) * cz + G.footH + 0.03 + Math.abs(Math.sin(ph)) * 0.035 * walk;
+    for (const s of [-1, 1]) {
+      const p = ph + (s > 0 ? Math.PI : 0), sw = Math.sin(p), lift = Math.max(0, Math.cos(p)) * walk;
+      J['th' + s].rotation.set(a1 - sw * 0.5 * walk, 0, s * G.splay);
+      J['kn' + s].rotation.x = a2 + lift * 0.9;
+      J['an' + s].rotation.x = -(a1 + a2) - lift * 0.4 + sw * 0.15 * walk;
+    }
+  } else J.hips.position.y = G.hipY + Math.sin(t * 1.3 + M.seed) * (G.mode === 'float' ? 0.05 : 0);
+  // head: looks ahead whatever the body does
+  const tw = a.twitch > 0 ? Math.sin(t * 55) * 0.22 * a.twitch : 0, scream = G.act === 'scream' ? act : 0;
+  J.neck.rotation.x = -lean * 0.5 + G.headTilt * 0.4;
+  J.head.rotation.set(-lean * 0.3 + G.headTilt * 0.6 - scream * 0.55 - (G.act === 'beat' ? act * 0.25 : 0) + br * 0.03 + tank * 0.45, (a.look || 0) + tw * 0.5, Math.sin(t * 0.6 + M.seed) * 0.12 + tw);
+  J.jaw.rotation.x = 0.05 + clamp(Math.max(a.jaw || 0, act * 0.9), 0, 1) * G.jawMax;
+  // arms: knuckle-walking (the hand plants ahead and slides back as the body goes over it), grabbing, or its power
+  M.root.updateMatrixWorld(true);
+  const strideW = clamp(((a.speed || 0) * Math.PI) / (1.6 + 1.9 * (a.speed || 0)) / 2, 0, 0.75) / (M.S || 1);
+  for (const A of M.arms) {
+    const s = A.s, p = ph + (s > 0 ? 0 : Math.PI) + G.armPh, sw = Math.sin(p), lift = Math.max(0, Math.cos(p)) * walk;
+    const T = _am.t.set(s * G.handX, G.knuckle + lift * 0.22, G.handZ + sw * strideW * walk + Math.sin(t * 0.9 + s) * 0.02);
+    if (tank) T.set(s * (0.3 * M.o.w + 0.08), G.mode === 'crawl' ? G.knuckle + 0.05 : G.hipY * 0.8, 0.12);
+    if (r > 0) T.lerp(_am.p.set(s * 0.22, G.grabY, G.grabZ), r);
+    if (act > 0) {
+      const P = _am.p;
+      switch (G.act) {
+        case 'beat': P.set(s * 0.11, G.chestY, G.chestZ + 0.07 + Math.max(0, Math.sin(t * 13 + (s > 0 ? 0 : Math.PI))) * 0.15); break;
+        case 'lunge': P.set(s * 0.3, G.grabY - 0.05, G.grabZ + 0.95); break;
+        case 'scream': P.set(s * 0.62, G.chestY + 0.32, 0.12); break;
+        case 'spread': P.set(s * 0.88, G.chestY + 0.08, 0.2); break;
+        case 'stare': P.set(s * 0.46, G.chestY - 0.22, 0.38); break;
+        case 'pounce': P.set(s * 0.3, G.grabY * 0.75, G.grabZ + 0.4); break;
+        default: P.set(s * 0.32, G.chestY + 0.25, 0.42);
+      }
+      T.lerp(P, act);
+    }
+    T.applyMatrix4(J.base.matrixWorld);
+    _am.pole.set(s * 0.75, -0.15, -0.65).transformDirection(J.base.matrixWorld);
+    solveArm(A, T, _am.pole);
+    A.ha.rotation.set(-0.25 * (1 - r), 0, 0);
+  }
+  if (M.extra) M.extra(M, a, dt, t, act);
+}
+
+// ---------- the eight (and the Listener) ----------
+function apeFinish(M) { mergeModel(M.root); return M; }
+
+// The Stalker: a starved, ashen gorilla, all ribs and arms; a long jaw of needle teeth and two pinprick eyes
+function makeStalker() {
+  const mats = { fur: apeFur(0x8c867e), skin: apeSkin(0x9a948c, 0.45), nail: apeNail(0x1a1010), mouth: apeMouth() };
+  const M = makeApe({ type: 'stalker', s: 1.38, w: 0.8, d: 0.84, ch: 0.62, hs: 0.95, la: 0.64, lb: 0.62, ar: [0.08, 0.06, 0.05, 0.058, 0.04], thigh: 0.32, shin: 0.3, lr: [0.075, 0.06, 0.05, 0.045, 0.035],
+    finger: 1.55, claw: 0.11, shag: 0.55, gaunt: 1, crest: 0, jaw: 1.25, fang: 1.7, teeth: 14, eye: 0xffb84a, eyes: [[-0.046, 0.02, 0.166, 0.007], [0.046, 0.02, 0.166, 0.007]], eyeGlow: 0.06 }, mats);
+  apeGait(M, { lean0: 0.7, lean1: 1.05, vmax: 4.4, act: 'lunge', jawMax: 0.95, actLean: 0.6 });
+  return apeFinish(M);
+}
+// The Crawler: a small, wiry ape that scuttles on all fours with its knees and elbows up like a spider; six red eyes
+function makeCrawler() {
+  const mats = { fur: apeFur(0x3e312a), skin: apeSkin(0x584038, 0.5), nail: apeNail(0x2a1410), mouth: apeMouth() };
+  const M = makeApe({ type: 'crawler', s: 0.82, w: 0.95, ch: 0.5, hs: 0.95, la: 0.44, lb: 0.44, ar: [0.08, 0.065, 0.055, 0.06, 0.045], thigh: 0.3, shin: 0.28,
+    finger: 1.25, claw: 0.08, shag: 1.25, crest: 0.6, eye: 0xff3020, eyeGlow: 0.05,
+    eyes: [[-0.03, 0.03, 0.17, 0.008], [0.03, 0.03, 0.17, 0.008], [-0.064, 0.046, 0.15, 0.007], [0.064, 0.046, 0.15, 0.007], [-0.046, 0.0, 0.163, 0.006], [0.046, 0.0, 0.163, 0.006]] }, mats);
+  // a ridge of knobbly vertebrae down its back
+  for (let i = 0; i < 7; i++) madd(M.j.chest, ellip(0.03, 0.026, 0.028, 8, 6, 0.1, 140 + i), mats.skin, 0, 0.08 + i * 0.065, -0.2 + Math.sin(i * 0.45) * 0.02);
+  apeGait(M, { mode: 'crawl', lean0: 1.22, lean1: 1.32, vmax: 6.5, thA: -1.1, knA: 1.95, splay: 0.62, handX: 0.56, handZ: 0.62, knuckle: 0.13, armPh: 0.35, headTilt: -1.0, act: 'pounce', actLean: 0.75, grabY: 0.6, grabZ: 0.7 });
+  return apeFinish(M);
+}
+// The Shade: a black ape whose lower half is smoke. It hangs in the air on its long arms; violet slits for eyes
+function makeShade() {
+  const fur = apeFur(0x0d0b12, rimHook('shadeape', 0x6a3cc8, 3.4, 0.8)), skin = apeSkin(0x0a090e, 0.7, MTEX.dark, rimHook('shadeapes', 0x5a30b0, 3.4, 0.7));
+  const nail = dynMat({ color: 0x050407, roughness: 0.3, metalness: 0.3 }, 'std', rimHook('shadeapec', 0xa07aff, 2.0, 2.0));
+  const mats = { fur, skin, nail, mouth: apeMouth() };
+  const M = makeApe({ type: 'shade', s: 1.2, legs: false, w: 0.95, ch: 0.66, la: 0.62, lb: 0.6, ar: [0.09, 0.07, 0.06, 0.066, 0.045], finger: 1.45, claw: 0.12, shag: 1.7, crest: 0.4,
+    eye: 0xd8c0ff, eyeShape: [2.2, 0.45], eyes: [[-0.048, 0.022, 0.168, 0.01], [0.048, 0.022, 0.168, 0.01]], eyeGlow: 0.12 }, mats);
+  const J = M.j;
+  // the smoke it trails instead of legs: a tapering body, two layers of moving smoke, and wisps
+  const prof = [[0.0, -0.5], [0.025, -0.44], [0.06, -0.34], [0.11, -0.2], [0.16, -0.06], [0.18, 0.05], [0.0, 0.1]].map(([r2, y]) => new THREE.Vector2(r2, y));
+  const tail = new THREE.LatheGeometry(prof, 22); tail.scale(1.1, 1, 0.9);
+  madd(J.hips, tail, fur);
+  apeShag(J.hips, fur, [0, -0.08, 0], [0.2, 0.14, 0.17], 26, 0.16, 0.04, 150, { y0: -0.7, y1: 0.4, lie: -1, drift: -0.1, lift: 0.2 });
+  for (const sc of [1.15, 1.32]) { const g2 = tail.clone(); g2.scale(sc, 1.02, sc); const sm = madd(J.hips, g2, SMOKE_M); sm.userData.keep = true; sm.renderOrder = 3; }
+  M.wisps = [];
+  for (let i = 0; i < 6; i++) { const a2 = (i / 6) * TAU + 0.4, x = Math.cos(a2) * 0.12, z = Math.sin(a2) * 0.09 - 0.02, w = mgrp(J.hips, x, -0.25, z), q = i % 2 ? 1 : -1; madd(w, tubeGeo([[0, 0, 0], [x * 0.4 + q * 0.03, -0.18, z * 0.4], [x * 0.7 - q * 0.04, -0.36, z * 0.7 - 0.05], [x * 0.9 + q * 0.03, -0.55, z - 0.1]], [0.05, 0.034, 0.016, 0.002], 7, 14), fur); M.wisps.push(w); }
+  // a red glow deep in its mouth when it opens
+  const mouthM = new THREE.MeshBasicMaterial({ color: 0xd0142e, transparent: true, opacity: 0, toneMapped: false, fog: false });
+  M.mouthM = mouthM; M.mouthG = madd(J.head, ellip(0.05, 0.018, 0.05, 10, 6), mouthM, 0, -0.09, 0.12); M.mouthG.userData.keep = true;
+  apeGait(M, { mode: 'float', hipY: 0.82, lean0: 0.3, lean1: 0.62, vmax: 4, act: 'spread', actLean: -0.05, knuckle: 0.1, handZ: 0.55, jawMax: 0.85 });
+  M.extra = (M2, a, dt, t, act) => {
+    M2.wisps.forEach((w, i) => { w.rotation.x = Math.sin(t * 2.2 + i * 1.3) * 0.25 - clamp((a.speed || 0) / 4, 0, 1) * 0.6; w.rotation.z = Math.cos(t * 1.7 + i) * 0.2; });
+    const scr = Math.max((a.jaw || 0) - 0.5, 0) * 2 + act; M2.mouthM.opacity = clamp(scr, 0, 1);
+  };
+  return apeFinish(M);
+}
+// The Screecher: a mangy red-brown ape with a head too big for it and a jaw that opens almost all the way back;
+// the sac under its throat glows when it screams
+function makeScreecher() {
+  const sac = dynMat({ color: 0x6a3430, roughness: 0.2, emissive: 0xff2010, emissiveIntensity: 0 });
+  const mats = { fur: apeFur(0x7c3a26), skin: apeSkin(0x8a5450, 0.4), nail: apeNail(0x3a1010), mouth: apeMouth() };
+  const M = makeApe({ type: 'screecher', s: 1.12, w: 1.05, hs: 1.2, jaw: 1.35, fang: 1.35, teeth: 18, la: 0.5, lb: 0.48, shag: 0.8, crest: 0.5, ears: 0.8,
+    eye: 0xffe040, eyeGlow: 0.05, eyes: [[-0.05, 0.026, 0.168, 0.008], [0.05, 0.026, 0.168, 0.008]] }, mats);
+  const J = M.j;
+  // a second row of teeth on the jaw, and the throat sac
+  for (let i = 0; i < 10; i++) { const a2 = (i / 9 - 0.5) * 1.4, tt = new THREE.Mesh(TOOTH_G, TOOTH_M); tt.position.set(Math.sin(a2) * 0.045 * 1.2, -0.004 * 1.2, (0.105 + Math.cos(a2) * 0.035) * 1.2); tt.scale.set(0.9, 0.7, 0.9); J.jaw.add(tt); }
+  M.sac = sac; M.sacM = madd(J.jaw, ellip(0.07, 0.06, 0.07, 14, 10), sac, 0, -0.07, 0.04); M.sacM.userData.keep = true;
+  M.mats.push(sac);
+  apeGait(M, { jawMax: 1.45, act: 'scream', actLean: 0.15, lean0: 0.6 });
+  M.extra = (M2, a, dt, t, act) => { M2.sac.emissiveIntensity = act * (2.5 + Math.sin(t * 30) * 0.8) + (a.jaw || 0) * 0.3; M2.sacM.scale.setScalar(0.55 + act * 1.0 + Math.sin(t * 3) * 0.03); };
+  return apeFinish(M);
+}
+// Porcelain: a cracked china gorilla with a painted doll face and ball joints. It never moves while you watch
+function makePorcelain() {
+  const porc = dynMat({ map: MTEX.porc, roughness: 0.14, metalness: 0, color: 0xffffff });
+  const joint = dynMat({ map: MTEX.porc, roughness: 0.3, color: 0xcfc6b8 });
+  const face = dynMat({ map: MTEX.porcFace, roughness: 0.12, color: 0xffffff });
+  const mats = { fur: porc, skin: porc, chest: joint, face, nail: joint, mouth: dynMat({ color: 0x060404, roughness: 1 }) };
+  const M = makeApe({ type: 'porcelain', s: 1.08, w: 0.86, d: 0.88, ar: [0.095, 0.075, 0.062, 0.07, 0.05], lr: [0.09, 0.075, 0.062, 0.056, 0.046], shag: 0, crest: 0, muzzle: 0, brow: 0, jaw: 0.8, jawMat: 'fur', teeth: 0, fang: 0, blind: true, ears: 0.8, claw: 0, finger: 0.9, hs: 1.05 }, mats);
+  const J = M.j;
+  // ball joints where a doll would have them
+  for (const s of [-1, 1]) {
+    madd(J['sh' + s], new THREE.SphereGeometry(0.1, 14, 10), joint);
+    madd(J['el' + s], new THREE.SphereGeometry(0.08, 12, 10), joint);
+    madd(J['ha' + s], new THREE.SphereGeometry(0.055, 10, 8), joint);
+    madd(J['kn' + s], new THREE.SphereGeometry(0.075, 12, 10), joint);
+  }
+  madd(J.neck, new THREE.SphereGeometry(0.085, 12, 10), joint, 0, 0.02, 0.02);
+  M.mats.push(joint);
+  apeGait(M, {});
+  return apeFinish(M);
+}
+// held poses (it never animates in front of you: it snaps to a new one while unseen). sh: [x, z] per arm, el: x per arm
+const PORC_POSES = [
+  { sh: [[-1.5, 0.15], [-1.55, -0.12]], el: [-0.2, -0.1], head: [0.15, 0, 0.35], spine: 0.25, legs: [0.15, -0.25] },
+  { sh: [[0.1, 0.12], [-2.7, -0.2]], el: [0, -0.35], head: [0, 0.35, 1.2], spine: 0.1, legs: [0, 0] },
+  { sh: [[-0.9, 0.35], [-0.9, -0.35]], el: [-1.6, -1.6], head: [0.5, 0, -0.25], spine: 0.7, legs: [-0.6, -0.6] },
+  { sh: [[-2.9, 0.45], [-2.9, -0.45]], el: [-0.25, -0.25], head: [-0.45, 0, 0.1], spine: 0.0, legs: [0.05, 0.05] },
+  { sh: [[-1.2, 0.5], [0.25, -0.05]], el: [-2.0, 0], head: [0.25, -0.6, 0.5], spine: 0.4, legs: [0.3, -0.1] },
+  { sh: [[-0.2, 1.25], [-0.2, -1.25]], el: [0, 0], head: [0, 0, -0.85], spine: 0.05, legs: [0, 0] },
+];
+function animPorcelain(M, a, dt, t) {
+  const J = M.j, pi = (((a.pose | 0) % PORC_POSES.length) + PORC_POSES.length) % PORC_POSES.length, P0 = PORC_POSES[pi];
+  if (a.frozenPose && M.pose === pi) return;
+  M.pose = pi;
+  J.spine.rotation.set(P0.spine, 0, 0);
+  J.neck.rotation.set(-P0.spine * 0.4, 0, 0);
+  J.head.rotation.set(P0.head[0], P0.head[1], P0.head[2]);
+  J.jaw.rotation.x = 0.05;
+  M.arms.forEach((A, i) => { A.sh.rotation.set(P0.sh[i][0], 0, P0.sh[i][1]); A.el.rotation.set(P0.el[i], 0, 0); A.ha.rotation.set(0, 0, 0); });
+  // the legs, and the hips as high as the longer leg reaches (so a foot stays on the floor)
+  let hy = 0;
+  for (const s of [-1, 1]) {
+    const l = P0.legs[s < 0 ? 0 : 1], a1 = l - 0.2, a2 = 0.4 + Math.max(0, -l) * 1.6;
+    J['th' + s].rotation.set(a1, 0, s * 0.06); J['kn' + s].rotation.x = a2; J['an' + s].rotation.x = -(a1 + a2);
+    hy = Math.max(hy, 0.3 * Math.cos(a1) + 0.27 * Math.cos(a1 + a2));
+  }
+  J.hips.position.y = hy + 0.115;
+}
+// The Weaver: a gorilla's chest, arms and head on top of a spider's body and legs; eight red eyes and two fangs
+function makeWeaver() {
+  const chit = dynMat({ map: MTEX.chitin, normalMap: MTEX.nrm, roughness: 0.24, metalness: 0.12, color: 0x9a82b0 });
+  const abd = dynMat({ map: MTEX.weav, roughness: 0.32, metalness: 0.05, color: 0xffffff });
+  const hair = dynMat({ color: 0x241a2a, roughness: 0.85 });
+  const mats = { fur: apeFur(0x302438), skin: apeSkin(0x463650, 0.4), nail: apeNail(0x120a14), mouth: apeMouth() };
+  const M = makeApe({ type: 'weaver', s: 0.95, legs: false, w: 0.92, ch: 0.52, hs: 0.95, la: 0.46, lb: 0.44, shag: 1, crest: 0.4, finger: 1.2, claw: 0.08, eye: 0xff2a20, eyeGlow: 0.045,
+    eyes: [[-0.034, 0.026, 0.17, 0.011], [0.034, 0.026, 0.17, 0.011], [-0.072, 0.044, 0.145, 0.007], [0.072, 0.044, 0.145, 0.007], [-0.03, 0.062, 0.158, 0.006], [0.03, 0.062, 0.158, 0.006], [-0.085, 0.012, 0.13, 0.005], [0.085, 0.012, 0.13, 0.005]] }, mats);
+  const J = M.j;
+  // the spider half: a cephalothorax under the ape's hips, a big patterned abdomen behind, eight legs
+  madd(J.hips, ellip(0.24, 0.13, 0.28, 20, 14, 0.04, 61), chit, 0, -0.06, -0.02);
+  J.abd = mgrp(J.hips, 0, 0.02, -0.2);
+  const ab = new THREE.SphereGeometry(1, 28, 20); ab.rotateX(-Math.PI / 2);
+  { const p = ab.attributes.position; for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) * 0.36, p.getY(i) * 0.3, p.getZ(i) * 0.46); ab.computeVertexNormals(); }
+  madd(J.abd, ab, abd, 0, 0.1, -0.42, -0.32, 0, 0);
+  for (const s of [-1, 0, 1]) madd(J.abd, new THREE.ConeGeometry(0.025, 0.08, 6), chit, s * 0.03, -0.04, -0.86, -2.0, 0, 0);
+  M.fangs = [];
+  for (const s of [-1, 1]) {
+    const f = mgrp(J.head, s * 0.03, -0.08, 0.15);
+    madd(f, tubeGeo([[0, 0, 0], [s * 0.012, -0.05, 0.02], [0, -0.1, 0.02], [-s * 0.015, -0.13, -0.004]], [0.022, 0.018, 0.009, 0.0015], 8, 10), chit);
+    M.fangs.push(f);
+  }
+  M.legs = [];
+  const ANG = [0.62, 0.22, -0.22, -0.62], up = new V3(0, 1, 0);
+  for (const s of [-1, 1]) for (let i = 0; i < 4; i++) {
+    const ang = ANG[i], hip = mgrp(J.hips, s * 0.18, -0.06, 0.06 + (1.5 - i) * 0.08);
+    hip.rotation.y = s > 0 ? -ang : Math.PI + ang;
+    const fe = mgrp(hip);
+    madd(fe, tubeGeo([[0, 0, 0], [0.3, 0.06, 0], [0.6, 0, 0]], [0.042, 0.034, 0.027], 8, 10), chit);
+    const ti = mgrp(fe, 0.6, 0, 0);
+    madd(ti, new THREE.SphereGeometry(0.032, 8, 6), chit);
+    madd(ti, tubeGeo([[0, 0, 0], [0.34, -0.02, 0], [0.68, 0, 0]], [0.027, 0.021, 0.014], 8, 10), chit);
+    const ta = mgrp(ti, 0.68, 0, 0);
+    madd(ta, tubeGeo([[0, 0, 0], [0.14, 0.004, 0], [0.28, 0, 0]], [0.014, 0.01, 0.0015], 6, 8), chit);
+    const rh = mulberry(700 + i + (s > 0 ? 10 : 0));
+    for (let k = 0; k < 7; k++) { const hm = new THREE.Mesh(new THREE.ConeGeometry(0.005, 0.05, 4), hair); const x = 0.05 + rh() * 0.55; hm.position.set(x, 0.025, (rh() - 0.5) * 0.03); hm.quaternion.setFromUnitVectors(up, new V3(0.4, 1, rh() - 0.5).normalize()); (k < 4 ? fe : ti).add(hm); }
+    M.legs.push({ s, i, a: ang, hip, fe, ti, ta });
+  }
+  M.mats.push(chit, abd, hair);
+  apeGait(M, { mode: 'spider', hipY: 0.6, lean0: 0.22, lean1: 0.45, vmax: 5, act: 'rear', actLean: -0.1, knuckle: 0.35, handZ: 0.5, handX: 0.3, grabY: 1.0, chestY: 1.05 });
+  M.extra = (M2, a, dt, t, act) => {
+    const sp = clamp((a.speed || 0) / 5, 0, 1), ph = a.ph || 0;
+    M2.j.hips.position.y = 0.6 + Math.sin(ph * 2) * 0.025 * sp + act * 0.12;
+    M2.j.hips.rotation.x = -act * 0.4;
+    M2.j.abd.rotation.x = Math.sin(t * 1.6) * 0.04 + act * 0.25;
+    for (const L of M2.legs) {
+      const grp = (L.i % 2 === 0) === (L.s > 0) ? 0 : Math.PI, p = ph + grp, sw = Math.sin(p), lift = Math.max(0, Math.cos(p)) * (0.3 + sp);
+      L.hip.rotation.y = (L.s > 0 ? -L.a : Math.PI + L.a) + L.s * sw * 0.3 * (0.2 + sp);
+      const front = L.i === 0 ? act * 0.9 : 0;
+      L.fe.rotation.z = 0.72 + lift * 0.35 + front;
+      L.ti.rotation.z = -1.95 - lift * 0.15 + front * 0.6;
+      L.ta.rotation.z = -0.45 + front * 0.4;
+    }
+    for (const f of M2.fangs) f.rotation.x = Math.sin(t * 11) * 0.12 * (0.3 + (a.jaw || 0)) + (a.jaw || 0) * 0.35;
+  };
+  return apeFinish(M);
+}
+// The Watcher: a tall, slow, dusty-gold ape whose face is a cluster of eyes, with more eyes down its chest and in its palms
+function makeWatcher() {
+  const ball = dynMat({ vertexColors: true, roughness: 0.12, metalness: 0 });
+  const mats = { fur: apeFur(0x8e6c34), skin: apeSkin(0xb49c8c, 0.46), nail: apeNail(0x24161a), mouth: apeMouth() };
+  const M = makeApe({ type: 'watcher', s: 1.4, w: 0.9, la: 0.58, lb: 0.56, blind: true, muzzle: 0, teeth: 8, fang: 0.8, crest: 0.3, shag: 0.85, ears: 0.7 }, mats);
+  const J = M.j;
+  // the eyes: one instanced mesh for the eyeballs, one for the glowing irises, one for the lids
+  const N = 11, inst = new THREE.InstancedMesh(EYE_GEO, ball, N), iris = new THREE.InstancedMesh(IRIS_GEO, EYE_GOLD, N), lids = new THREE.InstancedMesh(LID_GEO, mats.skin, N);
+  inst.userData.keep = iris.userData.keep = lids.userData.keep = true; inst.frustumCulled = iris.frustumCulled = lids.frustumCulled = false;
+  M.eyes = [];
+  const ga = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < N; i++) {
+    const y = 0.75 - (i / (N - 1)) * 1.4, rr = Math.sqrt(Math.max(0, 1 - y * y)), th = i * ga, x = Math.cos(th) * rr * 0.85, z = Math.abs(Math.sin(th)) * rr * 0.6 + 0.5;
+    const n = new V3(x, y * 0.8, z).normalize(), size = i === 5 ? 0.032 : 0.014 + ((i * 7) % 5) * 0.0045;
+    const p = new V3(n.x * 0.1, 0.005 + n.y * 0.1, 0.09 + n.z * 0.075).addScaledVector(n, size * 0.2);
+    M.eyes.push({ p, n, size, blink: 0, t: Math.random() * 6 });
+  }
+  { const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), z = new V3(0, 0, 1); M.eyes.forEach((e, i) => { q.setFromUnitVectors(z, e.n); m4.compose(e.p, q, new V3(e.size, e.size, e.size)); lids.setMatrixAt(i, m4); inst.setMatrixAt(i, m4); iris.setMatrixAt(i, m4); }); }
+  J.head.add(inst, iris, lids); M.eyeInst = inst; M.irisInst = iris;
+  const eg = glowSprite(0xffc040, 0.4, 0.35); eg.position.set(0, 0.0, 0.2); J.head.add(eg); M.eyeGlow = eg;
+  // eyes down the chest and in the palms (they don't move)
+  for (let i = 0; i < 5; i++) { const x = [-0.1, 0.1, 0, -0.07, 0.07][i], y = [0.38, 0.38, 0.28, 0.2, 0.2][i]; madd(J.chest, new THREE.SphereGeometry(0.016, 10, 8), EYE_GOLD, x, y, 0.27); madd(J.chest, ellip(0.026, 0.016, 0.01, 8, 6), mats.mouth, x, y, 0.262); }
+  for (const s of [-1, 1]) madd(J['ha' + s], new THREE.SphereGeometry(0.018, 10, 8), EYE_GOLD, 0, -0.07, 0.05);
+  apeGait(M, { lean0: 0.32, lean1: 0.6, vmax: 3, act: 'stare', actLean: 0.12, jawMax: 0.6 });
+  M.extra = (M2, a, dt, t, act) => {
+    const H = M2.j.head; H.updateWorldMatrix(true, false); H.getWorldQuaternion(_we.hq).invert();
+    const tgt = a.target;
+    M2.eyes.forEach((e, i) => {
+      e.t -= dt; if (e.t <= 0) { e.t = 2 + Math.random() * 5; e.blink = 0.16; } e.blink = Math.max(0, e.blink - dt);
+      if (tgt) { _we.w.copy(e.p); H.localToWorld(_we.w); _we.l.subVectors(tgt, _we.w).applyQuaternion(_we.hq).normalize(); }
+      else _we.l.copy(e.n).lerp(_we.z, 0.6).normalize();
+      _we.l.lerp(e.n, 0.25).normalize(); _we.q.setFromUnitVectors(_we.z, _we.l);
+      const k2 = e.size * (1 + act * 0.25), bl = e.blink > 0 ? 0.08 : 1;
+      _we.s.set(k2, k2 * bl, k2); _we.m.compose(e.p, _we.q, _we.s);
+      M2.eyeInst.setMatrixAt(i, _we.m); M2.irisInst.setMatrixAt(i, _we.m);
+    });
+    M2.eyeInst.instanceMatrix.needsUpdate = true; M2.irisInst.instanceMatrix.needsUpdate = true;
+    M2.eyeGlow.material.opacity = 0.3 + act * 0.6 + Math.sin(t * 2) * 0.05;
+  };
+  return apeFinish(M);
+}
+// The Listener (Don't Splash): a hairless, wet, white ape with no eyes at all and huge ears
+function makeListener() {
+  const wet = apeSkin(0xdde8ee, 0.22, MTEX.pale);
+  const mats = { fur: wet, skin: apeSkin(0xc4d0d6, 0.25, MTEX.pale), nail: apeNail(0x2a2a30), mouth: apeMouth() };
+  const M = makeApe({ type: 'listener', s: 1.38, w: 0.85, gaunt: 1, shag: 0, crest: 0, blind: true, ears: 0, la: 0.6, lb: 0.58, ar: [0.085, 0.065, 0.055, 0.062, 0.045], lr: [0.08, 0.065, 0.055, 0.048, 0.038], claw: 0.09, finger: 1.4, teeth: 14, fang: 1.25, jaw: 1.15 }, mats);
+  const J = M.j;
+  // the ears: thin membranes, far too big, that turn toward every sound
+  M.ears = [];
+  const earM = apeSkin(0xd8c4c4, 0.3, MTEX.pale); earM.side = THREE.DoubleSide; M.earM = earM;
+  for (const s of [-1, 1]) {
+    const e = mgrp(J.head, s * 0.11, 0.06, -0.02);
+    // half a cone, open to the front: a cupped ear, pointed at the top, with a few ridges in it
+    const g = new THREE.SphereGeometry(1, 16, 14, Math.PI, Math.PI);
+    { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i); p.setXYZ(i, x * 0.075 * (1 - Math.max(0, y) * 0.35) + Math.sin(y * 9) * 0.004, y * 0.14 * (y > 0 ? 1 + y * 0.18 : 1), z * 0.05); } g.computeVertexNormals(); }
+    madd(e, g, earM, 0, 0.12, 0, -0.12, s * 0.45, -s * 0.38);
+    M.ears.push(e);
+  }
+  // smooth skin where the eyes should be
+  madd(J.head, ellip(0.1, 0.03, 0.04, 12, 8), mats.fur, 0, 0.022, 0.148);
+  M.mats.push(earM);
+  apeGait(M, { lean0: 0.68, lean1: 1.0, act: 'scream', jawMax: 0.95 });
+  M.extra = (M2, a, dt, t) => { M2.ears.forEach((e, i) => { e.rotation.y = Math.sin(t * 2.3 + i * 2) * 0.35 + (a.look || 0) * 0.5; e.rotation.x = Math.sin(t * 1.7 + i) * 0.12; }); };
+  return apeFinish(M);
+}
 // ---------- boot, menu, VR session, main loop ----------
 function onLookChanged() {
   if (me) setColor(me, colorOf(save.col));

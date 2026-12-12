@@ -9,20 +9,20 @@ Open the link in the Meta Quest Browser and press **Play in VR**. It also plays 
 ## The game
 - **Monke Grove (spawn):** a treehouse with the computer (room code, name, color), a mirror, the server board and credits. The bunker door leads down to the lab. The green **Be the Monster** door on the west side leads to the Monster Lobby, and the blue pool house on the east side is **Don't Splash**.
 - **The Lab:** the power fails as soon as you arrive. Find 3 fuses in the dark, plug them into the generator, then ride the elevator out.
-- **Monsters:** every round three specimens are loose in the lab (the elevator tells you which). Each one has its own power:
-  - **The Stalker:** hunts by sight and sound. Shine your flashlight in its face to slow it down.
-  - **The Crawler:** hides in vents and lockers and bursts out when you get close.
-  - **The Shade:** a wraith of smoke. When it sees you it kills every light nearby, your flashlight too.
-  - **The Screecher:** rears up and shrieks. Anyone in earshot freezes for a few seconds.
+- **Monsters:** every round three specimens are loose in the lab (the elevator tells you which). They're all horror gorillas, each with its own look and power: they knuckle-walk when they prowl, gallop when they chase, rear up to grab, and roar, beat their chests or scream when they use their power.
+  - **The Stalker:** a starved, ashen gorilla with very long arms and needle teeth. Hunts by sight and sound. Shine your flashlight in its face to slow it down.
+  - **The Crawler:** a small, shaggy ape with six red eyes that scuttles low like a spider. Hides in vents and lockers and bursts out when you get close.
+  - **The Shade:** a black gorilla whose lower half is smoke, with a violet glow and slit eyes. When it sees you it kills every light nearby, your flashlight too.
+  - **The Screecher:** a red-brown ape with a huge jaw and a throat sac that glows when it screams. Rears up and shrieks. Anyone in earshot freezes for a few seconds.
   - **The Mimic:** looks like another monke, sometimes with a friend's name. It walks up to you, then shows its face.
-  - **Porcelain:** a cracked doll that can't move while anyone is looking at it. Look away and it comes for you.
-  - **The Weaver:** a giant spider that spins webs where you're about to walk. Get stuck and it comes running.
-  - **The Watcher:** slow, covered in eyes. When it looks, every monster in the lab learns where you are.
+  - **Porcelain:** a cracked china gorilla with a painted doll face. It can't move while anyone is looking at it. Look away and it comes for you.
+  - **The Weaver:** a gorilla's top half on a giant spider's body. Spins webs where you're about to walk. Get stuck and it comes running.
+  - **The Watcher:** a tall, slow, golden ape whose face is a cluster of eyes, with more on its chest and palms. When it looks, every monster in the lab learns where you are.
 - **VR:** move by pushing off with your hands. Fingers follow trigger, grip and thumb. X toggles the flashlight, Y leaves the lab, a match or the lobby. As a monster, X, A or B uses your power instead (Q or F on a computer, POWER on a phone).
 
 ## Be the Monster
 Go through the green door on the west side of the grove into the **Monster Lobby**.
-- **Pick your monster:** eight specimen tanks line the left wall. Press a tank's button; if you're picked as the monster, you become that one.
+- **Pick your monster:** eight specimen tanks line the left wall. Press a tank's button; if you're picked as the monster, you become that one. Your hands turn into its big clawed gorilla hands, and everyone else sees you as the full monster, arms following your real hands.
 - **Monster chance:** everyone starts with a random chance that grows while you play. When a match starts, the game picks the monster by those chances (higher chance, more likely). After you've been the monster, yours goes back to 0%. The big board by the lift shows everyone's chance.
 - **Vote for a map:** Backrooms (endless yellow rooms), Halls (a school at night), Caves (crystals and an old mine) or Facility (the lab with the power cut). Most votes wins; no votes picks one at random.
 - **Vote for a mode:**
@@ -47,7 +47,7 @@ Walk into the blue pool house on the east side of the grove. It's a horror obby 
 
 - **Waiting room:** stand on **NARROW**, **MIX** or **BIG** to vote for the course. The round starts when the 36-second clock runs out, or 5 seconds after everyone has voted.
 - **The course:** a flooded hall 48 m wide and 220 m long, in five rooms laid out fresh every round: a pillar hall, a broken walkway, sinking tiles, moving platforms, and a memory bridge where only one tile in each row of five is real (the safe path lights up every 14 seconds). Paths wind across each room, with extra platforms off to the side. Reach the EXIT within 7 minutes.
-- **The Listener:** blind, but the moment anyone touches the water (falling in, wading, a hand dipped in it in VR) it comes running straight at them, from anywhere in the hall. It keeps chasing while they're in the water, and for a few seconds after their last splash, then searches where it last heard them. One Listener hunts groups of up to 3, two hunt bigger groups. The screen goes red when it's close enough to grab you, even mid-jump over its head.
+- **The Listener:** a tall, hairless, wet white ape with no eyes and huge ears. Blind, but the moment anyone touches the water (falling in, wading, a hand dipped in it in VR) it comes running straight at them, from anywhere in the hall. It keeps chasing while they're in the water, and for a few seconds after their last splash, then searches where it last heard them. One Listener hunts groups of up to 3, two hunt bigger groups. The screen goes red when it's close enough to grab you, even mid-jump over its head.
 - **Death room:** caught players watch a big screen that shows what a living player sees, switching to the next player every 30 seconds. The waiting room has the same screen. Everyone goes back to the waiting room when the round ends.
 
 ## Graphics
