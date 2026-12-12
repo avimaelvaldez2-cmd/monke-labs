@@ -3077,12 +3077,16 @@ function updMonVis(a, i, dt, t) {
   const hidden = type === 'crawler' && st === 0;
   if (type === 'crawler' && v.st === 0 && st === 1) burstFx(hide, v.pos);
   const growl = () => monsterNoise(ROAR_OF[type] || 'roar', _v1.set(v.pos.x, T.hY, v.pos.z), 1);
-  if (st === 1 && v.st !== 1 && type !== 'porcelain' && type !== 'crawler') growl();
+  if (st === 1 && v.st !== 1 && type !== 'porcelain' && type !== 'crawler') { growl(); if (type !== 'mimic') { v.beatT = 1.2; v.beatN = 0; } }   // it saw you: it rears up and beats its chest
   if (a[7] && type !== 'porcelain') growl();
   v.st = st;
   if (hidden) { hideMonVis(v); return; }
   const dMe = Math.hypot(head.x - v.pos.x, head.z - v.pos.z);
   v.actT = Math.max(0, v.actT - dt);
+  if (v.beatT > 0) {
+    v.beatT -= dt; const n = Math.floor((1.2 - v.beatT) / 0.24);
+    if (n > (v.beatN | 0) && n <= 4) { v.beatN = n; sfx('hit', _v1.set(v.pos.x, T.hY - 0.5, v.pos.z), 0.55); }
+  }
   if (M.isPM) {
     // the Mimic: a monke walking like a monke, until it isn't
     const revealed = st >= 1;
@@ -3102,6 +3106,7 @@ function updMonVis(a, i, dt, t) {
     A.look = Math.sin(t * 0.4 + i) * (st === 0 ? 0.6 : 0.1);
     A.act = type === 'screecher' ? (st === 3 ? 1 : v.actT > 0 ? v.actT : 0) : type === 'watcher' ? Math.max(p1 ? 0.8 : 0, v.actT) : clamp(v.actT, 0, 1);
     A.pose = v.pose; A.frozenPose = type === 'porcelain'; A.target = type === 'watcher' && (st === 1 || v.actT > 0) ? head : null;
+    A.beat = v.beatT > 0 ? clamp(Math.min(v.beatT, 1.2 - v.beatT) / 0.2, 0, 1) : 0;
     if (type === 'porcelain') { if (!frozenView || M.pose < 0) animPorcelain(M, A, dt, t); }
     else monAnim(M, A, dt, t);
   }
@@ -6933,6 +6938,8 @@ function animApe(M, a, dt, t) {
   // posture: hunched at rest, low when it runs, up on its legs to grab or to use its power
   let lean = lerp(G.lean0, G.lean1, sp) * (1 - r * 0.45) + (a.lean || 0);
   lean = lerp(lean, G.actLean, act);
+  const beat = clamp(a.beat || 0, 0, 1);  // stands up and beats its chest (when it spots you)
+  if (beat) lean = lerp(lean, 0.08, beat);
   const tank = a.tank ? 1 : 0;            // floating in a specimen tank: upright and limp, head hanging
   if (tank) lean = G.mode === 'crawl' ? 0.9 : 0.12;
   J.spine.rotation.set(lean + br * 0.025, Math.sin(ph) * 0.1 * walk, Math.sin(ph * 2) * 0.03 * walk);
@@ -6950,8 +6957,8 @@ function animApe(M, a, dt, t) {
   // head: looks ahead whatever the body does
   const tw = a.twitch > 0 ? Math.sin(t * 55) * 0.22 * a.twitch : 0, scream = G.act === 'scream' ? act : 0;
   J.neck.rotation.x = -lean * 0.5 + G.headTilt * 0.4;
-  J.head.rotation.set(-lean * 0.3 + G.headTilt * 0.6 - scream * 0.55 - (G.act === 'beat' ? act * 0.25 : 0) + br * 0.03 + tank * 0.45, (a.look || 0) + tw * 0.5, Math.sin(t * 0.6 + M.seed) * 0.12 + tw);
-  J.jaw.rotation.x = 0.05 + clamp(Math.max(a.jaw || 0, act * 0.9), 0, 1) * G.jawMax;
+  J.head.rotation.set(-lean * 0.3 + G.headTilt * 0.6 - scream * 0.55 - (G.act === 'beat' ? act * 0.25 : 0) - beat * 0.35 + br * 0.03 + tank * 0.45, (a.look || 0) + tw * 0.5, Math.sin(t * 0.6 + M.seed) * 0.12 + tw);
+  J.jaw.rotation.x = 0.05 + clamp(Math.max(a.jaw || 0, act * 0.9, beat), 0, 1) * G.jawMax;
   // arms: knuckle-walking (the hand plants ahead and slides back as the body goes over it), grabbing, or its power
   M.root.updateMatrixWorld(true);
   const strideW = clamp(((a.speed || 0) * Math.PI) / (1.6 + 1.9 * (a.speed || 0)) / 2, 0, 0.75) / (M.S || 1);
@@ -6973,6 +6980,7 @@ function animApe(M, a, dt, t) {
       }
       T.lerp(P, act);
     }
+    if (beat > 0) T.lerp(_am.p.set(s * 0.11, G.chestY, G.chestZ + 0.07 + Math.max(0, Math.sin(t * 13 + (s > 0 ? 0 : Math.PI))) * 0.15), beat);
     T.applyMatrix4(J.base.matrixWorld);
     _am.pole.set(s * 0.75, -0.15, -0.65).transformDirection(J.base.matrixWorld);
     solveArm(A, T, _am.pole);
@@ -7022,7 +7030,7 @@ function makeShade() {
   // a red glow deep in its mouth when it opens
   const mouthM = new THREE.MeshBasicMaterial({ color: 0xd0142e, transparent: true, opacity: 0, toneMapped: false, fog: false });
   M.mouthM = mouthM; M.mouthG = madd(J.head, ellip(0.05, 0.018, 0.05, 10, 6), mouthM, 0, -0.09, 0.12); M.mouthG.userData.keep = true;
-  apeGait(M, { mode: 'float', hipY: 0.82, lean0: 0.3, lean1: 0.62, vmax: 4, act: 'spread', actLean: -0.05, knuckle: 0.1, handZ: 0.55, jawMax: 0.85 });
+  apeGait(M, { mode: 'float', hipY: 0.82, lean0: 0.3, lean1: 0.62, vmax: 4, act: 'spread', actLean: -0.05, knuckle: 0.1, handZ: 0.55, jawMax: 0.85, chestY: 1.32 });
   M.extra = (M2, a, dt, t, act) => {
     M2.wisps.forEach((w, i) => { w.rotation.x = Math.sin(t * 2.2 + i * 1.3) * 0.25 - clamp((a.speed || 0) / 4, 0, 1) * 0.6; w.rotation.z = Math.cos(t * 1.7 + i) * 0.2; });
     const scr = Math.max((a.jaw || 0) - 0.5, 0) * 2 + act; M2.mouthM.opacity = clamp(scr, 0, 1);

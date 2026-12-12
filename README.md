@@ -9,7 +9,7 @@ Open the link in the Meta Quest Browser and press **Play in VR**. It also plays 
 ## The game
 - **Monke Grove (spawn):** a treehouse with the computer (room code, name, color), a mirror, the server board and credits. The bunker door leads down to the lab. The green **Be the Monster** door on the west side leads to the Monster Lobby, and the blue pool house on the east side is **Don't Splash**.
 - **The Lab:** the power fails as soon as you arrive. Find 3 fuses in the dark, plug them into the generator, then ride the elevator out.
-- **Monsters:** every round three specimens are loose in the lab (the elevator tells you which). They're all horror gorillas, each with its own look and power: they knuckle-walk when they prowl, gallop when they chase, rear up to grab, and roar, beat their chests or scream when they use their power.
+- **Monsters:** every round three specimens are loose in the lab (the elevator tells you which). They're all horror gorillas, each with its own look and power: they knuckle-walk when they prowl, stand up and beat their chests when they spot you, gallop when they chase and rear up to grab, and each has its own move when it uses its power.
   - **The Stalker:** a starved, ashen gorilla with very long arms and needle teeth. Hunts by sight and sound. Shine your flashlight in its face to slow it down.
   - **The Crawler:** a small, shaggy ape with six red eyes that scuttles low like a spider. Hides in vents and lockers and bursts out when you get close.
   - **The Shade:** a black gorilla whose lower half is smoke, with a violet glow and slit eyes. When it sees you it kills every light nearby, your flashlight too.
