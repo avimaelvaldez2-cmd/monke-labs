@@ -122,7 +122,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
   <p><b>Phone:</b> left thumb moves, drag to look, buttons to jump, use and light.</p>
   <p><b>The Lab:</b> go through the bunker door at spawn. Find <b>3 fuses</b>, plug them into the generator, then ride the elevator out. Monsters hunt you in the dark. If one touches you, you're caught.</p>
   <p><b>Be the Monster:</b> go through the green door on the west side of the grove into the Monster Lobby. Press a tank button to pick your monster, vote for a map (Backrooms, Halls, Caves, Facility) and a mode (Classic, Two Monsters, Infection, Shapeshifter), then press <b>START</b>. Everyone has a <b>monster chance</b> that grows while you play; the game picks the monster by those chances, and yours goes back to 0% after you've been the monster. Monkes win by staying alive until the timer runs out. Monsters catch monkes with their claws and use their power with <b>Q</b> or <b>F</b> on a computer, <b>A/B</b> in VR, <b>POWER</b> on a phone. If you're caught, watch the rest on the <b>monster cam</b> in the lobby.</p>
-  <p><b>Don't Splash:</b> go into the blue pool house on the east side of the grove. In the waiting room, stand on <b>NARROW</b>, <b>MIX</b> or <b>BIG</b> to vote for the course; the round starts when the 36-second clock runs out. Cross five flooded rooms (pillars, a broken walkway, sinking tiles, moving platforms and a memory bridge whose safe tiles light up) and reach the EXIT without touching the water. The Listener is blind: every splash tells it where you are, so if you fall in, freeze. If it catches you, you watch the others from the death room's big screen.</p>
+  <p><b>Don't Splash:</b> go into the blue pool house on the east side of the grove. In the waiting room, stand on <b>NARROW</b>, <b>MIX</b> or <b>BIG</b> to vote for the course; the round starts when the 36-second clock runs out. Cross a huge, white-tiled flooded hall of five rooms (pillars, a broken walkway, sinking tiles, moving platforms and a memory bridge whose safe tiles light up) and reach the EXIT without touching the water. The Listener is blind, but the moment anyone touches the water it comes running straight at them, so if you fall in, get out fast and move away. If it catches you, you watch the others from the death room's big screen.</p>
   <p>Change your <b>name, color and room</b> at the computer in the treehouse.</p>
   <p><b>Playing with friends:</b> send them the website link (the menu's <b>Copy link</b> button). Everyone starts in room PUBLIC; for your own room, everyone types the same code at the computer. You'll see a message when a friend joins.</p>
   <button class="big close disp" id="howClose">GOT IT</button>
@@ -5656,18 +5656,20 @@ function matchRoomChanged() {
 // The Listener is blind and hunts by sound: every splash tells it where you are. In the waiting room, stand on NARROW,
 // MIX or BIG to vote; the round starts when the 36-second clock runs out (5 seconds once everyone has voted). Caught
 // players go to the death room, whose big screen shows what the living see, switching player every 30 seconds.
-const DS_WAIT = 36, DS_FAST = 5, DS_LEN = 300, DS_END = 7, DS_GRACE = 6, DS_SWITCH = 30;
+const DS_WAIT = 36, DS_FAST = 5, DS_LEN = 420, DS_END = 7, DS_GRACE = 6, DS_SWITCH = 30;
 const DSV = [{ name: 'NARROW', col: '#ff8a3a', blurb: 'Thin ledges and short hops' }, { name: 'MIX', col: '#b47aff', blurb: 'Some rooms narrow, some big' }, { name: 'BIG', col: '#3ac8ff', blurb: 'Wide pads, longer jumps' }];
+// the hall is 48 m wide; five 44 m rooms run from the start deck (z 20..28) to the exit deck (z -200..-210)
+const DS_W = 24, DS_OPEN = 10, DS_Z1 = 20, DS_Z0 = -200;
 const DS_ROOMS = [
-  { z1: 17, z0: 1, kind: 'pillar', name: 'PILLAR HALL' }, { z1: 1, z0: -15, kind: 'walk', name: 'BROKEN WALKWAY' },
-  { z1: -15, z0: -31, kind: 'sink', name: 'SINKING TILES' }, { z1: -31, z0: -47, kind: 'move', name: 'MOVING PLATFORMS' },
-  { z1: -47, z0: -63, kind: 'mem', name: 'MEMORY BRIDGE' }];
-// size classes: pads (w across, l along, g gaps, s sideways wander), walkway planks, memory tiles
+  { z1: 20, z0: -24, kind: 'pillar', name: 'PILLAR HALL' }, { z1: -24, z0: -68, kind: 'walk', name: 'BROKEN WALKWAY' },
+  { z1: -68, z0: -112, kind: 'sink', name: 'SINKING TILES' }, { z1: -112, z0: -156, kind: 'move', name: 'MOVING PLATFORMS' },
+  { z1: -156, z0: -200, kind: 'mem', name: 'MEMORY BRIDGE' }];
+// size classes: pads (w across, l along, g gaps), walkway planks, memory tiles (tile, column pitch, gap between rows)
 const DSZ = [
-  { w: [0.42, 0.66], l: [0.75, 1.0], g: [0.8, 1.15], s: 1.0, ww: [0.3, 0.42], wl: [2.0, 2.7], wg: [0.8, 1.1], tile: 1.0, col: 1.8 },
+  { w: [0.45, 0.7], l: [0.75, 1.05], g: [0.8, 1.15], ww: [0.32, 0.45], wl: [2.0, 2.8], wg: [0.8, 1.1], tile: 1.15, col: 2.35, row: 1.25 },
   null,
-  { w: [1.7, 2.2], l: [1.7, 2.15], g: [1.35, 1.8], s: 1.6, ww: [1.4, 1.85], wl: [2.8, 3.5], wg: [1.15, 1.55], tile: 1.85, col: 2.25 }];
-const WATER_Y = -0.3, POOL_Y = -0.75, DS_EXITZ = -67.6;
+  { w: [1.7, 2.3], l: [1.7, 2.2], g: [1.35, 1.8], ww: [1.4, 1.9], wl: [2.8, 3.6], wg: [1.15, 1.55], tile: 2.0, col: 3.1, row: 1.5 }];
+const WATER_Y = -0.3, POOL_Y = -0.75, DS_EXITZ = -207.4;
 const DS = {
   ox: 2200, ready: false, loading: null, marks: null, grp: null,
   isHost: false, hostGs: null, sim: { mons: [] }, gs: null, gsT: 0, hostSeen: null, hearSeen: {}, splSeen: {},
@@ -5675,13 +5677,13 @@ const DS = {
   spl: [0, 0, 0, 0], wasIn: false, splT: 0, handIn: [false, false], handT: [0, 0], tile: -1,
   plats: [], cols: [], colFree: [], builtN: -1, clock: 0, mat: null, memBase: 0,
   water: null, wu: null, ripI: 0,
-  mons: [], board: null, boardT: 0, door: { pos: null, ry: 0, panels: [], open: 0 }, pads: [], dangerT: 0,
+  mons: [], board: null, boardT: 0, door: { pos: null, ry: 0, panels: [], open: 0 }, pads: [], dangerT: 0, landX: [], pillars: [], stat: null,
   spec: { rt: null, cam: null, overs: [], who: '', whoName: '', switchT: 0, frameT: 0, alive: 0, overT: 0, vis: [] },
 };
 const dsMe = () => net.myId || 'me';
-const dsRoomOf = (z) => (z > 1 ? 0 : z > -15 ? 1 : z > -31 ? 2 : z > -47 ? 3 : 4);
-const dsInWaiting = () => Math.abs(head.x - DS.ox) < 7 && head.z > 25 && head.z < 39;
-const dsInBasin = (x, z) => Math.abs(x - DS.ox) < 4.95 && z < 17 && z > -63;
+const dsRoomOf = (z) => { for (let i = 0; i < 4; i++) if (z > DS_ROOMS[i].z0) return i; return 4; };
+const dsInWaiting = () => Math.abs(head.x - DS.ox) < 12 && head.z > 34 && head.z < 52;
+const dsInBasin = (x, z) => Math.abs(x - DS.ox) < DS_W - 0.05 && z < DS_Z1 && z > DS_Z0;
 const _dsM = new THREE.Matrix4(), _dsF = new THREE.Frustum(), _dsV = new V3();
 
 // ---------- loading the Poolrooms (the first time someone walks into the pool house) ----------
@@ -5690,6 +5692,7 @@ function dsEnsure() {
   if (!DS.loading) DS.loading = loadMap('pool').then((map) => {
     map.grp.visible = !!(P.zone && P.zone.key === 'pool'); buildHalos(map);
     DS.marks = map.marks; DS.ox = (map.hdr && map.hdr.ox) || 2200;
+    DS.pillars = (map.marks.pillar || []).map((m) => [m[0] - DS.ox, m[2], m[4] || 0.7]);
     DS.grp = new THREE.Group(); map.grp.add(DS.grp);
     dsBuildWater(); dsBuildRoom(); dsBuildSpec(); DS.ready = true;
   }).catch((e) => { DS.loading = null; throw e; });
@@ -5769,20 +5772,20 @@ function dsBuildWater() {
           rip += r.w * (exp(-pow((d - f) * 7.0, 2.0)) + 0.6 * exp(-pow((d - f * 0.6) * 9.0, 2.0))) * (1.0 - age / 2.6); } }
         vec3 v = normalize(cameraPosition - vW);
         float fr = pow(1.0 - abs(v.y), 3.0);
-        vec3 c = mix(vec3(0.01, 0.2, 0.3), vec3(0.08, 0.48, 0.6), 0.5 + 0.2 * w);
+        vec3 c = mix(vec3(0.03, 0.36, 0.46), vec3(0.2, 0.72, 0.8), 0.5 + 0.2 * w);
         float cl = abs(sin(p.x * 2.6 + sin(p.y * 1.9 + uT * 0.8) * 1.6 + uT * 0.55)) * abs(sin(p.y * 3.1 + sin(p.x * 1.5 - uT * 0.7) * 1.6 - uT * 0.45));
         float sp = pow(max(0.0, sin(p.x * 7.0 + uT * 1.9 + w) * sin(p.y * 6.3 - uT * 1.4)), 10.0);
         c += vec3(0.55, 0.9, 1.0) * (pow(1.0 - cl, 14.0) * 0.45 + sp * 0.25) + vec3(0.8, 0.95, 1.0) * rip * 0.9;
-        c = mix(c, vec3(0.5, 0.74, 0.8), fr * 0.35);
-        float a = clamp(0.64 + fr * 0.22 + rip * 0.25, 0.0, 0.94);
+        c = mix(c, vec3(0.82, 0.94, 0.97), fr * 0.4);
+        float a = clamp(0.5 + fr * 0.32 + rip * 0.25, 0.0, 0.94);
         float fd = length(vW - cameraPosition); c = mix(c, uFog, 1.0 - exp(-uFogDen * uFogDen * fd * fd));
         gl_FragColor = vec4(c, a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
   });
-  const geo = new THREE.PlaneGeometry(9.96, 80, 1, 1); geo.rotateX(-Math.PI / 2);
-  DS.water = new THREE.Mesh(geo, mat); DS.water.position.set(DS.ox, WATER_Y, -23); DS.water.renderOrder = 2; DS.grp.add(DS.water);
+  const geo = new THREE.PlaneGeometry(DS_W * 2 - 0.04, DS_Z1 - DS_Z0, 1, 1); geo.rotateX(-Math.PI / 2);
+  DS.water = new THREE.Mesh(geo, mat); DS.water.position.set(DS.ox, WATER_Y, (DS_Z1 + DS_Z0) / 2); DS.water.renderOrder = 2; DS.grp.add(DS.water);
 }
 function dsRipple(x, z, k) { const r = DS.wu.uRip.value[DS.ripI++ % 10]; r.set(x, z, DS.wu.uT.value, k); }
 function dsSplashFx(x, z, loud) {
@@ -5817,8 +5820,8 @@ function dsRemoteSplashes(g) {
 // ---------- the course: platforms laid down fresh for every round ----------
 function dsTileTex() {
   const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'), R = mulberry(5);
-  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { const v = 238 + Math.floor(R() * 12); g.fillStyle = `rgb(${v - 6},${v},${v})`; g.fillRect(i * 64, j * 64, 64, 64); }
-  g.fillStyle = '#b8c8ce'; for (let k = 0; k <= 4; k++) { g.fillRect(k * 64 - 2, 0, 4, 256); g.fillRect(0, k * 64 - 2, 256, 4); }
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { const v = 246 + Math.floor(R() * 9); g.fillStyle = `rgb(${v - 3},${v},${v})`; g.fillRect(i * 64, j * 64, 64, 64); }
+  g.fillStyle = '#cad8dc'; for (let k = 0; k <= 4; k++) { g.fillRect(k * 64 - 2, 0, 4, 256); g.fillRect(0, k * 64 - 2, 256, 4); }
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 function dsBoxGeo(w, h, l) {
@@ -5826,68 +5829,150 @@ function dsBoxGeo(w, h, l) {
   for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) { const i = f * 4 + k; uv.setXY(i, uv.getX(i) * dims[f][0], uv.getY(i) * dims[f][1]); }
   return g;
 }
+// every platform that never moves goes into one mesh: one draw call for most of the course
+function dsMerge(geos) {
+  let nv = 0, ni = 0; for (const g of geos) { nv += g.attributes.position.count; ni += g.index.count; }
+  const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), idx = new Uint32Array(ni);
+  let ov = 0, oi = 0;
+  for (const g of geos) {
+    pos.set(g.attributes.position.array, ov * 3); nor.set(g.attributes.normal.array, ov * 3); uv.set(g.attributes.uv.array, ov * 2);
+    const gi = g.index.array; for (let k = 0; k < gi.length; k++) idx[oi + k] = gi[k] + ov;
+    ov += g.attributes.position.count; oi += gi.length; g.dispose();
+  }
+  const m = new THREE.BufferGeometry();
+  m.setAttribute('position', new THREE.BufferAttribute(pos, 3)); m.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); m.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  m.setIndex(new THREE.BufferAttribute(idx, 1)); m.computeBoundingSphere(); return m;
+}
 function dsCol() { const c = DS.colFree.pop() || colAdd({ t: 0, min: [0, 0, 0], max: [0, 0, 0], s: 'tile' }, true); c.active = true; DS.cols.push(c); return c; }
 function dsClearCourse() {
-  for (const p of DS.plats) { DS.grp.remove(p.mesh); p.mesh.geometry.dispose(); if (p.glow) { DS.grp.remove(p.glow); p.glow.material.dispose(); } }
+  for (const p of DS.plats) { if (p.mesh) { DS.grp.remove(p.mesh); p.mesh.geometry.dispose(); } if (p.glow) { DS.grp.remove(p.glow); p.glow.geometry.dispose(); p.glow.material.dispose(); } }
+  if (DS.stat) { DS.grp.remove(DS.stat); DS.stat.geometry.dispose(); DS.stat = null; }
   for (const c of DS.cols) { c.active = false; c.dsIdx = undefined; DS.colFree.push(c); }
   DS.plats.length = 0; DS.cols.length = 0;
 }
-function dsPath(R, zA, zB, wR, lR, gR, S, edgeX = 1.0) {
-  const D = zA - zB, l = lerp(lR[0], lR[1], R()), gm = (gR[0] + gR[1]) / 2;
-  const k = Math.max(1, Math.round((D - gm) / (l + gm))), gap = (D - k * l) / (k + 1), out = [];
-  let z = zA, x = 0;
-  for (let i = 0; i < k; i++) {
-    const w = lerp(wR[0], wR[1], R()), lim = 3.9 - w / 2;
-    x = clamp(x + (R() * 2 - 1) * S, -lim, lim); if (i === 0 || i === k - 1) x = clamp(x, -edgeX, edgeX);
-    z -= gap; out.push({ x, z: z - l / 2, w, l }); z -= l;
+// is this spot inside the hall, clear of the pillars and of the platforms already there?
+function dsFree(x, z, w, l, pads) {
+  if (Math.abs(x) + w / 2 > DS_W - 0.8) return false;
+  for (const p of DS.pillars) if (Math.abs(x - p[0]) < w / 2 + p[2] + 0.9 && Math.abs(z - p[1]) < l / 2 + p[2] + 0.9) return false;
+  if (pads) for (const q of pads) if (Math.abs(x - q.x) < (w + q.w) / 2 + 0.45 && Math.abs(z - q.z) < (l + q.l) / 2 + 0.45) return false;
+  return true;
+}
+// a path that wanders across the room from a (the edge you stand on) to b (the edge of the next landing)
+function dsWalkPath(R, a, b, P, wander, plank) {
+  const out = []; let x = a.x, z = a.z, half = 0, th = (R() * 2 - 1) * 0.6;
+  for (let guard = 0; guard < 400 && out.length < 90; guard++) {
+    const dx = b.x - x, dz = b.z - z, dist = Math.hypot(dx, dz) - half;
+    if (dist <= P.g[1]) break;                                   // one jump from the next landing
+    const want = Math.atan2(dx, -dz);
+    th += (R() * 2 - 1) * wander; th += (want - th) * (0.2 + 0.7 * clamp(1 - dist / 24, 0, 1)); th = clamp(th, -1.25, 1.25);
+    const sx = Math.abs(Math.sin(th)), cz = Math.abs(Math.cos(th));
+    let w, l;
+    if (plank) { const lo = lerp(P.wl[0], P.wl[1], R()), tn = lerp(P.ww[0], P.ww[1], R()); if (sx > 0.62) { w = lo; l = tn; } else { w = tn; l = lo; } }
+    else { w = lerp(P.w[0], P.w[1], R()); l = lerp(P.l[0], P.l[1], R()); }
+    const gr = plank ? P.wg : P.g, ext = sx * w + cz * l, g = lerp(gr[0], gr[1], R());
+    let reach = g + ext;                                         // from our edge to the far edge of the next platform
+    if (dist < reach + gr[0]) reach = (dist + ext) / 2;          // the last one: split what's left into two equal jumps
+    const c = half + reach - ext / 2, nx = clamp(x + Math.sin(th) * c, -DS_W + 1 + w / 2, DS_W - 1 - w / 2), nz = z - Math.cos(th) * c;
+    if (!dsFree(nx, nz, w, l, out.length > 1 ? out.slice(0, -1) : null)) { th += (R() < 0.5 ? -1 : 1) * 0.9; continue; }
+    out.push({ x: nx, z: nz, w, l, th }); x = nx; z = nz; half = ext / 2;
   }
   return out;
 }
+// no jump along the path may be longer than the size class allows: where one is, add platforms in between
+const dsGap = (a, b) => Math.hypot(Math.max(0, Math.abs(a.x - b.x) - (a.w + b.w) / 2), Math.max(0, Math.abs(a.z - b.z) - (a.l + b.l) / 2));
+function dsFill(R, path, from, to, P) {
+  let chain = [from].concat(path, [to]);
+  for (let pass = 0; pass < 4; pass++) {
+    const out = [chain[0]]; let added = 0;
+    for (let k = 1; k < chain.length; k++) {
+      const p = chain[k - 1], q = chain[k], gp = dsGap(p, q);
+      if (gp > P.g[1]) {
+        const w = (P.w[0] + P.w[1]) / 2, l = (P.l[0] + P.l[1]) / 2, n = Math.ceil((gp - P.g[1]) / (P.g[1] * 0.8 + (w + l) / 2));
+        const dx = q.x - p.x, dz = q.z - p.z, dl = Math.hypot(dx, dz) || 1, px = -dz / dl, pz = dx / dl;
+        for (let i = 1; i <= n; i++) {
+          const t = i / (n + 1); let x = p.x + dx * t, z = p.z + dz * t;
+          for (const o of [0, 1.3, -1.3, 2.6, -2.6]) if (dsFree(x + px * o, z + pz * o, w, l, null)) { x += px * o; z += pz * o; break; }
+          out.push({ x: clamp(x, -DS_W + 1 + w / 2, DS_W - 1 - w / 2), z, w, l, th: Math.atan2(dx, -dz) }); added++;
+        }
+      }
+      out.push(q);
+    }
+    chain = out; if (!added) break;
+  }
+  return chain.slice(1, -1);
+}
+// extra platforms off to the side of the path: other ways across, and dead ends
+function dsDecoys(R, path, P, k) {
+  const out = [];
+  for (let i = 1; i < path.length - 1; i++) {
+    if (R() > k) continue;
+    // sideways from the path, one normal jump away (sizes measured across the path's heading)
+    const p = path[i], side = R() < 0.5 ? -1 : 1, cx = Math.abs(Math.cos(p.th)), sz = Math.abs(Math.sin(p.th));
+    const w = p.w * (0.8 + R() * 0.4), l = p.l * (0.8 + R() * 0.4), off = lerp(P.g[0], P.g[1], R()) + (cx * p.w + sz * p.l + cx * w + sz * l) / 2;
+    const nx = p.x + Math.cos(p.th) * off * side, nz = p.z + Math.sin(p.th) * off * side + (R() - 0.5) * 0.8;
+    if (dsFree(nx, nz, w, l, path.concat(out))) out.push({ x: nx, z: nz, w, l, th: p.th });
+  }
+  return out;
+}
+// the memory bridge: five tiles a row, only one of them real; the safe path lights up every 14 seconds
+function dsMemory(R, a, b, Z, ri, add) {
+  const span = a.z - b.z, rows = Math.max(4, Math.floor((span - Z.row) / (Z.tile + Z.row))), gap = (span - rows * Z.tile) / (rows + 1);
+  const lim = DS_W - 1.5 - 2 * Z.col - Z.tile / 2, cx = clamp(a.x, -lim, lim);
+  let real = 2 + Math.round(clamp((a.x - cx) / Z.col, -2, 2));
+  for (let r = 0; r < rows; r++) {
+    if (r) real = clamp(real + Math.floor(R() * 3) - 1, 0, 4);
+    const z = a.z - gap * (r + 1) - Z.tile * r - Z.tile / 2;
+    for (let cI = 0; cI < 5; cI++) {
+      const p = add(cx + (cI - 2) * Z.col, z, Z.tile, Z.tile, 0.2, 'mem', { room: ri, fake: cI !== real, row: r });
+      if (p.fake) continue;
+      const gm = new THREE.Mesh(new THREE.PlaneGeometry(Z.tile * 0.92, Z.tile * 0.92), new THREE.MeshBasicMaterial({ color: 0x6aff9a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+      gm.rotation.x = -Math.PI / 2; gm.position.set(DS.ox + p.x, 0.012, z); DS.grp.add(gm); p.glow = gm;
+    }
+  }
+  DS.memRows = rows;
+}
+const P_W = (Z) => [Z.ww[1], Z.ww[1] * 2.2];            // filler planks: short ones
 function dsBuildCourse(n, v) {
   dsClearCourse(); DS.builtN = n;
   if (!DS.mat) {
     // the pool is bright everywhere: the tiles glow a little so they read as white tile, not concrete
-    const tx = dsTileTex(); DS.mat = dynMat({ map: tx, emissiveMap: tx, emissive: 0xdfeef0, emissiveIntensity: 0.42, color: 0xffffff, roughness: 0.3, metalness: 0 });
-    DYN_OBJS.push({ mats: [DS.mat], pos: new V3(DS.ox, 0.6, -23) }); lightStatics();
+    const tx = dsTileTex(); DS.mat = dynMat({ map: tx, emissiveMap: tx, emissive: 0xe6f2f4, emissiveIntensity: 0.5, color: 0xffffff, roughness: 0.3, metalness: 0 });
+    DYN_OBJS.push({ mats: [DS.mat], pos: new V3(DS.ox, 0.6, -90) }); lightStatics();
   }
-  const R = mulberry(9001 + n * 7919), first = R() < 0.5 ? 0 : 2;
+  const R = mulberry(9001 + n * 7919), first = R() < 0.5 ? 0 : 2, stat = [];
+  DS.landX = [0, 1, 2, 3].map(() => Math.round((R() * 2 - 1) * 65) / 10);
+  const add = (x, z, w, l, h, kind, extra) => {
+    const p = Object.assign({ mesh: null, x, z, w, l, h, y: 0, kind, room: 0, idx: DS.plats.length, col: null, dep: 0, on: 0, off: 9 }, extra || {});
+    if (kind === 'sink' || kind === 'move') { p.mesh = new THREE.Mesh(dsBoxGeo(w, h, l), DS.mat); DS.grp.add(p.mesh); }
+    else stat.push(dsBoxGeo(w, h, l).translate(DS.ox + x, -h / 2, z));
+    if (!p.fake) { p.col = dsCol(); p.col.dsIdx = p.idx; }
+    DS.plats.push(p); dsPlace(p); return p;
+  };
+  // the dry landings in the doorways between rooms (somewhere different every round)
+  DS.landX.forEach((lx, i) => add(lx, DS_ROOMS[i].z0, 2.6, 3.4, 0.3, 'still', { room: i, land: true }));
   DS_ROOMS.forEach((room, ri) => {
     const sc = v === 1 ? (ri % 2 ? 2 - first : first) : v, Z = DSZ[sc];
-    const zA = room.z1 - (ri ? 1.0 : 0), zB = room.z0 + (ri === 4 ? 0 : 1.0);
-    const add = (x, z, w, l, h, kind, extra) => {
-      const mesh = new THREE.Mesh(dsBoxGeo(w, h, l), DS.mat); mesh.position.set(DS.ox + x, -h / 2, z); DS.grp.add(mesh);
-      const p = Object.assign({ mesh, x, z, w, l, h, y: 0, kind, room: ri, idx: DS.plats.length, col: null, dep: 0, on: 0, off: 9 }, extra || {});
-      if (!p.fake) { p.col = dsCol(); p.col.dsIdx = p.idx; }
-      DS.plats.push(p); dsPlace(p); return p;
-    };
-    if (room.kind === 'mem') {
-      const t = Z.tile, rows = Math.max(3, Math.floor((zA - zB - 1.3) / (t + 1.3))), gap = (zA - zB - rows * t) / (rows + 1);
-      let real = Math.floor(R() * 3);
-      for (let r = 0; r < rows; r++) {
-        if (r) real = clamp(real + Math.floor(R() * 3) - 1, 0, 2);
-        const z = zA - gap * (r + 1) - t * r - t / 2;
-        for (let cI = 0; cI < 3; cI++) {
-          const p = add((cI - 1) * Z.col, z, t, t, 0.2, 'mem', { fake: cI !== real, row: r });
-          const gm = new THREE.Mesh(new THREE.PlaneGeometry(t * 0.92, t * 0.92), new THREE.MeshBasicMaterial({ color: 0x6aff9a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-          gm.rotation.x = -Math.PI / 2; gm.position.set(DS.ox + p.x, 0.012, z); DS.grp.add(gm); p.glow = gm;
-        }
-      }
-      DS.memRows = rows;
-      return;
-    }
-    const walk = room.kind === 'walk';
-    const pads = dsPath(R, zA, zB, walk ? Z.ww : Z.w, walk ? Z.wl : Z.l, walk ? Z.wg : Z.g, walk ? 0.35 : Z.s);
-    pads.forEach((q, i) => {
-      if (room.kind === 'pillar') add(q.x, q.z, q.w, q.l, -POOL_Y + 0.02, 'still');
-      else if (room.kind === 'move' && i > 0 && i < pads.length - 1) {
-        const lim = 3.9 - q.w / 2, A = lim * (0.55 + R() * 0.3);
-        add(0, q.z, q.w, q.l, 0.22, 'move', { mv: { A, P: 4.2 + R() * 2.8, ph: R() * TAU } });
-      } else add(q.x, q.z, q.w, q.l, 0.22, room.kind === 'sink' ? 'sink' : 'still');
+    const a = ri ? { x: DS.landX[ri - 1], z: room.z1 - 1.7 } : { x: Math.round((R() * 2 - 1) * 12), z: DS_Z1 };
+    const b = ri < 4 ? { x: DS.landX[ri], z: room.z0 + 1.7 } : { x: Math.round((R() * 2 - 1) * 12), z: DS_Z0 };
+    if (room.kind === 'mem') { dsMemory(R, a, b, Z, ri, add); return; }
+    const plank = room.kind === 'walk', raw = dsWalkPath(R, a, b, Z, room.kind === 'move' ? 0.18 : plank ? 0.42 : 0.5, plank);
+    const from = ri ? { x: DS.landX[ri - 1], z: room.z1, w: 2.6, l: 3.4 } : { x: 0, z: DS_Z1 + 4, w: DS_W * 2, l: 8 }, to = { x: DS.landX[ri], z: room.z0, w: 2.6, l: 3.4 };
+    const path = dsFill(R, raw, from, to, plank ? { w: P_W(Z), l: P_W(Z), g: Z.wg } : Z);
+    const extra = dsDecoys(R, path, Z, room.kind === 'move' ? 0 : room.kind === 'sink' ? 0.25 : 0.45);
+    path.concat(extra).forEach((q, i) => {
+      const ends = i === 0 || i === path.length - 1, pi = i < path.length ? i : -1;
+      if (room.kind === 'pillar') add(q.x, q.z, q.w, q.l, -POOL_Y + 0.02, 'still', { room: ri, pi });
+      else if (room.kind === 'move' && !ends) {
+        let lim = DS_W - 1.2 - q.w / 2 - Math.abs(q.x);
+        for (const pp of DS.pillars) if (Math.abs(q.z - pp[1]) < q.l / 2 + pp[2] + 0.3) lim = Math.min(lim, Math.abs(pp[0] - q.x) - pp[2] - q.w / 2 - 0.3);
+        add(q.x, q.z, q.w, q.l, 0.22, 'move', { room: ri, pi, x0: q.x, mv: { A: Math.max(0.8, Math.min(lim, 2.5 + R() * 2.2)), P: 4.2 + R() * 3, ph: R() * TAU } });
+      } else add(q.x, q.z, q.w, q.l, 0.22, room.kind === 'sink' ? 'sink' : 'still', { room: ri, pi });
     });
   });
+  if (stat.length) { DS.stat = new THREE.Mesh(dsMerge(stat), DS.mat); DS.grp.add(DS.stat); }
 }
 function dsPlace(p) {
-  p.mesh.position.set(DS.ox + p.x, p.y - p.h / 2, p.z);
+  if (p.mesh) p.mesh.position.set(DS.ox + p.x, p.y - p.h / 2, p.z);
   if (p.col) { const c = p.col; c.min[0] = DS.ox + p.x - p.w / 2; c.max[0] = DS.ox + p.x + p.w / 2; c.min[1] = p.y - p.h; c.max[1] = p.y; c.min[2] = p.z - p.l / 2; c.max[2] = p.z + p.l / 2; }
 }
 // who is standing on what (you, and everyone else from what they report)
@@ -5899,14 +5984,14 @@ function dsUpdCourse(dt, t, g) {
   const c = DS.clock, memT = c - DS_GRACE + 2;
   for (const p of DS.plats) {
     const ox = p.x, oy = p.y;
-    if (p.kind === 'move') p.x = p.mv.A * Math.sin(TAU * c / p.mv.P + p.mv.ph);
+    if (p.kind === 'move') p.x = p.x0 + p.mv.A * Math.sin(TAU * c / p.mv.P + p.mv.ph);
     else if (p.kind === 'sink') {
       if (busy.has(p.idx)) { p.on += dt; p.off = 0; if (p.on > 0.45) p.dep = Math.min(1, p.dep + dt / 1.2); }
       else { p.on = 0; p.off += dt; if (p.off > 1.6) p.dep = Math.max(0, p.dep - dt / 1.8); }
       p.y = -0.58 * p.dep;
-    } else if (p.kind === 'mem' && p.glow) {
+    } else if (p.glow) {
       // the safe path lights up row by row: as the round starts, then every 14 seconds
-      const ph = memT >= 0 ? memT % 14 : -1, row = ph >= 0 ? Math.floor(ph / 0.5) : -1, on = !p.fake && row === p.row && ph - row * 0.5 < 0.42;
+      const ph = memT >= 0 ? memT % 14 : -1, row = ph >= 0 ? Math.floor(ph / 0.45) : -1, on = row === p.row && ph - row * 0.45 < 0.38;
       p.glow.material.opacity += ((on ? 0.85 : 0) - p.glow.material.opacity) * Math.min(1, dt * 14);
       if (on && !p.lit) { p.lit = true; sfx('click', _dsV.set(DS.ox + p.x, 0.2, p.z), 0.5); } else if (!on) p.lit = false;
     }
@@ -5941,27 +6026,27 @@ function dsBuildRoom() {
   // the vote pads: stand on one to vote
   (M.vpad || []).forEach((v) => {
     const k = v[4] | 0, c = new THREE.Color(DSV[k].col);
-    const glow = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.2), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.25, depthWrite: false, toneMapped: false }));
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 3.0), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.25, depthWrite: false, toneMapped: false }));
     glow.rotation.x = -Math.PI / 2; glow.position.set(v[0], 0.045, v[2]); DS.grp.add(glow);
-    const lab = makePanel(2.0, 0.62, 512, 160, (g, w, h) => { g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ffffff'; fitD(g, DSV[k].name, w - 30, 112); g.fillText(DSV[k].name, w / 2, h / 2 + 6); }, { transparent: true });
-    lab.mesh.rotation.x = -Math.PI / 2; lab.mesh.position.set(v[0], 0.05, v[2] + 0.55); DS.grp.add(lab.mesh);
+    const lab = makePanel(2.8, 0.87, 512, 160, (g, w, h) => { g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ffffff'; fitD(g, DSV[k].name, w - 30, 112); g.fillText(DSV[k].name, w / 2, h / 2 + 6); }, { transparent: true });
+    lab.mesh.rotation.x = -Math.PI / 2; lab.mesh.position.set(v[0], 0.05, v[2] + 0.8); DS.grp.add(lab.mesh);
     DS.pads.push({ k, x: v[0], z: v[2], glow });
   });
   const b = (M.wboard || [])[0];
-  if (b) { DS.board = makePanel(9.0, 2.2, 1400, 342, drawDsBoard); DS.board.mesh.material.fog = false; DS.grp.add(DS.board.mesh); DS.board.mesh.position.set(b[0], b[1], b[2] + 0.01); DS.board.mesh.rotation.y = b[3]; }
+  if (b) { DS.board = makePanel(12.0, 2.93, 1400, 342, drawDsBoard); DS.board.mesh.material.fog = false; DS.grp.add(DS.board.mesh); DS.board.mesh.position.set(b[0], b[1], b[2] + 0.01); DS.board.mesh.rotation.y = b[3]; }
   dsWallButton((M.wexit || [])[0], 0x3ac8ff, dsLeave, 'Back to the grove', 'BACK TO THE GROVE');
   dsWallButton((M.dexit || [])[0], 0xff5a4a, dsLeave, 'Leave and go back to the grove', 'BACK TO THE GROVE');
   // room names over each doorway, the exit, and a warning over the start
-  dsSign('1 · ' + DS_ROOMS[0].name, '', 3.6, 0.7, '#0d1a20', '#7fdcff', [ox, 3.85, 15.4, 0]);
-  [1, -15, -31, -47].forEach((zd, i) => dsSign((i + 2) + ' · ' + DS_ROOMS[i + 1].name, '', 3.6, 0.7, '#0d1a20', '#7fdcff', [ox, 3.8, zd + 0.17, 0]));
-  dsSign('EXIT', 'MADE IT? YOU\'RE SAFE', 2.6, 0.9, '#0e2018', '#7dffb0', (M.exitsign || [])[0]);
-  dsSign('DON\'T SPLASH', 'IT CAN HEAR YOU', 4.2, 1.1, '#0d1a20', '#7fdcff', (M.startsign || [])[0]);
+  dsSign('1 · ' + DS_ROOMS[0].name, '', 6.4, 1.25, '#0d1a20', '#7fdcff', [ox, 6.2, DS_Z1 - 0.8, 0]);
+  DS_ROOMS.slice(1).forEach((r, i) => dsSign((i + 2) + ' · ' + r.name, '', 6.4, 1.25, '#0d1a20', '#7fdcff', [ox, 7.75, r.z1 + 0.22, 0]));
+  dsSign('EXIT', 'MADE IT? YOU\'RE SAFE', 3.6, 1.25, '#0e2018', '#7dffb0', (M.exitsign || [])[0]);
+  dsSign('DON\'T SPLASH', 'TOUCH THE WATER AND IT COMES RUNNING', 7.0, 1.8, '#0d1a20', '#7fdcff', (M.startsign || [])[0]);
 }
 function drawDsBoard(g, w, h) {
   const gs = DS.gs;
   g.fillStyle = '#0d1a20'; rrect(g, 0, 0, w, h, 26); g.fill(); g.fillStyle = '#3ac8ff'; g.fillRect(26, 0, w - 52, 10);
   g.textBaseline = 'middle'; g.textAlign = 'left'; g.fillStyle = '#dff6ff'; fitD(g, 'DON\'T SPLASH', 640, 96); g.fillText('DON\'T SPLASH', 40, 84);
-  g.fillStyle = '#9ecbd8'; fitText(g, 'Cross the pool without touching the water. It hears every splash.', 700, 26); g.fillText('Cross the pool without touching the water. It hears every splash.', 44, 150);
+  g.fillStyle = '#9ecbd8'; fitText(g, 'Cross the pool without touching the water. Touch it and it comes running.', 700, 26); g.fillText('Cross the pool without touching the water. Touch it and it comes running.', 44, 150);
   const vc = (gs && gs.vc) || [0, 0, 0];
   DSV.forEach((v, i) => {
     const x = 40 + i * 236, y = 186, mine = DS.vote === i && DS.status !== 1;
@@ -5984,18 +6069,19 @@ function drawDsBoard(g, w, h) {
 }
 function dsPads(dt, t, g) {
   for (const p of DS.pads) {
-    const on = DS.status !== 1 && Math.abs(head.x - p.x) < 1.1 && Math.abs(head.z - p.z) < 1.1 && head.y < 1.7;
+    const on = DS.status !== 1 && Math.abs(head.x - p.x) < 1.5 && Math.abs(head.z - p.z) < 1.5 && head.y < 1.7;
     if (on && DS.vote !== p.k && (!g || g.st === 'wait')) { DS.vote = p.k; sfx('click', head, 0.9); toastOnce('You voted ' + DSV[p.k].name, DSV[p.k].blurb); if (DS.board) DS.board.redraw(); }
     p.glow.material.opacity = DS.vote === p.k ? 0.6 + Math.sin(t * 5) * 0.15 : 0.22;
   }
 }
 
 // ---------- the host runs the round and the Listener ----------
-function dsMyDs() { return [DS.vote, DS.status, DS.spl[0], DS.spl[1], DS.spl[2], DS.spl[3], DS.tile, DS.myN]; }
+function dsMyDs() { return [DS.vote, DS.status, DS.spl[0], DS.spl[1], DS.spl[2], DS.spl[3], DS.tile, DS.myN, P.inWater ? 1 : 0]; }
+// everyone in the Poolrooms: [id, what they report, x, z]
 function dsPlayers() {
   const out = [];
-  if (P.zone && P.zone.key === 'pool' && state === 'play') out.push([dsMe(), dsMyDs()]);
-  for (const [id, p] of net.peers) if (p.st.z === 'pool' && Array.isArray(p.st.ds)) out.push([id, p.st.ds]);
+  if (P.zone && P.zone.key === 'pool' && state === 'play') out.push([dsMe(), dsMyDs(), head.x - DS.ox, head.z]);
+  for (const [id, p] of net.peers) if (p.st.z === 'pool' && Array.isArray(p.st.ds)) { const h = p.st.h || []; out.push([id, p.st.ds, num(h[0]) - DS.ox, num(h[2])]); }
   return out;
 }
 function dsElect(pl) {
@@ -6005,7 +6091,7 @@ function dsElect(pl) {
     // take over where the last host left off
     const o = DS.gs || {};
     DS.hostGs = { n: o.n | 0, st: o.st || 'wait', t: o.st ? num(o.t, DS_WAIT) : DS_WAIT, v: o.v ?? 1, pl: (o.pl || []).slice(), m: (o.m || []).map((a) => a.slice()), vc: [0, 0, 0], rt: num(o.rt), al: o.al | 0, esc: o.esc | 0 };
-    DS.sim.mons = DS.hostGs.m.map((a) => ({ x: num(a[0]), z: num(a[1]), yaw: num(a[2]), st: a[3] | 0, spd: 0, tx: num(a[0]), tz: num(a[1]), tT: 0, idle: 0 }));
+    DS.sim.mons = DS.hostGs.m.map((a) => ({ x: num(a[0]), z: num(a[1]), yaw: num(a[2]), st: a[3] | 0, spd: 0, tx: num(a[0]), tz: num(a[1]), tT: 0, idle: 0, chase: typeof a[5] === 'string' ? a[5] : '', chaseT: 0 }));
     DS.hearSeen = {}; for (const p of pl) DS.hearSeen[p[0]] = p[1][2] | 0;
   }
   if (DS.isHost) { DS.gs = DS.hostGs; DS.gsT = now(); }
@@ -6024,17 +6110,17 @@ function dsHostStep(dt, pl) {
       g.v = best > 0 ? top[Math.floor(Math.random() * top.length)] : 1;
       g.n = (g.n | 0) + 1; g.st = 'play'; g.t = DS_LEN; g.rt = 0; g.pl = voters.map((p) => p[0]); g.esc = 0; g.al = g.pl.length;
       const sp = DS.marks.mspawn || [[DS.ox, POOL_Y, -57]], k = g.pl.length >= 4 ? 2 : 1;
-      S.mons = []; for (let i = 0; i < k; i++) { const m = sp[i % sp.length]; S.mons.push({ x: m[0] - DS.ox, z: m[2], yaw: Math.PI, st: 0, spd: 0, tx: m[0] - DS.ox, tz: m[2], tT: 0, idle: 0 }); }
+      S.mons = []; for (let i = 0; i < k; i++) { const m = sp[i % sp.length]; S.mons.push({ x: m[0] - DS.ox, z: m[2], yaw: Math.PI, st: 0, spd: 0, tx: m[0] - DS.ox, tz: m[2], tT: 0, idle: 0, chase: '', chaseT: 0 }); }
       DS.hearSeen = {}; for (const p of pl) DS.hearSeen[p[0]] = p[1][2] | 0;
     }
   } else if (g.st === 'play') {
     g.rt += dt; g.t -= dt;
     for (const p of pl) {
       const d = p[1], s = d[2] | 0;
-      if (s !== (DS.hearSeen[p[0]] | 0)) { DS.hearSeen[p[0]] = s; if (d[7] === g.n && d[1] === 1) dsHear(S, num(d[3]), num(d[4]), d[5] | 0); }
+      if (s !== (DS.hearSeen[p[0]] | 0)) { DS.hearSeen[p[0]] = s; if (d[7] === g.n && d[1] === 1) dsHear(S, p[0], num(d[3]), num(d[4])); }
     }
-    for (const mo of S.mons) dsMonStep(mo, dt, g.rt);
-    g.m = S.mons.map((m) => [r2(m.x), r2(m.z), r2(m.yaw), m.st, r2(m.spd)]);
+    for (const mo of S.mons) dsMonStep(mo, dt, g.rt, pl);
+    g.m = S.mons.map((m) => [r2(m.x), r2(m.z), r2(m.yaw), m.st, r2(m.spd), m.chase || '']);
     const mine = pl.filter((p) => g.pl.includes(p[0]));
     g.al = mine.filter((p) => p[1][1] === 1 && p[1][7] === g.n).length; g.esc = mine.filter((p) => p[1][1] === 3 && p[1][7] === g.n).length;
     if (g.t <= 0 || (g.rt > 6 && g.al === 0)) { g.st = 'end'; g.t = DS_END; }
@@ -6043,40 +6129,43 @@ function dsHostStep(dt, pl) {
     if (g.t <= 0) { g.st = 'wait'; g.t = DS_WAIT; g.m = []; S.mons = []; g.vc = [0, 0, 0]; }
   }
 }
-// it hears a splash: the nearest Listener comes running (and any other one that's close)
-function dsHear(S, x, z, loud) {
-  let best = null, bd = 1e9;
-  for (const mo of S.mons) { const d = Math.abs(mo.x - x) + Math.abs(mo.z - z); if (d < bd) { bd = d; best = mo; } }
-  for (const mo of S.mons) {
-    const d = Math.abs(mo.x - x) + Math.abs(mo.z - z);
-    if (d < (loud ? 26 : 12) && (mo === best || d < 10)) { mo.st = 1; mo.tx = clamp(x, -4.4, 4.4); mo.tz = clamp(z, -62.6, 16.6); mo.tT = 0; }
-  }
+// any splash, anywhere: every Listener comes running straight at whoever made it
+function dsHear(S, who, x, z) {
+  for (const mo of S.mons) { mo.st = 1; mo.chase = who; mo.chaseT = 3; mo.tx = clamp(x, -DS_W + 0.6, DS_W - 0.6); mo.tz = clamp(z, DS_Z0 + 0.6, DS_Z1 - 0.6); mo.tT = 0; }
 }
 function dsWaypoint(mo) {
   const r0 = dsRoomOf(mo.z), r1 = dsRoomOf(mo.tz);
   if (r0 === r1) return [mo.tx, mo.tz];
-  // through the doorway, beside the landing post
-  const south = r1 > r0, R = DS_ROOMS[r0], zb = south ? R.z0 : R.z1;
-  let dx = clamp(mo.x, -2.3, 2.3); if (Math.abs(dx) < 1.15) dx = (mo.tx >= 0 ? 1 : -1) * 1.5;
-  const front = south ? zb + 0.9 : zb - 0.9, back = south ? zb - 1.2 : zb + 1.2;
+  // through the doorway, round the landing
+  const south = r1 > r0, zb = south ? DS_ROOMS[r0].z0 : DS_ROOMS[r0].z1, lx = DS.landX[south ? r0 : r0 - 1];
+  let dx = clamp((mo.x + mo.tx) / 2, -DS_OPEN + 1.4, DS_OPEN - 1.4);
+  if (lx !== undefined && Math.abs(dx - lx) < 2.4) dx = clamp(lx + (dx >= lx ? 2.6 : -2.6), -DS_OPEN + 1.2, DS_OPEN - 1.2);
+  const front = south ? zb + 1.6 : zb - 1.6, back = south ? zb - 2 : zb + 2;
   const before = south ? mo.z > front + 0.05 : mo.z < front - 0.05;
-  return before && Math.hypot(mo.x - dx, mo.z - front) > 0.45 ? [dx, front] : [dx, back];
+  return before && Math.hypot(mo.x - dx, mo.z - front) > 0.6 ? [dx, front] : [dx, back];
 }
-function dsMonStep(mo, dt, rt) {
+function dsMonStep(mo, dt, rt, pl) {
   if (rt < DS_GRACE) { mo.spd = 0; return; }
-  const sp = mo.st === 1 ? 3.0 : mo.st === 2 ? 1.5 : 1.05, reached = Math.hypot(mo.tx - mo.x, mo.tz - mo.z) < 0.35;
-  if (mo.st === 1 && reached) { mo.st = 2; mo.tT = 5.5; mo.cx = mo.tx; mo.cz = mo.tz; }
+  if (mo.st === 1 && mo.chase) {
+    // keep running at them while they're in the water, and for a moment after their last splash
+    const q = pl.find((p) => p[0] === mo.chase); mo.chaseT -= dt;
+    if (q && q[1][1] === 1 && ((q[1][8] | 0) || mo.chaseT > 0)) { mo.tx = clamp(q[2], -DS_W + 0.6, DS_W - 0.6); mo.tz = clamp(q[3], DS_Z0 + 0.6, DS_Z1 - 0.6); }
+    else mo.chase = '';
+  }
+  const d0 = Math.hypot(mo.tx - mo.x, mo.tz - mo.z), reached = d0 < 0.4;
+  const sp = mo.st === 1 ? (d0 > 25 ? 7.5 : 5.2) : mo.st === 2 ? 2.0 : 1.4;
+  if (mo.st === 1 && reached && !mo.chase) { mo.st = 2; mo.tT = 6; mo.cx = mo.tx; mo.cz = mo.tz; }
   if (mo.st === 2) {
     mo.tT -= dt;
     if (mo.tT <= 0) { mo.st = 0; mo.idle = 0; }
-    else if (reached) { mo.tx = clamp(mo.cx + (Math.random() * 2 - 1) * 2.6, -4.4, 4.4); mo.tz = clamp(mo.cz + (Math.random() * 2 - 1) * 2.6, -62.6, 16.6); }
+    else if (reached) { mo.tx = clamp(mo.cx + (Math.random() * 2 - 1) * 3.5, -DS_W + 0.6, DS_W - 0.6); mo.tz = clamp(mo.cz + (Math.random() * 2 - 1) * 3.5, DS_Z0 + 0.6, DS_Z1 - 0.6); }
   }
   if (mo.st === 0 && (reached || (mo.idle -= dt) <= 0)) {
     const r = clamp(dsRoomOf(mo.z) + Math.floor(Math.random() * 3) - 1, 0, 4), R = DS_ROOMS[r];
-    mo.tx = (Math.random() * 2 - 1) * 4.2; mo.tz = R.z0 + 1.6 + Math.random() * (R.z1 - R.z0 - 3.2); mo.idle = 14;
+    mo.tx = (Math.random() * 2 - 1) * (DS_W - 3); mo.tz = R.z0 + 3 + Math.random() * (R.z1 - R.z0 - 6); mo.idle = 30;
   }
   const [wx, wz] = dsWaypoint(mo), dx = wx - mo.x, dz = wz - mo.z, d = Math.hypot(dx, dz);
-  if (d > 0.02) { const s = Math.min(d, sp * dt); mo.x += (dx / d) * s; mo.z += (dz / d) * s; mo.yaw = Math.atan2(dx, dz); mo.spd = sp / 2; } else mo.spd = 0;
+  if (d > 0.02) { const s = Math.min(d, sp * dt); mo.x += (dx / d) * s; mo.z += (dz / d) * s; mo.yaw = Math.atan2(dx, dz); mo.spd = Math.min(1.9, sp / 3); } else mo.spd = 0;
 }
 
 // ---------- what you see: the Listeners, being caught, escaping, the round ----------
@@ -6092,6 +6181,10 @@ function dsUpdMons(g, dt, t) {
     const M = v.M, pos = _dsV.set(v.x, 1.2, v.z);
     if (st === 1 && v.st !== 1) monsterNoise('screech', pos, 1.1);       // it heard something
     v.st = st;
+    // it's coming for you: say so, and let you hear it from wherever it is
+    const chasing = a[5] === dsMe() && DS.status === 1;
+    if (chasing && !v.chasing) { toast('IT HEARD YOU!', 'It\'s coming for you · get out of the water and move away'); monsterNoise('screech', _dsV.set(head.x + (v.x - head.x) * 0.15, 1.5, head.z + (v.z - head.z) * 0.15), 1.2); }
+    v.chasing = chasing;
     M.root.visible = true; M.root.position.set(v.x, POOL_Y, v.z); M.root.rotation.y = v.yaw;
     const A = v.A, dMe = Math.hypot(head.x - v.x, head.z - v.z);
     A.speed = spd; A.ph += dt * (1.6 + spd * 1.9);
@@ -6102,13 +6195,13 @@ function dsUpdMons(g, dt, t) {
     monAnim(M, A, dt, t); lightDyn(M.mats, _dsV.set(v.x, 0.6, v.z), 1);
     for (const m of M.mats) { const sh = m.userData.sh; if (sh) for (const c of sh) c.multiplyScalar(2.4); }   // pale skin under bright lights
     // wading: water sloshing round its legs, breathing when it's close
-    v.stepT -= dt * (0.4 + spd); if (spd > 0.1 && v.stepT <= 0) { v.stepT = 0.62; sfx('splash_small', _dsV.set(v.x, WATER_Y, v.z), 0.22 + spd * 0.18); dsRipple(v.x, v.z, 0.3); }
+    v.stepT -= dt * (0.4 + spd); if (spd > 0.1 && v.stepT <= 0) { v.stepT = 0.62; sfx('splash_small', _dsV.set(v.x, WATER_Y, v.z), 0.22 + spd * 0.25); dsRipple(v.x, v.z, 0.3 + spd * 0.15); }
     v.breathT -= dt; if (v.breathT <= 0 && dMe < 9) { v.breathT = 2.5 + Math.random() * 2.5; monsterNoise(st ? 'hiss' : 'breath', _dsV.set(v.x, 1.6, v.z), 0.7); }
     // close enough to grab you (even mid-jump over its head)
     if (DS.status === 1 && !P.caught && !JS.on && caughtLock <= 0 && DS.clock > DS_GRACE) {
-      const close = clamp(1 - (dMe - 1.0) / 3.0, 0, 1); GAME.dread = Math.max(GAME.dread, close);
+      const close = clamp(1 - (dMe - 1.2) / 4.0, 0, 1); GAME.dread = Math.max(GAME.dread, close);
       if (vr.on && close > 0.3 && t - DS.dangerT > 1.6) { DS.dangerT = t; redFlash(); }
-      if (dMe < (st === 0 ? 0.95 : 1.3) && head.y < 2.8) dsCaught();
+      if (dMe < (st === 0 ? 1.0 : 1.5) && head.y < 2.8) dsCaught();
     }
   });
   for (let i = live.length; i < DS.mons.length; i++) if (DS.mons[i]) { DS.mons[i].M.root.visible = false; DS.mons[i].init = false; }
@@ -6135,7 +6228,7 @@ function dsClientFlow(g) {
     DS.myN = g.n; DS.status = 1; DS.runT0 = now(); DS.vote = -1; DS.tile = -1; DS.wasIn = false;
     if (g.n !== DS.builtN) dsBuildCourse(g.n, g.v | 0);
     fadeTarget = 1; sfx('whoosh', null, 0.8);
-    setTimeout(() => { dsTo('start'); fadeTarget = 0; toast('DON\'T SPLASH!', (DSV[g.v] || DSV[1]).name + ' · get to the EXIT · it hears every splash'); }, 450);
+    setTimeout(() => { dsTo('start'); fadeTarget = 0; toast('DON\'T SPLASH!', (DSV[g.v] || DSV[1]).name + ' · get to the EXIT · touch the water and it comes running'); }, 450);
   }
   if (g.st === 'end' && DS.endSeen !== g.n && DS.myN === g.n) {
     DS.endSeen = g.n;
@@ -6146,11 +6239,11 @@ function dsClientFlow(g) {
     const back = DS.status === 2 || DS.status === 1; DS.status = 0; P.inWater = false;
     if (back) { fadeTarget = 1; setTimeout(() => { dsTo('warrive'); fadeTarget = 0; toast('Next round!', 'Stand on NARROW, MIX or BIG to vote'); }, 450); }
   }
-  if (DS.status === 1 && !P.caught && head.z < DS_EXITZ && Math.abs(head.x - DS.ox) < 1.4 && head.y < 3) dsEscape();
+  if (DS.status === 1 && !P.caught && head.z < DS_EXITZ && Math.abs(head.x - DS.ox) < 1.8 && head.y < 3.4) dsEscape();
 }
 function dsObjective() {
   const g = DS.gs;
-  if (DS.status === 1) return ['Don\'t touch the water', 'Get to the EXIT · ' + fmtTime(Math.max(0, num(g && g.t))) + ' left · it hears every splash'];
+  if (DS.status === 1) return ['Don\'t touch the water', 'Get to the EXIT · ' + fmtTime(Math.max(0, num(g && g.t))) + ' left · touch the water and it comes running'];
   if (DS.status === 2) return ['You were caught', 'Watch the others on the big screen · back to the waiting room after the round'];
   if (DS.status === 3) return ['You escaped!', 'Wait here for the next round'];
   if (!g || g.st === 'wait') return ['Don\'t Splash', 'Stand on NARROW, MIX or BIG to vote · ' + (g ? 'next round in ' + Math.max(0, Math.ceil(num(g.t))) + 's' : 'getting ready…')];
@@ -6164,8 +6257,8 @@ function dsState(st) { st.ds = dsMyDs(); st.sg = DS.isHost ? DS.hostGs : null; }
 function dsBuildSpec() {
   const S = DS.spec, M = DS.marks;
   S.rt = new THREE.WebGLRenderTarget(512, 288, { depthBuffer: true });
-  S.cam = new THREE.PerspectiveCamera(74, 16 / 9, 0.06, 120);
-  for (const [name, w] of [['dscreen', 7.6], ['wscreen', 4.8]]) {
+  S.cam = new THREE.PerspectiveCamera(74, 16 / 9, 0.06, 240); S.bg = new THREE.Color();
+  for (const [name, w] of [['dscreen', 7.6], ['wscreen', 6.4]]) {
     const mk = (M[name] || [])[0]; if (!mk) continue;
     const h = w * 9 / 16, scr = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: S.rt.texture, toneMapped: false, fog: false, color: 0xf0f0f0 }));
     DS.grp.add(scr); scr.position.set(mk[0] + Math.sin(mk[3]) * 0.01, mk[1], mk[2] + Math.cos(mk[3]) * 0.01); scr.rotation.y = mk[3];
@@ -6214,9 +6307,13 @@ function renderSplashCam(dt) {
   // don't draw the player whose eyes we're looking through
   const a = AV.get(S.who), hide = a ? [a.g.root, a.g.shadow, a.tag.sp, a.g.beam] : [], was = hide.map((o) => o && o.visible);
   hide.forEach((o) => { if (o) o.visible = false; });
+  // draw it with the pool's own bright haze, not the death room's red dark
+  const e = map.env || {}, u = map.mat.uniforms, fc = ENVU.fogCol.clone(), sf = scene.fog.color.clone(), sd = scene.fog.density, bg = scene.background, fd0 = u.fogDen.value, ex0 = u.exposure.value;
+  ENVU.fogCol.set(e.fog ?? 0); u.fogDen.value = e.fogDen ?? 0.01; u.exposure.value = e.exposure ?? 1.2; scene.fog.color.set(e.fog ?? 0); scene.fog.density = e.fogDen ?? 0.01; scene.background = S.bg.set(e.fog ?? 0);
   const xr = renderer.xr.enabled, sa = renderer.shadowMap.autoUpdate; renderer.xr.enabled = false; renderer.shadowMap.autoUpdate = false;
   renderer.setRenderTarget(S.rt); renderer.clear(); renderer.render(scene, S.cam); renderer.setRenderTarget(null);
   renderer.xr.enabled = xr; renderer.shadowMap.autoUpdate = sa;
+  ENVU.fogCol.copy(fc); u.fogDen.value = fd0; u.exposure.value = ex0; scene.fog.color.copy(sf); scene.fog.density = sd; scene.background = bg;
   hide.forEach((o, i) => { if (o) o.visible = was[i]; });
   let k = 0; for (const m of map.grp.children) if (m.userData.sph) m.visible = vis[k++];
 }
@@ -6237,8 +6334,8 @@ function updSplash(dt, t) {
   dsWaterCheck(dt, t); dsRemoteSplashes(g);
   dsUpdMons(g, dt, t);
   dsPads(dt, t, g); dsUpdSpec(dt, g);
-  const e = WORLD.maps.pool.env || {}, dead = head.x - DS.ox > 11;
-  ENV_T.fog.set(dead ? 0x1c0606 : e.fog ?? 0); ENV_T.den = dead ? 0.045 : e.fogDen ?? 0.02; ENV_T.exp = dead ? 1.5 : e.exposure ?? 1;
+  const e = WORLD.maps.pool.env || {}, dead = head.x - DS.ox > 28;
+  ENV_T.fog.set(dead ? 0x1c0606 : e.fog ?? 0); ENV_T.den = dead ? 0.03 : e.fogDen ?? 0.02; ENV_T.exp = dead ? 1.8 : e.exposure ?? 1;
   DS.wu.uT.value = t; DS.wu.uFog.value.copy(scene.fog.color); DS.wu.uFogDen.value = scene.fog.density;
   DS.boardT -= dt; if (DS.board && DS.boardT <= 0) { DS.boardT = 0.25; DS.board.redraw(); }
 }

@@ -35,11 +35,11 @@ Go through the green door on the west side of the grove into the **Monster Lobby
 - **Monster cam:** if you're caught (or arrive mid-match), you go back to the lobby and can watch the match on the big screen, which follows the monster.
 
 ## Don't Splash
-Walk into the blue pool house on the east side of the grove. It's a horror obby in flooded poolrooms, inspired by the Roblox game Don't Splash.
+Walk into the blue pool house on the east side of the grove. It's a horror obby in huge, bright, white-tiled poolrooms, inspired by the Roblox game Don't Splash.
 
 - **Waiting room:** stand on **NARROW**, **MIX** or **BIG** to vote for the course. The round starts when the 36-second clock runs out, or 5 seconds after everyone has voted.
-- **The course:** five rooms of platforms over the water, laid out fresh every round: a pillar hall, a broken walkway, sinking tiles, moving platforms, and a memory bridge where only one tile per row is real (the safe path lights up every 14 seconds). Reach the EXIT within 5 minutes.
-- **The Listener:** blind, and it hunts by sound. Every splash (falling in, wading, a hand dipped in the water in VR) tells it where you are. If you fall in, freeze. One Listener hunts groups of up to 3, two hunt bigger groups. The screen goes red when it's close enough to grab you, even mid-jump over its head.
+- **The course:** a flooded hall 48 m wide and 220 m long, in five rooms laid out fresh every round: a pillar hall, a broken walkway, sinking tiles, moving platforms, and a memory bridge where only one tile in each row of five is real (the safe path lights up every 14 seconds). Paths wind across each room, with extra platforms off to the side. Reach the EXIT within 7 minutes.
+- **The Listener:** blind, but the moment anyone touches the water (falling in, wading, a hand dipped in it in VR) it comes running straight at them, from anywhere in the hall. It keeps chasing while they're in the water, and for a few seconds after their last splash, then searches where it last heard them. One Listener hunts groups of up to 3, two hunt bigger groups. The screen goes red when it's close enough to grab you, even mid-jump over its head.
 - **Death room:** caught players watch a big screen that shows what a living player sees, switching to the next player every 30 seconds. The waiting room has the same screen. Everyone goes back to the waiting room when the round ends.
 
 ## Graphics
