@@ -54,6 +54,15 @@ Online play goes through free public relay servers, so there's no server to run.
 
 The copy on claude.ai can't do online play with friends: Claude only lets people signed in to the owner's Claude account join its page, and pages there can't reach the relay servers. Its menu links to the website instead.
 
+## Voice chat
+Turn it on in Settings (or with the menu's **Voice chat** button), then go to your own room with your friends: everyone types the same code at the treehouse computer. Voice is off in room PUBLIC, so strangers can't talk to you.
+
+- You hear friends from where their monke is: louder up close, quieter far away, and only when you're in the same place (the grove, the lab, the Poolrooms...). Sound waves over a monke's head show who's talking.
+- **V** mutes your mic (the left stick click in VR). The pause menu lists everyone in the room with a **Mute** button, and Settings has a voice volume.
+- Headphones stop echo.
+- Voice goes straight between players' browsers (WebRTC); the relay servers only carry the hello between them. A very strict network can block it.
+- It works on the website, not on the claude.ai copy (Claude pages can't use the microphone).
+
 ## Credits
 The monke player model is from the "simons brother pack" by **Gray!?**, **Tomzap27** and **Klombogt**. The credit also shows in game on the treehouse credits sign.
 

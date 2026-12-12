@@ -58,6 +58,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 #hud{position:fixed;inset:0;z-index:10;pointer-events:none}
 #obj{position:absolute;left:18px;top:16px;padding:10px 14px 11px;border-radius:14px;background:rgba(8,10,13,.62);border:1px solid var(--line);max-width:min(360px,70vw)}
 #obj .t{font-size:18px;line-height:1.05}#obj .s{color:#c3ccd6;font-weight:700;font-size:13.5px;margin-top:3px}
+#mic{position:absolute;left:16px;bottom:16px;color:#c3ccd6;font-weight:800;font-size:13px;padding:7px 11px 7px 26px;border-radius:12px;background:rgba(8,10,13,.6)}#mic::before{content:'';position:absolute;left:11px;top:50%;width:9px;height:9px;margin-top:-4.5px;border-radius:50%;background:#5a6672}#mic.talk{color:#7dffb0}#mic.talk::before{background:#3ecf7a;box-shadow:0 0 10px #3ecf7a}#mic.off::before{background:#ff5a4a}#mic.listen::before{background:#e0b040}.vnote{color:#9fb0bf;font-size:13px;font-weight:700;margin:-2px 0 6px}#pVoice{margin-top:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,.1)}.prow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:6px 0;font-weight:800}.pnote{color:#9fb0bf;font-size:13px;font-weight:700}#mFrVoice.on{background:#3ecf7a;color:#062312}
 #room{position:absolute;right:16px;top:16px;color:#c3ccd6;font-weight:800;font-size:13px;padding:7px 11px;border-radius:12px;background:rgba(8,10,13,.55)}
 #dot{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px rgba(0,0,0,.45)}
 #hint{position:absolute;left:50%;top:calc(50% + 22px);transform:translateX(-50%);font-weight:900;font-size:15px;padding:5px 10px;border-radius:10px;background:rgba(8,10,13,.6);white-space:nowrap}
@@ -100,7 +101,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
     <div class="ft disp">Play with friends</div>
     <div class="fs" id="mFrS"></div>
     <div class="furl" id="mFrUrl"></div>
-    <div class="row"><a class="sm lnk" id="mFrOpen" target="_blank" rel="noopener" hidden>Open the website</a><button class="sm" id="mFrCopy">Copy link</button></div>
+    <div class="row"><a class="sm lnk" id="mFrOpen" target="_blank" rel="noopener" hidden>Open the website</a><button class="sm" id="mFrCopy">Copy link</button><button class="sm" id="mFrVoice" hidden>Voice chat: off</button></div>
   </div>
   <div id="mfoot"></div>
 </div></div>
@@ -111,6 +112,9 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
   <div class="opt">Music <input type="range" id="sMus" min="0" max="100"></div>
   <div class="opt">Look speed <input type="range" id="sSens" min="30" max="250"></div>
   <div class="opt">Graphics <div class="seg"><button id="gHi">High</button><button id="gLo">Fast</button></div></div>
+  <div class="opt">Voice chat <div class="seg"><button id="vOff">Off</button><button id="vOn">On</button></div></div>
+  <div class="opt">Voice volume <input type="range" id="sVoice" min="0" max="150"></div>
+  <p class="vnote" id="vNote"></p>
   <div class="opt">VR turning <div class="seg"><button data-turn="0">Smooth</button><button data-turn="30">30°</button><button data-turn="45">45°</button><button data-turn="90">90°</button></div></div>
   <button class="big close disp" id="setClose">DONE</button>
 </div></div>
@@ -123,6 +127,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
   <p><b>The Lab:</b> go through the bunker door at spawn. Find <b>3 fuses</b>, plug them into the generator, then ride the elevator out. Monsters hunt you in the dark. If one touches you, you're caught.</p>
   <p><b>Be the Monster:</b> go through the green door on the west side of the grove into the Monster Lobby. Press a tank button to pick your monster, vote for a map (Backrooms, Halls, Caves, Facility) and a mode (Classic, Two Monsters, Infection, Shapeshifter), then press <b>START</b>. Everyone has a <b>monster chance</b> that grows while you play; the game picks the monster by those chances, and yours goes back to 0% after you've been the monster. Monkes win by staying alive until the timer runs out. Monsters catch monkes with their claws and use their power with <b>Q</b> or <b>F</b> on a computer, <b>A/B</b> in VR, <b>POWER</b> on a phone. If you're caught, watch the rest on the <b>monster cam</b> in the lobby.</p>
   <p><b>Don't Splash:</b> go into the blue pool house on the east side of the grove. In the waiting room, stand on <b>NARROW</b>, <b>MIX</b> or <b>BIG</b> to vote for the course; the round starts when the 36-second clock runs out. Cross a huge, white-tiled flooded hall of five rooms (pillars, a broken walkway, sinking tiles, moving platforms and a memory bridge whose safe tiles light up) and reach the EXIT without touching the water. The Listener is blind, but the moment anyone touches the water it comes running straight at them, so if you fall in, get out fast and move away. If it catches you, you watch the others from the death room's big screen.</p>
+  <p><b>Voice chat:</b> turn it on in Settings (or the menu's Voice chat button), then go to your own room with friends: everyone types the same code at the computer. Voice is off in PUBLIC, so strangers can't talk to you. You hear friends from where their monke is, quieter when they're far away; sound waves show who's talking. V mutes your mic (left stick click in VR), and the pause menu can mute anyone. Headphones stop echo. It works on the website, not on the Claude page.</p>
   <p>Change your <b>name, color and room</b> at the computer in the treehouse.</p>
   <p><b>Playing with friends:</b> send them the website link (the menu's <b>Copy link</b> button). Everyone starts in room PUBLIC; for your own room, everyone types the same code at the computer. You'll see a message when a friend joins.</p>
   <button class="big close disp" id="howClose">GOT IT</button>
@@ -133,11 +138,13 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
   <p id="pTag"></p>
   <button class="big disp" id="pRes" style="width:100%;margin:6px 0">RESUME</button>
   <div class="row"><button class="sm" id="pSet">Settings</button><button class="sm" id="pHome">Home</button></div>
+  <div id="pVoice" hidden><div class="prow"><b>Voice chat</b><button class="sm" id="pMic">Mute my mic</button></div><div id="pPeople"></div></div>
 </div></div>
 
 <div id="hud" hidden>
   <div id="obj"><div class="t disp" id="objT">Spawn</div><div class="s" id="objS"></div></div>
   <div id="room"></div>
+  <div id="mic" hidden></div>
   <div id="dot"></div><div id="hint" hidden></div>
   <div id="toast"><div class="t disp" id="toastT"></div><div class="s" id="toastS"></div></div>
   <div id="lockmsg" hidden>Click to play · Esc for menu</div>
@@ -249,7 +256,7 @@ function audioInit() {
     const C = window.AudioContext || window.webkitAudioContext;
     const ctx = AU.ctx = actx = new C({ latencyHint: 'interactive' });
     const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -6; lim.knee.value = 4; lim.ratio.value = 12; lim.attack.value = 0.003; lim.release.value = 0.2;
-    lim.connect(ctx.destination);
+    lim.connect(ctx.destination); AU.out = lim;
     AU.master = master = ctx.createGain(); master.gain.value = save.vol; master.connect(lim);
     AU.sfx = ctx.createGain(); AU.sfx.connect(master);
     AU.amb = ctx.createGain(); AU.amb.connect(master);
@@ -1515,6 +1522,7 @@ addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (e.code === 'Space') { jumpQ = true; e.preventDefault(); }
   if (e.code === 'KeyE') useQ = true;
+  if (e.code === 'KeyV') vcToggleMic();
   if (e.code === 'KeyF') { if (BM.type) useAbility(); else toggleLight(); }
   if (e.code === 'KeyQ') { if (BM.type) useAbility(); else if (canReveal()) revealShape(); }
   if (e.code === 'KeyM') { if (save.vol > 0) { save.volPrev = save.vol; save.vol = 0; } else save.vol = save.volPrev || 0.8; setVolumes(); markSave(); toast(save.vol ? 'Sound on' : 'Sound off', 'Press M to toggle', save.vol ? '♪' : '×'); }
@@ -1806,6 +1814,7 @@ function relayMsg(topic, bytes) {
     else if (typeof m.rc === 'string') RELAY.lobby.set(m.id, { rc: m.rc.slice(0, 40), t: now() });
     return;
   }
+  if (VC.topic && topic === VC.topic) { vcSignal(m); return; }
   if (topic !== RELAY.topic) return;
   if (m.bye) { net.peers.delete(m.id); return; }
   const s = +m.s || 0, prev = RELAY.last.get(m.id) || 0;
@@ -1876,9 +1885,10 @@ function friendsCard() {
   box.hidden = false;
   $('mFrUrl').textContent = friendsUrl().replace(/^https?:\/\//, '').replace(/\/$/, '');
   $('mFrS').textContent = net.claudeView
-    ? 'Friends can\'t join you on this Claude page. Play together on the website: no account needed, VR works on Quest.'
-    : 'Send friends this link. Everyone starts in room PUBLIC. For your own room, all type the same code at the grove computer.';
+    ? 'Friends can\'t join you on this Claude page. Play together on the website: no account needed, VR and voice chat work there.'
+    : 'Send friends this link. Everyone starts in room PUBLIC. For your own room (and voice chat), all type the same code at the grove computer.';
   $('mFrOpen').hidden = !net.claudeView; $('mFrOpen').href = SITE;
+  vcCardBtn();
 }
 $('mFrCopy').addEventListener('click', () => {
   const b = $('mFrCopy'), url = friendsUrl();
@@ -1916,6 +1926,7 @@ function myState() {
   if (P.webT > 0) st.stk = 1;
   if (P.caught && P.caughtBy) st.cb = P.caughtBy;
   if (P.zone && P.zone.key === 'pool') dsState(st);
+  vcState(st);
   return st;
 }
 // The Claude room MERGES each presence update into the last one, so a field we stop sending would stay forever (you'd
@@ -6339,6 +6350,215 @@ function updSplash(dt, t) {
   DS.wu.uT.value = t; DS.wu.uFog.value.copy(scene.fog.color); DS.wu.uFogDen.value = scene.fog.density;
   DS.boardT -= dt; if (DS.board && DS.boardT <= 0) { DS.boardT = 0.25; DS.board.redraw(); }
 }
+
+// ---------- voice chat: talk to friends in your own room, and hear them from where their monke is ----------
+// Audio goes straight between players (WebRTC); the relay servers only carry the hello between them. It works on the
+// website (pages on claude.ai can't use the microphone), and only in a room with your own code: in PUBLIC, strangers
+// can't talk to you. It's off until you turn it on. V (or the left stick click in VR) mutes your mic.
+const VOICE_ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }];
+const VC = { mic: null, micAn: null, micBuf: new Float32Array(512), level: 0, muted: false, ready: false, starting: false, peers: new Map(), retry: new Map(), seen: new Set(), topic: '', mute: new Set(), icon: null, hudT: 0, listT: 0 };
+const vcSupported = () => !!(window.RTCPeerConnection && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && !net.claudeView;
+const vcPrivate = () => net.rc !== 'grove-public';
+const vcWanted = () => !!save.vc && vcSupported() && net.mode === 'relay' && vcPrivate() && state === 'play';
+const vcLeader = (id) => net.myId < id;        // the lower id says hello first: both sides agree, so their hellos never cross
+
+// ---------- turning it on and off ----------
+function vcSet(on) {
+  save.vc = !!on; markSave(); audioInit();
+  if (!on) { vcStop(true); toast('Voice chat off', 'Nobody can hear you, and you hear nobody'); }
+  else if (!vcSupported()) { save.vc = false; markSave(); toast('Voice chat works on the website', net.claudeView ? 'Claude pages can\'t use the microphone' : 'This browser can\'t do voice chat'); }
+  else {
+    // ask for the microphone now, from this click, so the browser doesn't have to ask later (in VR it can't)
+    navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => s.getTracks().forEach((t) => t.stop())).catch(() => {});
+    if (vcPrivate()) toast('Voice chat on', 'Friends in room ' + net.rc.slice(6).toUpperCase() + ' with voice on can hear you');
+    else toast('Voice chat on', 'It works in your own room: everyone types the same code at the computer');
+  }
+  vcSyncUI();
+}
+async function vcStart() {
+  if (VC.starting || VC.ready) return; VC.starting = true; audioInit();
+  try {
+    VC.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+    for (const t of VC.mic.getAudioTracks()) t.enabled = !VC.muted;
+    if (AU.ctx) { const s = AU.ctx.createMediaStreamSource(VC.mic); VC.micAn = AU.ctx.createAnalyser(); VC.micAn.fftSize = 512; s.connect(VC.micAn); }
+  } catch (e) { VC.mic = null; toast('Listening only', 'The microphone is blocked: you can hear friends, but they can\'t hear you'); }
+  // hellos come in on a topic of your own
+  VC.topic = MQ_ROOT + 'v/' + net.myId; for (const l of RELAY.links) l.sub(VC.topic);
+  VC.starting = false; VC.ready = true;
+  if (!vcWanted()) vcStop(false);   // the room changed while the browser was asking
+  vcSyncUI();
+}
+function vcStop(bye) {
+  for (const id of [...VC.peers.keys()]) { if (bye) vcSend(id, { k: 'bye' }); vcDrop(id); }
+  if (VC.mic) { for (const t of VC.mic.getTracks()) t.stop(); VC.mic = null; }
+  if (VC.topic) { for (const l of RELAY.links) l.unsub(VC.topic); VC.topic = ''; }
+  VC.micAn = null; VC.ready = false; VC.level = 0; vcHud();
+}
+function vcToggleMic() {
+  if (!save.vc) { toast('Voice chat is off', vcSupported() ? 'Turn it on in Settings' : 'It works on the website'); return; }
+  VC.muted = !VC.muted; if (VC.mic) for (const t of VC.mic.getAudioTracks()) t.enabled = !VC.muted;
+  toast(VC.muted ? 'Mic muted' : 'Mic on', VC.muted ? (vr.on ? 'Click the left stick to talk again' : 'Press V to talk again') : 'Friends near you can hear you');
+  vcSyncUI();
+}
+
+// ---------- the hello: offer and answer, carried by the relay servers ----------
+function vcSend(to, o) { relayPub(MQ_ROOT + 'v/' + to, Object.assign({ id: net.myId, to, rc: net.rc, mid: Math.random().toString(36).slice(2, 11) }, o)); }
+function vcSignal(m) {
+  if (typeof m.mid !== 'string' || VC.seen.has(m.mid)) return;    // every message comes through each server: once is enough
+  VC.seen.add(m.mid); if (VC.seen.size > 400) VC.seen.clear();
+  if (m.to !== net.myId || m.rc !== net.rc) return;
+  if (m.k === 'bye') { vcDrop(m.id); return; }
+  if (!VC.ready || typeof m.sdp !== 'string' || m.sdp.length > 20000) return;
+  vcHandle(m).catch(() => vcDrop(m.id));
+}
+async function vcHandle(m) {
+  if (m.k === 'offer') {
+    if (vcLeader(m.id)) return;
+    vcDrop(m.id);                                     // a fresh hello: start over
+    const v = vcPeer(m.id);
+    await v.pc.setRemoteDescription({ type: 'offer', sdp: m.sdp });
+    await v.pc.setLocalDescription(await v.pc.createAnswer());
+    await vcGathered(v.pc);
+    if (VC.peers.get(m.id) === v) vcSend(m.id, { k: 'answer', sdp: v.pc.localDescription.sdp });
+  } else if (m.k === 'answer') {
+    const v = VC.peers.get(m.id);
+    if (v && v.pc.signalingState === 'have-local-offer') await v.pc.setRemoteDescription({ type: 'answer', sdp: m.sdp });
+  }
+}
+function vcPeer(id) {
+  const pc = new RTCPeerConnection({ iceServers: VOICE_ICE }), v = { id, pc, t0: now(), lvl: 0, talk: 0 };
+  if (VC.mic) for (const t of VC.mic.getAudioTracks()) pc.addTrack(t, VC.mic);
+  else pc.addTransceiver('audio', { direction: 'recvonly' });
+  pc.ontrack = (e) => { if (VC.peers.get(id) === v && !v.src) vcHear(v, e.streams[0] || new MediaStream([e.track])); };
+  VC.peers.set(id, v); return v;
+}
+// send the whole hello at once, with every way to reach us in it (at most 2.5 s of looking)
+function vcGathered(pc) {
+  return new Promise((res) => {
+    if (pc.iceGatheringState === 'complete') { res(); return; }
+    const done = () => { if (pc.iceGatheringState === 'complete') fin(); };
+    const fin = () => { clearTimeout(t); pc.removeEventListener('icegatheringstatechange', done); res(); };
+    const t = setTimeout(fin, 2500); pc.addEventListener('icegatheringstatechange', done);
+  });
+}
+async function vcOffer(v) {
+  await v.pc.setLocalDescription(await v.pc.createOffer());
+  await vcGathered(v.pc);
+  if (VC.peers.get(v.id) === v) vcSend(v.id, { k: 'offer', sdp: v.pc.localDescription.sdp });
+}
+function vcDrop(id) {
+  const v = VC.peers.get(id); if (!v) return;
+  VC.peers.delete(id);
+  try { v.pc.close(); } catch (e) {}
+  if (v.el) v.el.srcObject = null;
+  for (const n of [v.src, v.gain, v.pan, v.an]) if (n) try { n.disconnect(); } catch (e) {}
+  if (v.icon) scene.remove(v.icon);
+}
+
+// ---------- hearing them: from their monke's head, quieter with distance ----------
+function vcHear(v, stream) {
+  const ctx = AU.ctx; if (!ctx) return;
+  if (!AU.voice) { AU.voice = ctx.createGain(); AU.voice.gain.value = save.vcVol ?? 1; AU.voice.connect(AU.out || AU.master); }
+  // Chrome only feeds a call into Web Audio while a media element plays it too (silently)
+  v.el = new Audio(); v.el.muted = true; v.el.srcObject = stream; v.el.play().catch(() => {});
+  v.src = ctx.createMediaStreamSource(stream); v.gain = ctx.createGain(); v.gain.gain.value = 0;
+  v.pan = ctx.createPanner(); v.pan.panningModel = 'HRTF'; v.pan.distanceModel = 'inverse'; v.pan.refDistance = 1.8; v.pan.maxDistance = 60; v.pan.rolloffFactor = 1;
+  v.an = ctx.createAnalyser(); v.an.fftSize = 512; v.buf = new Float32Array(512);
+  v.src.connect(v.an); v.src.connect(v.gain); v.gain.connect(v.pan); v.pan.connect(AU.voice);
+}
+const vcRms = (an, buf) => { an.getFloatTimeDomainData(buf); let e = 0; for (let i = 0; i < buf.length; i += 2) e += buf[i] * buf[i]; return Math.sqrt(e / (buf.length / 2)); };
+// sound waves over the head of whoever is talking
+function vcIcon(v, a) {
+  if (!VC.icon) {
+    const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+    g.fillStyle = 'rgba(8,20,14,.72)'; g.beginPath(); g.arc(64, 64, 60, 0, TAU); g.fill();
+    g.fillStyle = '#7dffb0'; g.beginPath(); g.arc(42, 64, 13, 0, TAU); g.fill();
+    g.strokeStyle = '#7dffb0'; g.lineCap = 'round'; g.lineWidth = 10;
+    for (const r of [28, 46]) { g.beginPath(); g.arc(42, 64, r, -0.75, 0.75); g.stroke(); }
+    const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
+    VC.icon = new THREE.SpriteMaterial({ map: tx, transparent: true, depthTest: false, fog: false });
+  }
+  if (!v.icon) { v.icon = new THREE.Sprite(VC.icon); v.icon.scale.set(0.2, 0.2, 1); v.icon.renderOrder = 20; scene.add(v.icon); }
+  v.icon.visible = !!(a && a.tag.sp.visible && v.talk > 0);
+  if (v.icon.visible) { v.icon.position.copy(a.tag.sp.position); v.icon.position.y += 0.21; v.icon.scale.setScalar(0.18 + Math.min(0.08, v.lvl)); }
+}
+
+// ---------- per frame ----------
+function vcUpdate(dt) {
+  if (!vcWanted()) { if (VC.ready || VC.peers.size || VC.mic) vcStop(true); return; }
+  if (!VC.ready) { if (!VC.starting) vcStart(); return; }
+  const t = now();
+  // say hello to everyone here with voice on (the lower id goes first); let go of anyone who turned it off or left
+  for (const [id, p] of net.peers) {
+    let v = VC.peers.get(id);
+    if (!(p.st.vo | 0)) { if (v) vcDrop(id); continue; }
+    const cs = v && v.pc.connectionState;
+    if (vcLeader(id)) {
+      if (v && (cs === 'failed' || cs === 'closed' || (cs !== 'connected' && t - v.t0 > 14))) { vcDrop(id); v = null; }
+      if (!v && t - (VC.retry.get(id) || 0) > 4) { VC.retry.set(id, t); vcOffer(vcPeer(id)).catch(() => vcDrop(id)); }
+    } else if (v && (cs === 'failed' || cs === 'closed' || (cs !== 'connected' && t - v.t0 > 20))) vcDrop(id);
+  }
+  for (const id of [...VC.peers.keys()]) if (!net.peers.has(id)) vcDrop(id);
+  // where each voice comes from, how loud, and who's talking (only people in the same place as you)
+  const ctx = AU.ctx;
+  for (const [id, v] of VC.peers) {
+    const p = net.peers.get(id), a = AV.get(id); if (!v.gain || !p || !ctx) continue;
+    const hear = p.st.z === P.zone.key && !VC.mute.has(id);
+    v.gain.gain.setTargetAtTime(hear ? 1 : 0, ctx.currentTime, 0.06);
+    if (a) setPos(v.pan, a.hp.x, a.hp.y, a.hp.z);
+    v.lvl += (vcRms(v.an, v.buf) - v.lvl) * Math.min(1, dt * 12);
+    v.talk = hear && v.lvl > 0.012 ? 0.35 : Math.max(0, v.talk - dt);
+    vcIcon(v, a);
+  }
+  if (VC.micAn) VC.level += (vcRms(VC.micAn, VC.micBuf) - VC.level) * Math.min(1, dt * 12);
+  VC.hudT -= dt; if (VC.hudT <= 0) { VC.hudT = 0.12; vcHud(); }
+  VC.listT -= dt; if (VC.listT <= 0 && pauseOpen()) { VC.listT = 1; vcPauseList(); }
+}
+// what you tell everyone: voice on (1), and whether your mic is live (2)
+function vcState(st) { if (save.vc && VC.ready) st.vo = VC.mic && !VC.muted ? 2 : 1; }
+
+// ---------- what you see: the mic light, settings, the pause list ----------
+function vcHud() {
+  const el = $('mic'); if (!el) return;
+  const on = VC.ready && state === 'play' && !vr.on; el.hidden = !on; if (!on) return;
+  const n = [...VC.peers.values()].filter((v) => v.pc.connectionState === 'connected').length;
+  el.className = VC.muted ? 'off' : !VC.mic ? 'listen' : VC.level > 0.02 ? 'talk' : '';
+  el.textContent = (VC.muted ? 'MIC MUTED · V' : !VC.mic ? 'LISTENING ONLY' : 'MIC ON') + ' · ' + n + (n === 1 ? ' friend' : ' friends');
+}
+function vcSyncUI() {
+  const ok = vcSupported();
+  $('vOff').classList.toggle('on', !save.vc); $('vOn').classList.toggle('on', !!save.vc);
+  $('sVoice').value = Math.round((save.vcVol ?? 1) * 100);
+  $('vNote').textContent = !ok ? 'Voice chat works on the website (Claude pages can\'t use the microphone).' : 'Works in your own room, not in PUBLIC. Headphones stop echo. V mutes your mic (left stick click in VR).';
+  vcCardBtn(); $('pMic').textContent = VC.muted ? 'Unmute my mic' : 'Mute my mic';
+  vcHud(); if (pauseOpen()) vcPauseList();
+}
+function vcCardBtn() { const b = $('mFrVoice'); if (!b) return; b.hidden = !vcSupported(); b.textContent = 'Voice chat: ' + (save.vc ? 'on' : 'off'); b.classList.toggle('on', !!save.vc); }
+function vcPauseList() {
+  const box = $('pVoice'); if (!box) return;
+  box.hidden = !(save.vc && vcSupported() && state === 'play'); if (box.hidden) return;
+  const list = $('pPeople'); list.textContent = '';
+  const line = (txt) => { const d = document.createElement('div'); d.className = 'pnote'; d.textContent = txt; list.appendChild(d); };
+  if (!vcPrivate()) { line('Voice works in your own room. In PUBLIC, nobody can talk to you.'); return; }
+  if (!net.peers.size) { line('Nobody else is in this room yet.'); return; }
+  for (const [id, p] of net.peers) {
+    const row = document.createElement('div'); row.className = 'prow';
+    const nm = document.createElement('span'), v = VC.peers.get(id), live = v && v.pc.connectionState === 'connected';
+    nm.textContent = cleanName(p.st.n) + (!(p.st.vo | 0) ? ' · voice off' : live ? '' : ' · connecting…');
+    row.appendChild(nm);
+    if (p.st.vo | 0) {
+      const b = document.createElement('button'); b.className = 'sm'; b.textContent = VC.mute.has(id) ? 'Unmute' : 'Mute';
+      b.addEventListener('click', () => { sfx('click'); if (VC.mute.has(id)) VC.mute.delete(id); else VC.mute.add(id); vcPauseList(); });
+      row.appendChild(b);
+    }
+    list.appendChild(row);
+  }
+}
+$('vOff').addEventListener('click', () => { sfx('click'); vcSet(false); });
+$('vOn').addEventListener('click', () => { sfx('click'); vcSet(true); });
+$('sVoice').addEventListener('input', (e) => { save.vcVol = e.target.value / 100; if (AU.voice) AU.voice.gain.value = save.vcVol; markSave(); });
+$('pMic').addEventListener('click', () => { sfx('click'); vcToggleMic(); });
+$('mFrVoice').addEventListener('click', () => { sfx('click'); vcSet(!save.vc); });
 // ---------- boot, menu, VR session, main loop ----------
 function onLookChanged() {
   if (me) setColor(me, colorOf(save.col));
@@ -6385,6 +6605,7 @@ function syncSettingsUI() {
   setR('sVol', Math.round(save.vol * 100)); setR('sMus', Math.round(save.mus * 100)); setR('sSens', Math.round((save.sens || 1) * 100));
   $('gHi').classList.toggle('on', save.gfx !== 'fast'); $('gLo').classList.toggle('on', save.gfx === 'fast');
   for (const b of document.querySelectorAll('[data-turn]')) b.classList.toggle('on', +b.dataset.turn === (save.turn ?? 45));
+  vcSyncUI();
 }
 function openSettings() { syncSettingsUI(); $('setSheet').hidden = false; }
 $('sVol').addEventListener('input', (e) => { save.vol = e.target.value / 100; audioInit(); setVolumes(); markSave(); });
@@ -6400,7 +6621,7 @@ $('howClose').addEventListener('click', () => { sfx('click'); $('howSheet').hidd
 function pauseFlat(on) {
   if (on && (state !== 'play' || vr.on)) return;
   $('pauseSheet').hidden = !on;
-  if (on) $('pTag').textContent = 'Room ' + net.rc.slice(6).toUpperCase() + ' · ' + P.zone.name;
+  if (on) { $('pTag').textContent = 'Room ' + net.rc.slice(6).toUpperCase() + ' · ' + P.zone.name; vcPauseList(); }
   updLockMsg();
 }
 const pauseOpen = () => !$('pauseSheet').hidden;
@@ -6433,7 +6654,7 @@ $('bVR').addEventListener('click', async () => {
     $('mfoot').textContent = "The headset was blocked by this page (" + ((e && e.name) || 'error') + "). Claude's viewer doesn't allow VR, so open the game from its own web page to play in VR. You can still play on this screen.";
   }
 });
-const VRM = { yLatch: false, xLatch: false };
+const VRM = { yLatch: false, xLatch: false, sLatch: false };
 function vrInput(dt) {
   const gl = vr.src[0] && vr.src[0].gamepad;
   if (gl && gl.buttons) {
@@ -6445,7 +6666,8 @@ function vrInput(dt) {
       else if (P.zone.key === 'btm') leaveLobby();
       else if (P.zone.key === 'pool') dsLeave();
     }
-    VRM.xLatch = x; VRM.yLatch = y;
+    const sc = !!(gl.buttons[3] && gl.buttons[3].pressed); if (sc && !VRM.sLatch) vcToggleMic();      // left stick click: mute / unmute your mic
+    VRM.xLatch = x; VRM.yLatch = y; VRM.sLatch = sc;
   }
   const s = vr.src[1], gp = s && s.gamepad;
   if (gp && gp.buttons) { const ab = !!((gp.buttons[4] && gp.buttons[4].pressed) || (gp.buttons[5] && gp.buttons[5].pressed)); if (ab && !VRM.abLatch) { if (BM.type) useAbility(); else if (canReveal()) revealShape(); } VRM.abLatch = ab; }
@@ -6473,7 +6695,7 @@ function loop() {
       me.root.visible = !JS.on && (!BM.type || BM.type === 'mimic'); me.shadow.visible = me.root.visible; me.fc = P.fc;
       poseMonke(me, head, headQ, HP[0], HP[1], t, P.hand[0].hasQ ? P.hand[0].q : null, P.hand[1].hasQ ? P.hand[1].q : null);
       if (shakeT > 0) { shakeT -= dt; camera.rotation.z = (Math.random() - 0.5) * 0.08 * shakeT; camera.position.x = (Math.random() - 0.5) * 0.04 * shakeT; } else if (!vr.on) { camera.rotation.z = 0; camera.position.x = 0; }
-      interact(dt, t); updEnv(dt, t); updFlash(dt); updGame(dt, t); netUpdate(dt, t); updParts(dt); updFX(dt, t); updHUD(dt); updMirror();
+      interact(dt, t); updEnv(dt, t); updFlash(dt); updGame(dt, t); netUpdate(dt, t); vcUpdate(dt); updParts(dt); updFX(dt, t); updHUD(dt); updMirror();
       audioUpdate(dt, (ZONES[P.zone.key] && ZONES[P.zone.key].amb) || 'day', P.vel.length());
       saveT -= dt; if (saveT <= 0) { saveT = 3; flushSave(); }
       boardT -= dt; if (boardT <= 0) { boardT = 1; if (BOARD && P.zone.key === 'spawn') BOARD.redraw(); }
@@ -6484,7 +6706,7 @@ function loop() {
       const a = Math.sin(menuT * 0.04) * 0.5 + 0.35, cx = 10 + Math.sin(a) * 17, cz = -3 + Math.cos(a) * 17;
       camera.position.set(cx, 5.5, cz); camera.lookAt(8.5, 4.6, -3); camera.updateMatrixWorld(true); syncRig();
       if (P.zone !== ZONES.spawn) { P.zone = ZONES.spawn; applyZoneEnv(ZONES.spawn, true); }
-      updEnv(dt, t); updFX(dt, t); updMirror(); netUpdate(dt, t);
+      updEnv(dt, t); updFX(dt, t); updMirror(); netUpdate(dt, t); vcUpdate(dt);
       audioUpdate(dt, 'day', 0);
     }
     lightT -= dt; if (lightT <= 0) { lightT = 2; lightStatics(); }
