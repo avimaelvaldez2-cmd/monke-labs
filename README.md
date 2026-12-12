@@ -1,13 +1,13 @@
 # Monke Labs
 
-A Gorilla-Tag-style VR horror game that runs in the browser. Climb and swing around a sunny grove, then go down into the dark lab: find 3 fuses, power the generator and escape by elevator before the monsters catch you. Or play **Be the Monster**: one player is picked to hunt everyone else across four maps and four modes.
+A Gorilla-Tag-style VR horror game that runs in the browser. Climb and swing around a sunny grove, then go down into the dark lab: find 3 fuses, power the generator and escape by elevator before the monsters catch you. Or play **Be the Monster** (one player hunts everyone else across four maps and four modes), or **Don't Splash** (cross a flooded pool without making a sound).
 
 Play: https://avimaelvaldez2-cmd.github.io/monke-labs/
 
 Open the link in the Meta Quest Browser and press **Play in VR**. It also plays on a computer (WASD, mouse, E to use, F for the flashlight) and on phones.
 
 ## The game
-- **Monke Grove (spawn):** a treehouse with the computer (room code, name, color), a mirror, the server board and credits. The bunker door leads down to the lab. The green **Be the Monster** door on the west side leads to the Monster Lobby.
+- **Monke Grove (spawn):** a treehouse with the computer (room code, name, color), a mirror, the server board and credits. The bunker door leads down to the lab. The green **Be the Monster** door on the west side leads to the Monster Lobby, and the blue pool house on the east side is **Don't Splash**.
 - **The Lab:** the power fails as soon as you arrive. Find 3 fuses in the dark, plug them into the generator, then ride the elevator out.
 - **Monsters:** every round three specimens are loose in the lab (the elevator tells you which). Each one has its own power:
   - **The Stalker:** hunts by sight and sound. Shine your flashlight in its face to slow it down.
@@ -33,6 +33,14 @@ Go through the green door on the west side of the grove into the **Monster Lobby
 - **Start:** a match starts 30 seconds after someone is in the lobby, or 5 seconds after anyone presses **START**.
 - **The match:** 3 minutes. Monkes win if anyone is still uncaught when the timer runs out; the monster wins by catching everyone. The monster is released 8 seconds after the monkes. Bot monkes fill in when there are fewer than 4 monkes.
 - **Monster cam:** if you're caught (or arrive mid-match), you go back to the lobby and can watch the match on the big screen, which follows the monster.
+
+## Don't Splash
+Walk into the blue pool house on the east side of the grove. It's a horror obby in flooded poolrooms, inspired by the Roblox game Don't Splash.
+
+- **Waiting room:** stand on **NARROW**, **MIX** or **BIG** to vote for the course. The round starts when the 36-second clock runs out, or 5 seconds after everyone has voted.
+- **The course:** five rooms of platforms over the water, laid out fresh every round: a pillar hall, a broken walkway, sinking tiles, moving platforms, and a memory bridge where only one tile per row is real (the safe path lights up every 14 seconds). Reach the EXIT within 5 minutes.
+- **The Listener:** blind, and it hunts by sound. Every splash (falling in, wading, a hand dipped in the water in VR) tells it where you are. If you fall in, freeze. One Listener hunts groups of up to 3, two hunt bigger groups. The screen goes red when it's close enough to grab you, even mid-jump over its head.
+- **Death room:** caught players watch a big screen that shows what a living player sees, switching to the next player every 30 seconds. The waiting room has the same screen. Everyone goes back to the waiting room when the round ends.
 
 ## Graphics
 All lighting is baked ahead of time with a path tracer: soft shadows, light bouncing between surfaces, sun and sky, glowing panels and flickering light groups. The headset only has to draw it, so it stays smooth on Quest. Moving things (monkes, monsters) pick up the baked light from light probes. The flashlight lights surface detail live.
