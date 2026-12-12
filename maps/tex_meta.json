@@ -208,5 +208,85 @@
 ],
 "rough": 0.45,
 "scale": 0.6
+},
+{
+"name": "wallpaper",
+"albedo": [
+0.6274,
+0.5044,
+0.1365
+],
+"rough": 0.85,
+"scale": 1.5
+},
+{
+"name": "bcarpet",
+"albedo": [
+0.3941,
+0.3067,
+0.1193
+],
+"rough": 0.98,
+"scale": 1.4
+},
+{
+"name": "cinder",
+"albedo": [
+0.7272,
+0.7032,
+0.6336
+],
+"rough": 0.8,
+"scale": 1.6
+},
+{
+"name": "checker",
+"albedo": [
+0.3416,
+0.343,
+0.3122
+],
+"rough": 0.35,
+"scale": 1.2
+},
+{
+"name": "locker",
+"albedo": [
+0.5214,
+0.5406,
+0.5682
+],
+"rough": 0.45,
+"scale": 1.8
+},
+{
+"name": "chalkboard",
+"albedo": [
+0.0257,
+0.0685,
+0.0413
+],
+"rough": 0.9,
+"scale": 2.0
+},
+{
+"name": "caverock",
+"albedo": [
+0.1585,
+0.1345,
+0.1023
+],
+"rough": 0.75,
+"scale": 3.0
+},
+{
+"name": "hardwood",
+"albedo": [
+0.6426,
+0.3678,
+0.1401
+],
+"rough": 0.35,
+"scale": 1.6
 }
 ]

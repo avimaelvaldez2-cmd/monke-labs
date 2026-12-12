@@ -112,7 +112,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
   <p><b>Computer:</b> WASD to move, Space to jump, mouse to look, E or click to use, F for your flashlight.</p>
   <p><b>Phone:</b> left thumb moves, drag to look, buttons to jump, use and light.</p>
   <p><b>The Lab:</b> go through the bunker door at spawn. Find <b>3 fuses</b>, plug them into the generator, then ride the elevator out. Monsters hunt you in the dark. If one touches you, you're caught.</p>
-  <p><b>Be the Monster:</b> walk down the path to the bunker and press the button on any specimen tank to become that monster. You hunt the monkes in the lab (bots join when you're on your own). Each monster has a power: <b>Q</b> or <b>F</b> on a computer, <b>A/B</b> in VR, <b>POWER</b> on a phone. Touch a monke with your claws to catch it. Press <b>BE A MONKE</b> by the tanks to change back.</p>
+  <p><b>Be the Monster:</b> go through the green door on the west side of the grove into the Monster Lobby. Press a tank button to pick your monster, vote for a map (Backrooms, Halls, Caves, Facility) and a mode (Classic, Two Monsters, Infection, Shapeshifter), then press <b>START</b>. Everyone has a <b>monster chance</b> that grows while you play; the game picks the monster by those chances, and yours goes back to 0% after you've been the monster. Monkes win by staying alive until the timer runs out. Monsters catch monkes with their claws and use their power with <b>Q</b> or <b>F</b> on a computer, <b>A/B</b> in VR, <b>POWER</b> on a phone. If you're caught, watch the rest on the <b>monster cam</b> in the lobby.</p>
   <p>Change your <b>name, color and room</b> at the computer in the treehouse.</p>
   <button class="big close disp" id="howClose">GOT IT</button>
 </div></div>
@@ -585,17 +585,57 @@ function resolveTerrain(p, r) {
   }
   return false;
 }
+// ---------- carved rock (signed distance volume: > 0 in open air, < 0 in rock) ----------
+const SDFS = [];
+function addSdf(c, data) {
+  const s = Object.assign({}, c, { d: data, ny: c.n[1], nz: c.n[2] });
+  s.x1 = c.o[0] + (c.n[0] - 1) * c.step; s.y1 = c.o[1] + (c.n[1] - 1) * c.step; s.z1 = c.o[2] + (c.n[2] - 1) * c.step;
+  SDFS.push(s); return s;
+}
+function sdfAt(s, x, y, z) {
+  const fx = (x - s.o[0]) / s.step, fy = (y - s.o[1]) / s.step, fz = (z - s.o[2]) / s.step, n = s.n;
+  if (fx < 0 || fz < 0 || fx > n[0] - 1 || fz > n[2] - 1) return 99;
+  if (fy < 0) return -1; if (fy > n[1] - 1) return -1;   // above / below the volume is solid rock
+  const i = Math.min(Math.floor(fx), n[0] - 2), j = Math.min(Math.floor(fy), n[1] - 2), k = Math.min(Math.floor(fz), n[2] - 2);
+  const tx = fx - i, ty = fy - j, tz = fz - k, NY = s.ny, NZ = s.nz, d = s.d;
+  const o = (i * NY + j) * NZ + k, ox = NY * NZ;
+  const c00 = d[o] + (d[o + ox] - d[o]) * tx, c01 = d[o + 1] + (d[o + ox + 1] - d[o + 1]) * tx;
+  const c10 = d[o + NZ] + (d[o + ox + NZ] - d[o + NZ]) * tx, c11 = d[o + NZ + 1] + (d[o + ox + NZ + 1] - d[o + NZ + 1]) * tx;
+  const c0 = c00 + (c10 - c00) * ty, c1 = c01 + (c11 - c01) * ty;
+  return (c0 + (c1 - c0) * tz) * s.q;
+}
+function sdfOf(x, z) { for (const s of SDFS) if (x >= s.o[0] && x <= s.x1 && z >= s.o[2] && z <= s.z1) return s; return null; }
+const SDF_COL = { s: 'rock', t: 4 };
+function resolveSdf(p, r) {
+  const s = sdfOf(p.x, p.z); if (!s) return false;
+  const d = sdfAt(s, p.x, p.y, p.z); if (d >= r) return false;
+  const e = s.step * 0.5;
+  let nx = sdfAt(s, p.x + e, p.y, p.z) - sdfAt(s, p.x - e, p.y, p.z), ny = sdfAt(s, p.x, p.y + e, p.z) - sdfAt(s, p.x, p.y - e, p.z), nz = sdfAt(s, p.x, p.y, p.z + e) - sdfAt(s, p.x, p.y, p.z - e);
+  const l = Math.hypot(nx, ny, nz); if (l < 1e-6) { nx = 0; ny = 1; nz = 0; } else { nx /= l; ny /= l; nz /= l; }
+  const pen = r - d; p.x += nx * pen; p.y += ny * pen; p.z += nz * pen;
+  RES.n.set(nx, ny, nz); SDF_COL.s = s.s || 'rock'; RES.col = SDF_COL; return true;
+}
 function resolveSphere(p, r, iters = 3) {
   const c = resolveBoxes(p, r, iters);
   if (HFS.length) {
     const n0x = RES.n.x, n0y = RES.n.y, n0z = RES.n.z;
     if (resolveTerrain(p, r)) { if (c) { RES.n.x += n0x; RES.n.y += n0y; RES.n.z += n0z; RES.col = c; } RES.n.normalize(); return RES.col; }
   }
+  if (SDFS.length) {
+    const n0x = RES.n.x, n0y = RES.n.y, n0z = RES.n.z;
+    let hit = false; for (let it = 0; it < 2; it++) { if (resolveSdf(p, r)) hit = true; else break; }
+    if (hit) { if (c) { RES.n.x += n0x; RES.n.y += n0y; RES.n.z += n0z; } RES.n.normalize(); RES.col = c || SDF_COL; return RES.col; }
+  }
   return c;
 }
 function groundY(x, y, z) {
   let best = null;
   for (const hf of HFS) if (x >= hf.x0 && x <= hf.x1 && z >= hf.z0 && z <= hf.z1) { const h = hfHeight(hf, x, z); if (h <= y + 0.3 && (best === null || h > best)) best = h; }
+  const sv = SDFS.length ? sdfOf(x, z) : null;
+  if (sv) {   // step down through the open air to the rock below
+    let yy = y + 0.3, prev = sdfAt(sv, x, yy, z);
+    if (prev > 0) for (let k = 0; k < 120 && yy > sv.o[1]; k++) { const y2 = yy - 0.1, d2 = sdfAt(sv, x, y2, z); if (d2 <= 0) { const g = yy - 0.1 * prev / Math.max(1e-4, prev - d2); if (best === null || g > best) best = g; break; } yy = y2; prev = d2; }
+  }
   const cand = query(x, z, 0.05);
   for (const c of cand) {
     if (c.t === 0) { if (x >= c.min[0] && x <= c.max[0] && z >= c.min[2] && z <= c.max[2] && c.max[1] <= y + 0.3 && (best === null || c.max[1] > best)) best = c.max[1]; }
@@ -619,6 +659,7 @@ function rayHit(a, b, r = 0.02) {
       else if (c.t === 2) { if (_rq.y > c.y0 && _rq.y < c.y1 && Math.hypot(_rq.x - c.x, _rq.z - c.z) < c.r + r) return i / steps; }
     }
     for (const hf of HFS) if (_rq.x >= hf.x0 && _rq.x <= hf.x1 && _rq.z >= hf.z0 && _rq.z <= hf.z1 && _rq.y < hfHeight(hf, _rq.x, _rq.z)) return i / steps;
+    if (SDFS.length) { const sv = sdfOf(_rq.x, _rq.z); if (sv && sdfAt(sv, _rq.x, _rq.y, _rq.z) < r) return i / steps; }
   }
   return -1;
 }
@@ -653,18 +694,27 @@ uniform sampler2DArray tAlb; uniform sampler2DArray tNrm; uniform sampler2D tLM;
 uniform float lmMax; uniform float hasLF; uniform vec3 gCol[3]; uniform vec3 gInt;
 uniform vec3 fPos; uniform vec3 fDir; uniform vec3 fCol; uniform vec2 fCos; uniform float fRange;
 uniform vec3 fogCol; uniform float fogDen; uniform float exposure; uniform float rough[32]; uniform float time; uniform vec4 bo[4]; uniform vec4 grade; uniform vec3 nv;
+uniform float triLay; uniform float triScale;
 varying vec3 vW; varying vec3 vN; varying vec2 vUV; varying vec2 vL; varying float vLay; varying vec3 vTint; varying vec4 vVL; varying vec4 vVF; varying float vEm;
 vec3 srgbDec(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
 void main() {
   float lay = floor(vLay + 0.5);
-  vec3 alb = texture(tAlb, vec3(vUV, lay)).rgb * vTint;
   vec3 N = normalize(vN);
+  vec2 uvP = vUV;
+  vec3 alb;
+  if (abs(lay - triLay) < 0.5) {
+    // triplanar: blend the three axis projections by the normal
+    vec3 w = pow(abs(N), vec3(4.0)); w /= (w.x + w.y + w.z);
+    vec3 p = vW / triScale;
+    alb = (texture(tAlb, vec3(p.zy, lay)).rgb * w.x + texture(tAlb, vec3(p.xz, lay)).rgb * w.y + texture(tAlb, vec3(p.xy, lay)).rgb * w.z) * vTint;
+    vec3 an0 = abs(N); uvP = an0.y >= an0.x && an0.y >= an0.z ? vec2(p.x, p.z * sign(N.y)) : an0.x >= an0.z ? vec2(-p.z * sign(N.x), p.y) : vec2(p.x * sign(N.z), p.y);
+  } else alb = texture(tAlb, vec3(vUV, lay)).rgb * vTint;
   // tangent frame matching the builder's planar UVs
   vec3 an = abs(N); vec3 T; vec3 B;
   if (an.y >= an.x && an.y >= an.z) { T = vec3(1.0, 0.0, 0.0); B = vec3(0.0, 0.0, sign(N.y)); }
   else if (an.x >= an.z) { T = vec3(0.0, 0.0, -sign(N.x)); B = vec3(0.0, 1.0, 0.0); }
   else { T = vec3(sign(N.z), 0.0, 0.0); B = vec3(0.0, 1.0, 0.0); }
-  vec3 tn = texture(tNrm, vec3(vUV, lay)).xyz * 2.0 - 1.0;
+  vec3 tn = texture(tNrm, vec3(uvP, lay)).xyz * 2.0 - 1.0;
   vec3 Np = normalize(T * tn.x + B * tn.y + N * max(tn.z, 0.2));
   // baked light (radiosity factor) + flicker groups
   vec3 M; vec3 F;
@@ -711,7 +761,7 @@ function makeWorldMaterial(lm, lf, maxm) {
       tAlb: { value: WORLD.tAlb }, tNrm: { value: WORLD.tNrm }, tLM: { value: lm }, tLF: { value: lf || lm },
       lmMax: { value: maxm }, hasLF: { value: lf ? 1 : 0 }, gCol: { value: GROUPS.col }, gInt: { value: GROUPS.int },
       fPos: { value: FLASH.pos }, fDir: { value: FLASH.dir }, fCol: { value: new THREE.Color(0, 0, 0) }, fCos: { value: new THREE.Vector2(FLASH.cosO, FLASH.cosI) }, fRange: { value: FLASH.range },
-      fogCol: { value: ENVU.fogCol }, fogDen: { value: ENVU.fogDen }, exposure: { value: 1 }, rough: { value: ROUGH }, time: { value: 0 }, bo: { value: BO }, grade: { value: GRADE }, nv: { value: NV },
+      fogCol: { value: ENVU.fogCol }, fogDen: { value: ENVU.fogDen }, exposure: { value: 1 }, rough: { value: ROUGH }, time: { value: 0 }, bo: { value: BO }, grade: { value: GRADE }, nv: { value: NV }, triLay: { value: -9 }, triScale: { value: 3 },
     },
   });
 }
@@ -778,8 +828,10 @@ async function loadMap(name) {
   }
   scene.add(grp);
   for (const c of hdr.cols) {
-    if (c.t === 3) addHeightfield(c); else colAdd(c);
+    if (c.t === 3) addHeightfield(c); else if (c.t === 4) addSdf(c, B('sdf', Int8Array)); else colAdd(c);
   }
+  // rock mapped from three sides (no stretching on curved cave walls)
+  const tri = hdr.env && hdr.env.tri; if (tri && WORLD.matIndex && WORLD.matIndex[tri] !== undefined) { mat.uniforms.triLay.value = WORLD.matIndex[tri]; mat.uniforms.triScale.value = (WORLD.meta[WORLD.matIndex[tri]] || {}).scale || 3; }
   const probes = new Float32Array(B('probes', Float32Array));
   const map = { name, hdr, grp, mat, lm, lf, probes, marks: hdr.marks, env: hdr.env, lights: hdr.lights };
   WORLD.maps[name] = map;
@@ -865,6 +917,7 @@ function updGroups(dt, t) {
     else if (mode === 'dying') { const n = Math.sin(t * 1.3 + k) + Math.sin(t * 3.7 + k * 3) * 0.6; v *= n < -0.9 ? 0.03 : n < -0.6 ? (Math.sin(t * 40) > 0 ? 0.8 : 0.1) : 0.9; }
     else if (mode === 'off') v = 0;
     else if (mode === 'strobe') v *= Math.sin(t * 18) > 0 ? 1 : 0.05;
+    else if (mode === 'pulse') v *= 0.72 + 0.28 * Math.sin(t * 1.1 + k) * Math.sin(t * 0.37 + k * 0.5);
     if (GROUPS.ev[g] > 0) { GROUPS.ev[g] -= dt; v *= Math.random() < 0.5 ? 0.02 : 0.25; }
     GROUPS.int.setComponent(g, v);
   }
@@ -1452,7 +1505,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Space') { jumpQ = true; e.preventDefault(); }
   if (e.code === 'KeyE') useQ = true;
   if (e.code === 'KeyF') { if (BM.type) useAbility(); else toggleLight(); }
-  if (e.code === 'KeyQ' && BM.type) useAbility();
+  if (e.code === 'KeyQ') { if (BM.type) useAbility(); else if (canReveal()) revealShape(); }
   if (e.code === 'KeyM') { if (save.vol > 0) { save.volPrev = save.vol; save.vol = 0; } else save.vol = save.volPrev || 0.8; setVolumes(); markSave(); toast(save.vol ? 'Sound on' : 'Sound off', 'Press M to toggle', save.vol ? '♪' : '×'); }
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
@@ -1496,7 +1549,7 @@ function updLockMsg() { $('lockmsg').hidden = isTouch || vr.on || state !== 'pla
     b.addEventListener('touchstart', (e) => { b.classList.add('down'); vib(8); fn(); e.preventDefault(); }, { passive: false });
     for (const ev of ['touchend', 'touchcancel']) b.addEventListener(ev, () => b.classList.remove('down'));
   };
-  press('tJump', () => { jumpQ = true; }); press('tUse', () => { useQ = true; }); press('tLight', () => { if (BM.type) useAbility(); else toggleLight(); });
+  press('tJump', () => { jumpQ = true; }); press('tUse', () => { useQ = true; }); press('tLight', () => { if (BM.type) useAbility(); else if (canReveal()) revealShape(); else toggleLight(); });
   cvs.addEventListener('touchstart', (e) => { if (state !== 'play') return; const t = e.changedTouches[0]; lid = t.identifier; ll = [t.clientX, t.clientY]; lmove = 0; }, { passive: true });
   addEventListener('touchmove', (e) => {
     for (const t of e.changedTouches) {
@@ -1537,7 +1590,7 @@ function toggleLight() {
 }
 const _fq = new THREE.Quaternion(), _fd = new V3();
 function updFlash(dt) {
-  const inLab = P.zone && P.zone.key === 'lab';
+  const inLab = inHunt();
   const want = inLab && P.light && !P.caught && !BM.type && !(P.lightKill > 0) ? 1 : 0;
   FLASH.target = want;
   FLASH.v = (FLASH.v || 0) + (want - (FLASH.v || 0)) * Math.min(1, dt * 12);
@@ -1554,11 +1607,19 @@ function updFlash(dt) {
 }
 
 // ---------- zones + environment ----------
+// areas sit far apart along x: the grove, the lab, the monster lobby, then the four match maps
 const ZONES = {
-  spawn: { key: 'spawn', name: 'Monke Grove', env: 'spawn' },
-  lab: { key: 'lab', name: 'The Lab', env: 'lab' },
+  spawn: { key: 'spawn', name: 'Monke Grove', x0: -1e9, x1: 250, amb: 'day' },
+  lab: { key: 'lab', name: 'The Lab', x0: 250, x1: 600, hunt: true, amb: 'lab' },
+  btm: { key: 'btm', name: 'Monster Lobby', x0: 600, x1: 850, amb: 'hub' },
+  backrooms: { key: 'backrooms', name: 'Backrooms', x0: 850, x1: 1150, hunt: true, amb: 'backrooms' },
+  halls: { key: 'halls', name: 'Halls', x0: 1150, x1: 1450, hunt: true, amb: 'school' },
+  caves: { key: 'caves', name: 'Caves', x0: 1450, x1: 1750, hunt: true, amb: 'mine' },
+  facility: { key: 'facility', name: 'Facility', x0: 1750, x1: 1e9, hunt: true, amb: 'lab' },
 };
-function zoneAt(p) { return p.x > 250 ? ZONES.lab : ZONES.spawn; }
+function zoneAt(p) { for (const k in ZONES) { const z = ZONES[k]; if (p.x >= z.x0 && p.x < z.x1) return WORLD.maps[k] ? z : ZONES.spawn; } return ZONES.spawn; }
+const isHunt = (k) => !!(ZONES[k] && ZONES[k].hunt);
+const inHunt = () => !!(P.zone && isHunt(P.zone.key));
 const ENV_T = { fog: new THREE.Color(), cur: null };
 function applyZoneEnv(z, instant) {
   const map = WORLD.maps[z.key]; if (!map) return;
@@ -1566,6 +1627,7 @@ function applyZoneEnv(z, instant) {
   const e = map.env || {};
   ENV_T.fog.set(e.fog ?? 0); ENV_T.den = e.fogDen ?? 0.02; ENV_T.exp = e.exposure ?? 1;
   if (e.groups) e.groups.forEach((c, i) => GROUPS.col[i].fromArray(c));
+  GROUPS.mode = e.gmode ? e.gmode.slice() : ['steady', 'steady', 'steady']; GROUPS.base = e.gbase ? e.gbase.slice() : [1, 1, 1];
   if (SKY.mesh) SKY.mesh.visible = !!e.sky;
   sunLight.intensity = e.sunCol ? (e.sunCol[0] + e.sunCol[1] + e.sunCol[2]) / 3 : 0;
   if (e.sun) sunLight.position.fromArray(e.sun).multiplyScalar(60);
@@ -1579,7 +1641,7 @@ function updEnv(dt, t) {
   if (z !== P.zone) { P.zone = z; applyZoneEnv(z, true); }
   const k = 1 - Math.exp(-dt * 2);
   // a monster sees in the dark: brighter, thinner fog, its own tint
-  const mv = !!BM.type && P.zone.key === 'lab';
+  const mv = !!BM.type && inHunt();
   const den = ENV_T.den * (P.zone.key === 'lab' ? (GAME.power ? 0.55 : 1) : 1) * (mv ? 0.4 : 1);
   ENVU.fogCol.lerp(ENV_T.fog, k); ENVU.fogDen += (den - ENVU.fogDen) * k; ENVU.exposure += (ENV_T.exp * (mv ? 1.25 : 1) - ENVU.exposure) * k;
   if (mv) { const c = MON[BM.type].vis; GRADE.set(c[0], c[1], c[2], GRADE.w + (0.45 - GRADE.w) * k); } else GRADE.w = Math.max(0, GRADE.w - dt * 2);
@@ -1809,6 +1871,10 @@ function myState() {
     if (BM.actT > 0) st.ax = 1;
     st.lt = 0;
   }
+  // Be the Monster: your chance, your monster, your votes, the match you're in (and the match itself if you run it)
+  st.mc = Math.round(save.mc || 0); st.pf = save.pf && MON[save.pf] ? monIdx(save.pf) : -1; st.vm = MATCH.vote.map; st.vd = MATCH.vote.mode; if (startHeld()) st.go = 1;
+  if (MATCH.inMatch) st.mt = MATCH.n;
+  st.mg = MATCH.isHost ? MATCH.gs : null;
   if (P.webT > 0) st.stk = 1;
   if (P.caught && P.caughtBy) st.cb = P.caughtBy;
   return st;
@@ -1819,7 +1885,7 @@ function publish() {
   else if (RELAY.links.length) relayPub(RELAY.topic, { id: net.myId, s: ++RELAY.seq, st: MYST });
 }
 function roomPlayers() {
-  const zn = (z) => (z === 'lab' ? 'The Lab' : 'Grove');
+  const zn = (z) => (ZONES[z] && z !== 'spawn' ? ZONES[z].name : 'Grove');
   const out = [{ id: net.myId || 'me', name: cleanName(save.name), color: '#' + colorOf(save.col).getHexString(), esc: save.escapes | 0, zone: P.caught ? 'Caught' : BM.type ? MON[BM.type].name : zn(P.zone ? P.zone.key : 'spawn'), me: true, mo: BM.type }];
   for (const [id, p] of net.peers) {
     const st = p.st, c = Array.isArray(st.c) ? st.c.map((v) => clamp(v | 0, 0, 9)) : [5, 5, 5];
@@ -1861,18 +1927,21 @@ function updAvatar(a, st, dt, t) {
   const col = Array.isArray(st.c) ? [0, 1, 2].map((i) => clamp(num(st.c[i], 5) | 0, 0, 9)) : [5, 5, 5], ck = col.join(',');
   if (ck !== a.col && st.mo !== 'mimic') { a.col = ck; setColor(a.g, colorOf(col)); }
   // only draw players in the same area as you (the grove and the lab are far apart)
-  const sameZone = (st.z === 'lab') === (P.zone && P.zone.key === 'lab');
-  const vis = sameZone && !st.cg;
+  const sameZone = st.z === (P.zone ? P.zone.key : 'spawn');
+  // players in the match show up on the monster cam while you watch from the lobby
+  const camVis = !sameZone && MCAM.on && st.z === MCAM.zone;
+  const vis = (sameZone || camVis) && !st.cg;
   // players wearing a monster get its body instead of the monke (the Mimic keeps the monke)
   const keepMonke = updBeastAvatar(a, st, dt, t, vis);
-  a.g.root.visible = vis && keepMonke; a.tag.sp.visible = sameZone && !(st.mo === 'crawler' && st.hd); a.g.shadow.visible = vis && keepMonke;
-  if (vis && keepMonke) poseMonke(a.g, a.hp, a.hq, a.lp, a.rp, t, a.hasLq ? a.lq : null, a.hasRq ? a.rq : null, !!st.lt && st.z === 'lab' && !st.mo);
+  a.g.root.visible = vis && keepMonke; a.tag.sp.visible = (sameZone || camVis) && !(st.mo === 'crawler' && st.hd); a.g.shadow.visible = vis && keepMonke;
+  if (vis && keepMonke) poseMonke(a.g, a.hp, a.hq, a.lp, a.rp, t, a.hasLq ? a.lq : null, a.hasRq ? a.rq : null, !!st.lt && isHunt(st.z) && !st.mo);
   else a.g.beam.visible = false;
   if (st.mo === 'mimic' && st.dg) { const fc = Array.isArray(st.dc) ? st.dc.map((v) => clamp(num(v) | 0, 0, 9)) : col; drawTag(a.tag, cleanName(st.dn), '#' + colorOf(fc).getHexString(), ''); }
   else drawTag(a.tag, cleanName(st.n), '#' + colorOf(col).getHexString(), st.cg ? 'CAUGHT' : st.mo && MON[st.mo] ? MON[st.mo].short : '');
   if (a.beast && a.beast.M.root.visible) a.tag.sp.position.set(a.hp.x, a.beast.M.root.position.y + MON[st.mo].hY + 0.55, a.hp.z);
   else a.tag.sp.position.set(a.hp.x, a.hp.y + 0.36, a.hp.z);
-  heatGlow(a.g, !!BM.type && P.zone && P.zone.key === 'lab' && !st.mo);
+  heatGlow(a.g, !!BM.type && inHunt() && !st.mo);
+  if (camVis) { MCAM.only.push(a.g.root, a.g.shadow, a.tag.sp, a.g.beam); if (a.beast) MCAM.only.push(a.beast.M.root); if (a.mim) MCAM.only.push(a.mim.face); }
   a.st = st;
 }
 function netUpdate(dt, t) {
@@ -2133,8 +2202,9 @@ function drawScreen(g, w, h, comp) {
     rows.push({ label: 'ESCAPES', val: String(save.escapes | 0) }); rows.push({ label: 'TIMES CAUGHT', val: String(save.caught | 0) });
     rows.push({ label: 'FUSES PLUGGED IN', val: String(save.fuses | 0) }); rows.push({ label: 'FASTEST ESCAPE', val: save.best ? fmtTime(save.best) : '--:--' });
     rows.push({ label: 'CAUGHT AS A MONSTER', val: String(save.bites | 0) });
+    rows.push({ label: 'MONSTER CHANCE', val: Math.round(save.mc || 0) + '%' });
   } else if (pg === 'HELP') {
-    ['FIND 3 FUSES, POWER THE GENERATOR,', 'RIDE THE ELEVATOR OUT. DON\'T GET CAUGHT.', 'BE THE MONSTER: PRESS A TANK BUTTON', 'BY THE BUNKER. POWER: Q · VR: A/B', 'FLASHLIGHT: F  ·  VR: X BUTTON'].forEach((t) => rows.push({ text: t }));
+    ['LAB: FIND 3 FUSES, POWER THE GENERATOR,', 'RIDE THE ELEVATOR OUT. DON\'T GET CAUGHT.', 'BE THE MONSTER: GREEN DOOR, WEST SIDE.', 'PICK A MONSTER, VOTE, PRESS START.', 'POWER: Q · VR: A/B · LIGHT: F · VR: X'].forEach((t) => rows.push({ text: t }));
   }
   let y = 140;
   for (const r of rows) {
@@ -2622,7 +2692,7 @@ function monsterNoise(kind, pos, vol = 1) {
 }
 // ---------- the lab round: fuses, generator, elevator, monsters (host-simulated), scares ----------
 const GAME = { isHost: false, gs: null, mine: { hf: -1, ins: -1 }, power: false, dread: 0, round: 0, enterT: -99, runT: 0, hostId: null, lastGs: null, arrived: false };
-const LAB = { ready: false, fuses: [], spots: [], gen: null, sockets: [], elev: null, vents: [], lockers: [], hides: [], nav: null, alarms: [] };
+let LAB = { ready: false, fuses: [], spots: [], gen: null, sockets: [], elev: null, vents: [], lockers: [], hides: [], nav: null, alarms: [] };
 const _v1 = new V3(), _v2 = new V3(), _v3 = new V3();
 
 // ---------- build the lab's moving parts ----------
@@ -2636,13 +2706,7 @@ function grateTex() {
 function buildLab() {
   const map = WORLD.maps.lab, mk = map.marks, H = map.hdr;
   LAB.nav = { nodes: H.nav.nodes, edges: H.nav.edges, adj: {} };
-  // the reception desk sits right across the lobby: walk around it (by the walls) instead of through it
-  { const ox = H.ox || 400, N = LAB.nav.nodes;
-    if (N.lobby && N.conn && !N.lobbySW) {
-      N.lobbySW = [ox - 4.4, 15.0]; N.lobbySE = [ox + 4.4, 15.0]; N.lobbyDW = [ox - 0.8, 14.6]; N.lobbyDE = [ox + 0.8, 14.6];
-      LAB.nav.edges = LAB.nav.edges.filter(([a, b]) => !((a === 'lobby' && b === 'conn') || (a === 'conn' && b === 'lobby')));
-      LAB.nav.edges.push(['lobbyW', 'lobbySW'], ['lobbySW', 'lobbyDW'], ['lobbyDW', 'conn'], ['lobbyE', 'lobbySE'], ['lobbySE', 'lobbyDE'], ['lobbyDE', 'conn'], ['lobbyDW', 'lobbyDE']);
-    } }
+  patchLobbyNav(LAB.nav, H.ox || 400);
   for (const k in LAB.nav.nodes) LAB.nav.adj[k] = [];
   for (const [a, b] of LAB.nav.edges) { LAB.nav.adj[a].push(b); LAB.nav.adj[b].push(a); }
   LAB.spots = (mk.fuse || []).map((p) => new V3(p[0], p[1], p[2]));
@@ -2693,6 +2757,22 @@ function buildLab() {
   LAB.ready = true;
 }
 
+// the reception desk sits right across the lab's lobby: walk around it (by the walls) instead of through it
+function patchLobbyNav(nav, ox) {
+  const N = nav.nodes;
+  if (N.lobby && N.conn && !N.lobbySW) {
+    N.lobbySW = [ox - 4.4, 15.0]; N.lobbySE = [ox + 4.4, 15.0]; N.lobbyDW = [ox - 0.8, 14.6]; N.lobbyDE = [ox + 0.8, 14.6];
+    nav.edges = nav.edges.filter(([a, b]) => !((a === 'lobby' && b === 'conn') || (a === 'conn' && b === 'lobby')));
+    nav.edges.push(['lobbyW', 'lobbySW'], ['lobbySW', 'lobbyDW'], ['lobbyDW', 'conn'], ['lobbyE', 'lobbySE'], ['lobbySE', 'lobbyDE'], ['lobbyDE', 'conn'], ['lobbyDW', 'lobbyDE']);
+  }
+  // the server racks fill the middle of the server room: go round them by the walls
+  if (N.srvD && N.srv1 && !N.srvE) {
+    N.srvE = [ox + 21.6, -23.2]; N.srvA = [ox + 21.6, -26.3]; N.srvW = [ox + 13.1, -26.3];
+    const cut = (a, b) => (x) => !((x[0] === a && x[1] === b) || (x[0] === b && x[1] === a));
+    nav.edges = nav.edges.filter(cut('srvD', 'srv1')).filter(cut('srv1', 'srv3'));
+    nav.edges.push(['srvD', 'srvE'], ['srvE', 'srvA'], ['srvA', 'srv1'], ['srv1', 'srvW'], ['srvW', 'srv3']);
+  }
+}
 // ---------- navigation ----------
 function nearestNode(p, allowVent, maxD = 30) {
   let best = null, bd = 1e9;
@@ -2726,14 +2806,16 @@ function randomNode(allowVent, awayFrom, minD = 0) {
 }
 
 // ---------- host simulation ----------
-const SIM = { mons: [], round: 0, fuses: [], power: 0, powerT: 0, emptyT: 0, t: 0, lineup: [], bots: [], webs: [], bo: [], botsOn: false, escaped: 0, endT: 0, res: '', abSeen: {} };
+let SIM = { mons: [], round: 0, fuses: [], power: 0, powerT: 0, emptyT: 0, t: 0, lineup: [], bots: [], webs: [], bo: [], botsOn: false, escaped: 0, endT: 0, res: '', abSeen: {} };
+const LABCTX = { lab: LAB, sim: SIM };
+let CTXZ = 'lab';   // the area the host simulation is running for (the lab, or a match map)
 const arrV = (a, d) => (Array.isArray(a) && a.length >= 3 ? new V3(num(a[0]), num(a[1]), num(a[2])) : d.clone());
 // monkes still in play in the lab (players + bots); monster players are listed by labMonsters()
 function labPlayers() {
   const out = [];
-  if (P.zone && P.zone.key === 'lab' && !P.caught && state === 'play' && !BM.type) out.push({ id: net.myId || 'me', pos: head.clone(), light: !!FLASH.target, dir: _v1.set(0, 0, -1).applyQuaternion(headQ).clone(), gp: GAME.mine, me: true, stuck: P.webT > 0 });
+  if (P.zone && P.zone.key === CTXZ && !P.caught && state === 'play' && !BM.type) out.push({ id: net.myId || 'me', pos: head.clone(), light: !!FLASH.target, dir: _v1.set(0, 0, -1).applyQuaternion(headQ).clone(), gp: GAME.mine, me: true, stuck: P.webT > 0 });
   for (const [id, p] of net.peers) {
-    const st = p.st; if (st.z !== 'lab' || st.cg || st.mo || !Array.isArray(st.h)) continue;
+    const st = p.st; if (st.z !== CTXZ || st.cg || st.mo || !Array.isArray(st.h)) continue;
     const q = new THREE.Quaternion(num(st.h[3]), num(st.h[4]), num(st.h[5]), num(st.h[6], 1));
     out.push({ id, pos: new V3(num(st.h[0]), num(st.h[1]), num(st.h[2])), light: !!st.lt, dir: new V3(0, 0, -1).applyQuaternion(q), gp: st.gp || {}, me: false, stuck: !!st.stk });
   }
@@ -2741,16 +2823,16 @@ function labPlayers() {
   return out;
 }
 function humanMonkesInLab() {
-  let n = P.zone && P.zone.key === 'lab' && !P.caught && state === 'play' && !BM.type ? 1 : 0;
-  for (const [, p] of net.peers) if (p.st.z === 'lab' && !p.st.cg && !p.st.mo) n++;
+  let n = P.zone && P.zone.key === CTXZ && !P.caught && state === 'play' && !BM.type ? 1 : 0;
+  for (const [, p] of net.peers) if (p.st.z === CTXZ && !p.st.cg && !p.st.mo) n++;
   return n;
 }
 // players who are wearing a monster, in the lab
-function labMonsters() {
+function labMonsters(z = CTXZ) {
   const out = [];
-  if (BM.type && P.zone && P.zone.key === 'lab' && state === 'play') out.push({ id: net.myId || 'me', type: BM.type, h: head.clone(), l: HP[0].clone(), r: HP[1].clone(), dg: BM.disg ? 1 : 0, fz: BM.frozen ? 1 : 0, hd: BM.hidden ? 1 : 0, me: true, ab: BM.abSeq, abK: BM.abKind, wb: BM.webs.map((w) => [w.x, w.y, w.z]), pos: new V3(head.x, 0, head.z), visible: !(BM.disg || BM.hidden) });
+  if (BM.type && P.zone && P.zone.key === z && state === 'play') out.push({ id: net.myId || 'me', type: BM.type, h: head.clone(), l: HP[0].clone(), r: HP[1].clone(), dg: BM.disg ? 1 : 0, fz: BM.frozen ? 1 : 0, hd: BM.hidden ? 1 : 0, me: true, ab: BM.abSeq, abK: BM.abKind, wb: BM.webs.map((w) => [w.x, w.y, w.z]), pos: new V3(head.x, 0, head.z), visible: !(BM.disg || BM.hidden) });
   for (const [id, p] of net.peers) {
-    const st = p.st; if (st.z !== 'lab' || !st.mo || !MON[st.mo] || !Array.isArray(st.h)) continue;
+    const st = p.st; if (st.z !== z || !st.mo || !MON[st.mo] || !Array.isArray(st.h)) continue;
     const h = new V3(num(st.h[0]), num(st.h[1]), num(st.h[2]));
     out.push({ id, type: st.mo, h, l: arrV(st.l, h), r: arrV(st.r, h), dg: st.dg ? 1 : 0, fz: st.fz ? 1 : 0, hd: st.hd ? 1 : 0, me: false, ab: Array.isArray(st.ab) ? num(st.ab[0]) : 0, abK: Array.isArray(st.ab) ? String(st.ab[1] || '') : '', wb: Array.isArray(st.wb) ? st.wb.slice(0, 6) : [], pos: new V3(h.x, 0, h.z), visible: !(st.dg || st.hd) });
   }
@@ -2948,7 +3030,10 @@ function electHost() {
 }
 
 // ---------- what everyone sees ----------
-const MV = [];  // monster visuals
+const VIEWS = { lab: { MV: [], BOTV: new Map() }, match: { MV: [], BOTV: new Map() } };
+let MV = VIEWS.lab.MV;  // monster visuals (of the view being drawn)
+let BOTV = VIEWS.lab.BOTV;
+function useView(k) { MV = VIEWS[k].MV; BOTV = VIEWS[k].BOTV; }
 function monVis(i, type) {
   let v = MV[i];
   if (v && v.type !== type) { freeMon(v.M); if (v.tag) scene.remove(v.tag.sp); v = null; }
@@ -2967,7 +3052,7 @@ let caughtLock = 0;
 function updLabView(dt, t) {
   const gs = GAME.isHost ? GAME.gs : GAME.lastGs;
   const inLab = P.zone && P.zone.key === 'lab';
-  GAME.dread = 0;
+  VIEWZ = 'lab';
   if (!gs || !inLab) { for (const v of MV) hideMonVis(v); for (const f of LAB.fuses) f.g.visible = false; GAME.power = false; updBots([], dt, t); return; }
   if (gs.r !== GAME.round) { onNewRound(gs); GAME.round = gs.r; }
   if (gs.p && !GAME.power) onPowerOn();
@@ -3070,7 +3155,7 @@ function updMonVis(a, i, dt, t) {
 }
 // a specimen used its power: what you hear and what it does to you
 function monEvent(type, v, frozenView) {
-  const pos = _v1.set(v.pos.x, (MON[type] || MON.stalker).hY, v.pos.z), meIn = P.zone && P.zone.key === 'lab' && !P.caught && state === 'play' && !BM.type;
+  const pos = _v1.set(v.pos.x, (MON[type] || MON.stalker).hY, v.pos.z), meIn = P.zone && P.zone.key === VIEWZ && !P.caught && state === 'play' && !BM.type;
   if (type === 'shade') { v.actT = 1.2; monsterNoise('powerdown', pos, 1); monsterNoise('hiss', pos, 1); }
   else if (type === 'screecher') {
     v.actT = 0.9; monsterNoise('shriek', pos, 1.3);
@@ -3096,7 +3181,6 @@ function poseWalker(o, spd, stuck, dt, t, reach = 0, rear = false) {
   poseMonke(o.g, o.hp, o.hq, o.lp, o.rp, t, null, null);
 }
 // ---------- bots (drawn on every client from the host's list) ----------
-const BOTV = new Map();
 function updBots(list, dt, t) {
   const seen = new Set(), myId = net.myId || 'me';
   for (const a of list) {
@@ -3106,13 +3190,13 @@ function updBots(list, dt, t) {
     if (!b) { b = { g: makeMonke(false), tag: makeTag(), pos: new V3(x, 0, z), yaw, ph: Math.random() * 6, st, hp: new V3(), lp: new V3(), rp: new V3(), hq: new THREE.Quaternion(), name: BOT_NAMES[n % BOT_NAMES.length], col: '#' + colorOf(botColor(c)).getHexString(), stk: 0 }; setColor(b.g, colorOf(botColor(c))); BOTV.set(id, b); }
     const k = 1 - Math.exp(-dt * 10); b.pos.x += (x - b.pos.x) * k; b.pos.z += (z - b.pos.z) * k; b.yaw = lerpAngle(b.yaw, yaw, k);
     if (st === 1 && b.st === 0) {
-      monsterNoise('screech', _v1.set(b.pos.x, 0.6, b.pos.z), 0.5); burst(_v1, 0x8a6a50, 14, 2, true);
+      monsterNoise('screech', _v1.set(b.pos.x, 0.6, b.pos.z), 0.5); if (P.zone.key === VIEWZ) burst(_v1, 0x8a6a50, 14, 2, true);
       if (cb === myId) onCaughtMonke(b.name, true);
     }
     if (st === 2 && b.st === 0 && BM.type) toastOnce(b.name + ' escaped!', 'A bot got out in the elevator');
-    if (stk && !b.stk && P.zone.key === 'lab' && BM.type === 'weaver') toast(b.name + ' is stuck!', 'One of your webs caught something');
+    if (stk && !b.stk && P.zone.key === VIEWZ && BM.type === 'weaver') toast(b.name + ' is stuck!', 'One of your webs caught something');
     b.st = st; b.stk = stk;
-    const vis = st === 0 && P.zone && P.zone.key === 'lab';
+    const vis = st === 0 && P.zone && (P.zone.key === VIEWZ || (MCAM.on && MCAM.zone === VIEWZ));
     b.g.root.visible = vis; b.g.shadow.visible = vis; b.tag.sp.visible = vis;
     if (!vis) { b.g.beam.visible = false; continue; }
     poseWalker(b, spd, !!stk, dt, t);
@@ -3167,7 +3251,8 @@ function updLabProps(dt, t) {
     if (GAME.power) { GROUPS.base = [1, 0.9, 1]; GROUPS.mode = ['steady', 'flicker', 'strobe']; }
     else { GROUPS.base = [0.05, 0.6, 0]; GROUPS.mode = ['dying', 'flicker', 'off']; }
     for (const a of LAB.alarms) { a.material.opacity = GAME.power ? 0.5 + 0.5 * Math.sin(t * 6) : 0; a.visible = GAME.power; }
-  } else { GROUPS.base = [1, 1, 1]; GROUPS.mode = ['steady', 'steady', 'steady']; }
+  } else if (P.zone.key === 'facility') { GROUPS.base = [0.05, 0.6, 0]; GROUPS.mode = ['dying', 'flicker', 'off']; for (const a of LAB.alarms) a.visible = false; }
+  else for (const a of LAB.alarms) a.visible = false;
 }
 
 // ---------- fake-outs (only you see these) ----------
@@ -3232,7 +3317,7 @@ function updDrone(dt) {
     for (const fr of [41, 43.7, 61.5]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = fr; const og = ctx.createGain(); og.gain.value = 0.12; o.connect(og); og.connect(f); o.start(); }
     DRONE.f = f;
   }
-  const inLab = P.zone && P.zone.key === 'lab' && state === 'play';
+  const inLab = inHunt() && state === 'play';
   const target = inLab ? (BM.type ? 0.18 : 0.25 + GAME.dread * 0.6) : 0;
   DRONE.g.gain.setTargetAtTime(target, ctx.currentTime, 0.6); DRONE.f.frequency.setTargetAtTime(160 + GAME.dread * 500, ctx.currentTime, 0.4);
   if (inLab && GAME.dread > 0.25 && !BM.type) {
@@ -3255,7 +3340,7 @@ function enterLab() {
   if (!LAB.ready || GAME.leaving) return;
   GAME.leaving = true; sfx('whoosh'); monsterNoise('buzz', head, 0.5);
   fadeTarget = 1;
-  if (BM.type) { setTimeout(() => { monsterSpawn(); GAME.leaving = false; }, 600); return; }
+  if (BM.type) becomeMonke(true);
   setTimeout(() => {
     const pts = WORLD.maps.lab.marks.startpt || [];
     const p = LAB.elev.car.clone(); p.x += (Math.random() - 0.5) * 1.6; p.z += (Math.random() - 0.5) * 0.8;
@@ -3276,8 +3361,10 @@ function toSpawn(cb) {
 function getCaught(type, by) {
   P.caught = true; P.caughtBy = by || ''; caughtLock = 4; GAME.mine.hf = -1; GAME.mine.ins = -1; P.vel.set(0, 0, 0); P.webT = 0; P.stunT = 0;
   save.caught++; markSave();
+  const inMatch = MATCH.inMatch && MZ.has(P.zone.key);
   jumpscare(type, () => {
     setTimeout(() => {
+      if (inMatch) { matchCaught(type, by); return; }
       toSpawn(); P.caught = false; P.caughtBy = ''; fadeTarget = 0;
       toast('You were caught', ((MON[type] && MON[type].name) || 'Something') + (by ? ' (a player)' : '') + ' got you. Try again!');
     }, 900);
@@ -3289,10 +3376,11 @@ function escapeLab() {
   save.escapes++; if (!save.best || tm < save.best) save.best = tm; markSave();
   setTimeout(() => { toSpawn(); fadeTarget = 0; GAME.leaving = false; toast('YOU ESCAPED!', 'Time ' + fmtTime(tm) + ' · ' + save.escapes + ' escapes total'); }, 700);
 }
-function gameRoomChanged() { GAME.lastGs = null; GAME.isHost = false; GAME.round = 0; if (P.zone && P.zone.key === 'lab') toSpawn(); }
+function gameRoomChanged() { GAME.lastGs = null; GAME.isHost = false; GAME.round = 0; matchRoomChanged(); if (P.zone && P.zone.key !== 'spawn') toSpawn(); }
 function objectiveText() {
+  if (P.zone && (P.zone.key === 'btm' || MZ.has(P.zone.key))) return matchObjective();
   if (BM.type) return monsterObjective();
-  if (!P.zone || P.zone.key === 'spawn') return ['Monke Grove', 'Enter the bunker door to go down into the lab · ' + (save.escapes | 0) + ' escapes'];
+  if (!P.zone || P.zone.key === 'spawn') return ['Monke Grove', 'Bunker door: the lab · green door on the west side: Be the Monster · ' + (save.escapes | 0) + ' escapes'];
   if (P.caught) return ['Caught!', ''];
   const gs = GAME.isHost ? GAME.gs : GAME.lastGs;
   const n = gs ? gs.f.filter((f) => f.i).length : 0;
@@ -3307,7 +3395,12 @@ function updGame(dt, t) {
   if (!LAB.ready) return;
   electHost();
   if (GAME.isHost) { hostAcc += dt; while (hostAcc > 1 / 30) { hostStep(1 / 30); hostAcc -= 1 / 30; } }
-  updLabView(dt, t); updLabProps(dt, t); updFakeouts(dt, t); updJumpscare(dt, t); updDrone(dt); updBeasts(dt, t);
+  GAME.dread = 0;
+  useView('lab'); updLabView(dt, t); updLabProps(dt, t); updFakeouts(dt, t);
+  updMatch(dt, t);
+  // everything below works on what you can see: the lab's monsters, or the match's
+  if (P.zone.key === 'lab') { useView('lab'); VIEWZ = 'lab'; } else useView('match');
+  updJumpscare(dt, t); updDrone(dt); updBeasts(dt, t);
   // lab door at spawn
   if (P.zone.key === 'spawn' && LABDOOR.pos && !GAME.leaving && !P.caught) {
     const d = Math.hypot(head.x - LABDOOR.pos.x, head.z - LABDOOR.pos.z);
@@ -4334,10 +4427,10 @@ const BOT_NAMES = ['KIWI', 'PEANUT', 'NUGGET', 'MOCHI', 'BISCUIT', 'TACO', 'PICK
 function spawnBots(n) {
   SIM.bots = [];
   for (let i = 0; i < n; i++) {
-    // they come out of the elevator into the lobby (the doors shut behind them)
-    const pts = WORLD.maps.lab.marks.startpt || [], sp = pts[(i * 2 + 1) % Math.max(1, pts.length)];
+    // they come out of the elevator into the lobby (the doors shut behind them); in a match they start with the monkes
+    const pts = LAB.kspawn && LAB.kspawn.length ? LAB.kspawn.map((k) => [k.x, 0, k.z]) : WORLD.maps.lab.marks.startpt || [], sp = pts[(i * 2 + 1) % Math.max(1, pts.length)];
     const p = sp ? new V3(sp[0], 0, sp[2]) : LAB.elev.car.clone().setZ(LAB.elev.door.z - 2); p.x += (Math.random() - 0.5) * 0.4; p.y = 0;
-    SIM.bots.push({ id: 'b' + SIM.round + '_' + i, n: (SIM.round * 3 + i) % BOT_NAMES.length, c: Math.floor(Math.random() * 1000), pos: p, yaw: Math.PI, st: 0, path: [], gp: { hf: -1, ins: -1 }, stun: 0, stuck: 0, flee: 0, t: 0, cb: '', speed: 0, wait: 2 + i * 1.2, wander: 0 });
+    SIM.bots.push({ id: (SIM.match ? 'm' : 'b') + SIM.round + '_' + i, n: (SIM.round * 3 + i) % BOT_NAMES.length, c: Math.floor(Math.random() * 1000), pos: p, yaw: Math.PI, st: 0, path: [], gp: { hf: -1, ins: -1 }, stun: 0, stuck: 0, flee: 0, t: 0, cb: '', speed: 0, wait: 2 + i * 1.2, wander: 0 });
   }
 }
 function botColor(code) { return [Math.floor(code / 100) % 10, Math.floor(code / 10) % 10, code % 10]; }
@@ -4371,7 +4464,12 @@ function simBots(dt, threats) {
       else if (b.gp.hf >= 0) goal = LAB.gen;
       else { let bd = 1e9; for (const f of SIM.fuses) { if (f.i || f.h) continue; const fp = f.d ? _a3.fromArray(f.d) : LAB.spots[f.s]; const d = Math.hypot(fp.x - b.pos.x, fp.z - b.pos.z); if (d < bd) { bd = d; goal = fp.clone(); } } }
       if (goal) { b.path = findPath(nearestNode(b.pos, false), nearestNode(goal, false), false); b.path.push(new V3(goal.x, 0, goal.z)); }
-      else { b.path = findPath(nearestNode(b.pos, false), randomNode(false, b.pos, 6), false); }
+      else if (SIM.match && threats.length) {
+        // survive mode: wander, but toward places far from the monsters
+        let bk = null, bd = -1;
+        for (let k = 0; k < 5; k++) { const c = randomNode(false, b.pos, 6), n = LAB.nav.nodes[c]; let d = 1e9; for (const m of threats) d = Math.min(d, Math.hypot(n[0] - m.pos.x, n[1] - m.pos.z)); if (d > bd) { bd = d; bk = c; } }
+        b.path = findPath(nearestNode(b.pos, false), bk, false);
+      } else { b.path = findPath(nearestNode(b.pos, false), randomNode(false, b.pos, 6), false); }
     }
     const sp = (b.flee > 0 ? 4.6 : 3.0) * (b.stun > 0 ? 0.3 : 1);
     if (b.path.length) { const d = steer(b, b.path[0], sp, dt, 0.35, 0.25); if (d < 0.45) b.path.shift(); }
@@ -4389,10 +4487,10 @@ function simBots(dt, threats) {
 const BM = { type: null, claws: [null, null], cd: 0, abSeq: 0, abKind: '', actT: 0, webs: [], bo: null, disg: false, frozen: false, hidden: false, sense: 0, lunge: 0, ready: false, fakeName: '', fakeCol: [5, 5, 5], mclaws: null, pose: 0, caughtSeen: {} };
 const _bm = { f: new V3(), v: new V3(), w: new V3(), q: new THREE.Quaternion(), m: new THREE.Matrix4(), x: new V3(), y: new V3(), z: new V3(), tilt: new THREE.Quaternion().setFromAxisAngle(new V3(1, 0, 0), -0.4) };
 const abilityKey = () => (vr.on ? 'A / B' : isTouch ? 'POWER' : 'Q');
-function becomeMonster(type) {
+function becomeMonster(type, force) {
   if (!MON[type]) return;
-  if (BM.type === type) { toastOnce('You are ' + MON[type].name, 'Go through the bunker door to hunt'); return; }
-  if (P.zone && P.zone.key === 'lab') return;
+  if (BM.type === type) return;
+  if (!force && P.zone && inHunt()) return;
   clearMonsterParts();
   Object.assign(BM, { type, cd: 0, webs: [], bo: null, disg: false, frozen: false, hidden: false, sense: 0, lunge: 0, actT: 0, ready: true });
   if (type === 'mimic') {
@@ -4409,11 +4507,10 @@ function becomeMonster(type) {
   toast('You are ' + MON[type].name, MON[type].ability + ' (' + abilityKey() + ') · ' + MON[type].abDesc);
   updTouchAbility(); onLookChanged();
 }
-function becomeMonke() {
-  if (!BM.type) { toastOnce('You are a monke', 'Press a tank button to become a monster'); return; }
+function becomeMonke(quiet) {
+  if (!BM.type) return;
   clearMonsterParts(); BM.type = null; BM.disg = BM.frozen = BM.hidden = false; BM.bo = null; BM.webs = []; BM.sense = 0;
-  sfx('whoosh', head, 0.8); burst(_bm.v.copy(head).add(new V3(0, -0.3, 0)), 0xffd23a, 20, 2, true);
-  toast('Monke again', 'Climb, swing and escape the lab');
+  if (!quiet) { sfx('whoosh', head, 0.8); burst(_bm.v.copy(head).add(new V3(0, -0.3, 0)), 0xffd23a, 20, 2, true); toast('Monke again', 'Climb, swing and escape the lab'); }
   updTouchAbility(); onLookChanged();
 }
 function clearMonsterParts() {
@@ -4422,7 +4519,7 @@ function clearMonsterParts() {
   if (BM.mclaws) { for (const c of BM.mclaws) c.removeFromParent(); BM.mclaws = null; }
   if (me) { setColor(me, colorOf(save.col)); me.pm.face.color.set(0xffffff); }
 }
-function updTouchAbility() { const b = $('tLight'); if (b) b.textContent = BM.type ? 'POWER' : 'LIGHT'; }
+function updTouchAbility() { const b = $('tLight'); if (b) b.textContent = BM.type ? 'POWER' : MATCH.role === 'shape' ? 'REVEAL' : 'LIGHT'; }
 // ---------- the power ----------
 function useAbility() {
   const T = MON[BM.type]; if (!T || state !== 'play' || P.caught) return;
@@ -4470,7 +4567,7 @@ function useAbility() {
 function watchedByMonkes() {
   const gy = groundY(head.x, head.y, head.z), c = _bm.w.set(head.x, (gy === null ? head.y - 0.63 : gy) + 1.3, head.z);
   for (const [, p] of net.peers) {
-    const st = p.st; if (st.z !== 'lab' || st.cg || st.mo || !Array.isArray(st.h)) continue;
+    const st = p.st; if (st.z !== P.zone.key || st.cg || st.mo || !Array.isArray(st.h)) continue;
     const hp = new V3(num(st.h[0]), num(st.h[1]), num(st.h[2])), q = new THREE.Quaternion(num(st.h[3]), num(st.h[4]), num(st.h[5]), num(st.h[6], 1));
     if (lookingAt({ pos: hp, dir: new V3(0, 0, -1).applyQuaternion(q) }, c, 0.72, st.lt ? 26 : 8)) return true;
   }
@@ -4494,13 +4591,13 @@ function monsterSpawn() {
 }
 function monkesLeft() {
   let n = 0;
-  for (const [, p] of net.peers) if (p.st.z === 'lab' && !p.st.cg && !p.st.mo) n++;
+  for (const [, p] of net.peers) if (p.st.z === P.zone.key && !p.st.cg && !p.st.mo) n++;
   for (const [, b] of BOTV) if (b.st === 0) n++;
   return n;
 }
 function monsterObjective() {
   const T = MON[BM.type];
-  if (!P.zone || P.zone.key !== 'lab') return [T.name, 'You are a monster · go through the bunker door to hunt · monke button by the tanks to change back'];
+  if (!P.zone || !inHunt()) return [T.name, 'You are a monster'];
   const left = monkesLeft(), ab = BM.cd > 0 ? T.ability + ' in ' + Math.ceil(BM.cd) + 's' : abilityKey() + ': ' + T.ability;
   let s = (left ? left + ' monke' + (left > 1 ? 's' : '') + ' left' : 'No monkes yet') + ' · ' + ab;
   if (BM.type === 'porcelain' && BM.frozen) s = 'THEY\'RE WATCHING · you can\'t move';
@@ -4514,7 +4611,7 @@ function onCaughtMonke(name, bot) {
   toast('You caught ' + name + '!', (bot ? 'A bot' : 'A player') + ' · ' + save.bites + ' caught as a monster');
 }
 // movement rules the player step functions ask about
-function moveLocked() { return P.webT > 0 || (BM.type === 'porcelain' && BM.frozen && P.zone.key === 'lab') || (BM.type === 'crawler' && BM.hidden); }
+function moveLocked() { return P.webT > 0 || (BM.type === 'porcelain' && BM.frozen && inHunt()) || (BM.type === 'crawler' && BM.hidden) || (!!BM.type && MATCH.inMatch && matchHold() > 0); }
 function moveMul() {
   let k = BM.type ? MON[BM.type].speed : 1;
   if (BM.type === 'mimic' && BM.disg) k = 1;
@@ -4531,7 +4628,7 @@ function updMonster(dt, t) {
   BM.sense = Math.max(0, BM.sense - dt);
   if (BM.cd <= 0 && !BM.ready) { BM.ready = true; haptic(1, 0.35, 40); haptic(0, 0.35, 40); } else if (BM.cd > 0) BM.ready = false;
   if (BM.type === 'porcelain') {
-    const was = BM.frozen; BM.frozen = P.zone.key === 'lab' && watchedByMonkes();
+    const was = BM.frozen; BM.frozen = inHunt() && matchHold() <= 0 && watchedByMonkes();
     if (BM.frozen && !was) { haptic(0, 0.5, 60); haptic(1, 0.5, 60); }
     if (!BM.frozen && was) BM.pose = (BM.pose + 1 + Math.floor(Math.random() * 4)) % PORC_POSES.length;
   } else BM.frozen = false;
@@ -4598,15 +4695,15 @@ function webMesh() {
   g.userData.mat = mat; scene.add(g); return g;
 }
 function updBeastFx(dt, t) {
-  const inLab = P.zone && P.zone.key === 'lab' && state === 'play';
-  const gs = GAME.isHost ? GAME.gs : GAME.lastGs;
+  const inLab = inHunt() && state === 'play';
+  const gs = P.zone.key === 'lab' ? (GAME.isHost ? GAME.gs : GAME.lastGs) : MZ.has(P.zone.key) ? curMg() : null;
   P.stunT = Math.max(0, (P.stunT || 0) - dt); P.webCd = Math.max(0, (P.webCd || 0) - dt); P.lightKill = Math.max(0, (P.lightKill || 0) - dt);
   if (P.webT > 0) {
     // struggle free: waving your arms (VR) or mashing keys (screen) helps
     let k = 1; if (vr.on) k += Math.min(2, (P.hand[0].speed + P.hand[1].speed) / 3); else if (keys.KeyW || keys.KeyA || keys.KeyS || keys.KeyD || Math.abs(touchMove.x) + Math.abs(touchMove.y) > 0.3) k += 0.8;
     P.webT = Math.max(0, P.webT - dt * k); if (P.webT <= 0) P.webCd = 2.5;
   }
-  const mons = inLab ? labMonsters() : [];
+  const mons = inLab ? labMonsters(P.zone.key) : [];
   // blackouts: the AI's and every Shade player's
   const zones = [];
   if (inLab && gs) for (const b of gs.bo || []) zones.push([b[0], b[1], b[2], b[3]]);
@@ -4739,6 +4836,7 @@ function plateDraw(type) {
     g.fillStyle = T.col; g.font = `900 34px ${FONT}`; g.fillText(T.ability, 28, 162);
     g.fillStyle = '#c8d0da'; fitText(g, T.abDesc, w - 56, 28, 700); g.fillText(T.abDesc, 28, 204);
     g.fillStyle = '#8a96a4'; fitText(g, T.blurb, w - 56, 24, 700); g.fillText(T.blurb, 28, 244);
+    if (save.pf === type) { g.strokeStyle = T.col; g.lineWidth = 12; rrect(g, 6, 6, w - 12, h - 12, 22); g.stroke(); g.fillStyle = T.col; rrect(g, w - 236, 22, 208, 44, 12); g.fill(); g.fillStyle = '#101010'; g.textAlign = 'center'; g.font = `900 24px ${FONT}`; g.fillText('YOUR MONSTER', w - 132, 45); }
   };
 }
 // every console plate lives in one canvas atlas and one mesh (fewer draw calls for the headset)
@@ -4749,7 +4847,7 @@ function buildPlates(grp) {
   const CW = 512, CH = 300, cols = 4, rows = Math.ceil(L.length / cols), c = document.createElement('canvas'); c.width = CW * cols; c.height = 512 * Math.ceil(CH * rows / 512);
   const g = c.getContext('2d'), tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
   const redraw = () => { g.clearRect(0, 0, c.width, c.height); L.forEach((p, i) => { g.save(); g.translate((i % cols) * CW, Math.floor(i / cols) * CH); p.draw(g, CW, CH); g.restore(); }); tex.needsUpdate = true; };
-  redraw(); PANELS.push({ redraw });
+  redraw(); PANELS.push({ redraw }); PLATES.redraw = redraw;
   const geos = L.map((p, i) => {
     const pg = new THREE.PlaneGeometry(0.5, 0.3), uv = pg.attributes.uv, u0 = (i % cols) * CW / c.width, v0 = 1 - Math.floor(i / cols) * CH / c.height;
     for (let k = 0; k < uv.count; k++) uv.setXY(k, u0 + uv.getX(k) * CW / c.width, v0 - (1 - uv.getY(k)) * CH / c.height);
@@ -4757,7 +4855,7 @@ function buildPlates(grp) {
   });
   const mat = dynMat({ map: tex, roughness: 0.5, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.35 }, 'lambert');
   const mesh = new THREE.Mesh(mergeGeometries(geos, false), mat); grp.add(mesh);
-  DYN_OBJS.push({ mats: [mat], pos: new V3(0, 0.6, -19) });
+  const pc = L.reduce((a, p) => a.add(new V3(p.x, p.y, p.z)), new V3()).multiplyScalar(1 / L.length); DYN_OBJS.push({ mats: [mat], pos: pc });
 }
 function buildStation(sp) {
   const mk = sp.marks; if (!mk.tank) return;
@@ -4785,7 +4883,7 @@ function buildStation(sp) {
     addPlate(plateDraw(type), cx - fx * 0.08, 0.57, cz - fz * 0.08, ry);
     const btnM = new THREE.MeshStandardMaterial({ color: T.col, roughness: 0.35, emissive: T.col, emissiveIntensity: 0.25 });
     const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.075, 0.05, 20), btnM); btn.position.set(cx + fx * 0.085, 0.405, cz + fz * 0.085); btn.userData.dip = true; grp.add(btn);
-    addButton(btn, () => becomeMonster(type), 'Become ' + T.name, 0.06);
+    addButton(btn, () => selectMonster(type), 'Pick ' + T.name, 0.06);
     tank.btn = btn; tank.btnM = btnM;
     STATION.tanks.push(tank);
   }
@@ -4830,7 +4928,7 @@ function poseTankMimic(k, t) {
 }
 function updStation(dt, t) {
   if (!STATION.grp) return;
-  const near = P.zone && P.zone.key === 'spawn' && Math.hypot(head.x, head.z + 20) < 45;
+  const near = P.zone && P.zone.key === 'btm';
   STATION.grp.visible = near; for (const k of STATION.tanks) if (k.pm) { k.pm.g.root.visible = near; k.pm.face.visible = near; }
   if (!near) return;
   for (const k of STATION.tanks) {
@@ -4839,7 +4937,7 @@ function updStation(dt, t) {
     const bob = Math.sin(t * 0.7 + k.ph) * 0.05, rot = Math.sin(t * 0.23 + k.ph) * 0.35;
     if (k.spec) { k.spec.position.y = k.y + 0.12 + bob; k.spec.rotation.y = k.ry + rot; }
     if (k.pm && show) poseTankMimic(k, t);
-    k.btnM.emissiveIntensity = BM.type === k.type ? 0.9 + Math.sin(t * 6) * 0.3 : 0.25;
+    k.btnM.emissiveIntensity = save.pf === k.type ? 0.9 + Math.sin(t * 6) * 0.3 : 0.25;
   }
   if ((t * 2 | 0) !== STATION.lt) { STATION.lt = t * 2 | 0; for (const k of STATION.tanks) if (k.mats) { lightDyn(k.mats, _st.p.set(k.x, 1.1, k.z), 1); for (const m of k.mats) if (m.userData.sh) { m.userData.sh[0].x += 0.04; m.userData.sh[0].y += 0.2; m.userData.sh[0].z += 0.1; } } }
   const B = STATION.bubbles;
@@ -4864,9 +4962,617 @@ function updBeasts(dt, t) {
   SMOKE_U.t.value = t;
   updMonster(dt, t); updBeastFx(dt, t); updStation(dt, t); updWrist();
   // Watcher's sense: every monke through the walls
-  const xr = BM.type === 'watcher' && BM.sense > 0 && P.zone.key === 'lab';
-  for (const [, a] of AV) if (a.st && !a.st.mo) xray(a.g, xr && a.st.z === 'lab' && !a.st.cg);
+  const xr = BM.type === 'watcher' && BM.sense > 0 && inHunt();
+  for (const [, a] of AV) if (a.st && !a.st.mo) xray(a.g, xr && a.st.z === P.zone.key && !a.st.cg);
   for (const [, b] of BOTV) xray(b.g, xr && b.st === 0);
+}
+// ---------- Be the Monster matches: the lobby, monster chance, votes, modes, the hunt, the monster cam ----------
+const MMAPS = [
+  { key: 'backrooms', name: 'BACKROOMS', blurb: 'Endless yellow rooms. The lights hum.', col: '#f2d65a' },
+  { key: 'halls', name: 'HALLS', blurb: 'A school at night: lockers, classrooms, a gym', col: '#6cc2ff' },
+  { key: 'caves', name: 'CAVES', blurb: 'Glowing crystals deep under the ground', col: '#ffa24a' },
+  { key: 'facility', name: 'FACILITY', blurb: 'The lab, with the power cut', col: '#48ff98' },
+];
+const MMODES = [
+  { key: 'classic', name: 'CLASSIC', desc: 'One monster hunts everyone', col: '#ff5a4a' },
+  { key: 'duo', name: 'TWO MONSTERS', desc: 'Two monsters hunt together', col: '#ff9a3a' },
+  { key: 'infection', name: 'INFECTION', desc: 'Caught monkes turn into monsters', col: '#8aff5a' },
+  { key: 'shape', name: 'SHAPESHIFTER', desc: 'The monster hides as a monke until it reveals itself', col: '#c87aff' },
+];
+const MZ = new Set(MMAPS.map((m) => m.key));
+const M_LEN = 180, M_HOLD = 8, M_WAIT = 30, M_END = 7, M_FILL = 4, M_REVEAL = 60;
+const MATCH = { isHost: false, hostId: null, gs: null, lastGs: null, lastT: 0, inMatch: false, n: 0, joinedN: 0, joining: false, role: '', picked: false, shapeType: null, vote: { map: -1, mode: -1 }, goSeq: 0, endSeen: 0, seenMo: {}, zone: '', acc: 0, outT: 0 };
+const MSIM = { n: 0, st: 'lobby', t: M_WAIT, cd: 0, map: 0, mode: 0, pl: [], mo: [], inf: [], hold: 0, res: '', sv: 0, key: '', gqSeen: {}, vt: { m: [0, 0, 0, 0], d: [0, 0, 0, 0] }, aiMon: 0, bots: 0, noHumT: 0, noMonT: 0 };
+const myId = () => net.myId || 'me';
+const curMg = () => (MATCH.isHost ? MATCH.gs : MATCH.lastGs);
+const AI_TYPES = ['stalker', 'shade', 'screecher', 'mimic', 'porcelain', 'weaver', 'watcher'];
+const randAiType = () => AI_TYPES[Math.floor(Math.random() * AI_TYPES.length)];
+const myMonster = () => (save.pf && MON[save.pf] ? save.pf : MON_KEYS[Math.floor(Math.random() * MON_KEYS.length)]);
+function matchHold() { const g = curMg(); return g && g.st === 'play' ? num(g.hold) : 0; }
+const startHeld = () => now() - (MATCH.goT || -99) < 2.5;   // a START press is shown to the host for a couple of seconds
+const canReveal = () => MATCH.inMatch && MATCH.role === 'shape' && !BM.type && state === 'play' && !P.caught && matchHold() <= 0;
+
+// ---------- match maps: loaded the first time someone plays them ----------
+const MCTX = {}, MLOAD = {};
+function buildMatchCtx(key) {
+  const map = WORLD.maps[key], H = map.hdr, mk = map.marks;
+  const nav = { nodes: Object.assign({}, H.nav.nodes), edges: H.nav.edges.slice(), adj: {} };
+  if (key === 'facility') patchLobbyNav(nav, H.ox);
+  for (const k in nav.nodes) nav.adj[k] = [];
+  for (const [a, b] of nav.edges) if (nav.adj[a] && nav.adj[b]) { nav.adj[a].push(b); nav.adj[b].push(a); }
+  const pts = (l) => (l || []).map((p) => ({ x: p[0], z: p[2], yaw: p[3] || 0 }));
+  const lab = { ready: true, key, nav, spots: [], gen: null, sockets: [], elev: null, vents: [], lockers: [], hides: [], alarms: [], fuses: [], kspawn: pts(mk.kspawn), mspawn: pts(mk.mspawn) };
+  const sim = { mons: [], round: 0, fuses: [], power: 0, powerT: 0, emptyT: 0, t: 0, lineup: [], bots: [], webs: [], bo: [], botsOn: false, escaped: 0, endT: 0, res: '', abSeen: {}, match: true };
+  return (MCTX[key] = { lab, sim });
+}
+function ensureMatchMap(key) {
+  if (WORLD.maps[key] && MCTX[key]) return Promise.resolve(WORLD.maps[key]);
+  if (!MLOAD[key]) {
+    MLOAD[key] = loadMap(key).then((map) => {
+      map.grp.visible = !!(P.zone && P.zone.key === key); buildHalos(map); buildMatchCtx(key);
+      return map;
+    }).catch((e) => { MLOAD[key] = null; throw e; });
+  }
+  return MLOAD[key];
+}
+function withCtx(key, fn) {
+  const c = key === 'lab' ? LABCTX : MCTX[key]; if (!c) return;
+  const a = LAB, b = SIM, z = CTXZ; LAB = c.lab; SIM = c.sim; CTXZ = key;
+  try { return fn(); } finally { LAB = a; SIM = b; CTXZ = z; }
+}
+
+// ---------- the host: lobby countdown, picking the monster, running the hunt ----------
+function inMatchArea(z) { return z === 'btm' || MZ.has(z); }
+function electMatchHost() {
+  let best = null;
+  if (state === 'play' && P.zone && inMatchArea(P.zone.key)) best = myId();
+  let bestGs = null;
+  for (const [id, p] of net.peers) {
+    const g = p.st.mg; if (g && typeof g.n === 'number' && (!bestGs || g.n > bestGs.n)) bestGs = g;
+    if (inMatchArea(p.st.z) && (best === null || id < best)) best = id;
+  }
+  const was = MATCH.isHost;
+  MATCH.isHost = best !== null && best === myId(); MATCH.hostId = best;
+  if (MATCH.isHost && !was) adoptMg(bestGs || MATCH.lastGs);
+  if (!MATCH.isHost) { if (was && MATCH.gs) { MATCH.lastGs = MATCH.gs; MATCH.lastT = now(); } MATCH.gs = null; if (bestGs) { MATCH.lastGs = bestGs; MATCH.lastT = now(); } }
+}
+function adoptMg(g) {
+  if (!g || typeof g.n !== 'number') { MSIM.st = 'lobby'; MSIM.t = M_WAIT; return; }
+  Object.assign(MSIM, { n: g.n, st: g.st === 'load' ? 'lobby' : g.st, t: num(g.t, M_WAIT), map: g.map | 0, mode: g.mode | 0, pl: (g.pl || []).slice(), mo: (g.mo || []).slice(), inf: (g.inf || []).slice(), hold: num(g.hold), res: g.res || '', sv: g.sv | 0, key: MMAPS[g.map | 0] ? MMAPS[g.map | 0].key : '' });
+  if ((MSIM.st === 'play' || MSIM.st === 'end') && MSIM.key) {
+    const key = MSIM.key, n = g.n;
+    ensureMatchMap(key).then(() => { if (MSIM.n === n) withCtx(key, () => { adoptGs({ r: n, p: 0, f: [], m: g.m || [], lu: [], b: g.b || [], w: g.w || [], bo: g.bo || [], e: '', et: 0, t: 0 }); SIM.match = true; }); }).catch(() => {});
+  }
+}
+function lobbyHumans() {
+  const out = [];
+  if (state === 'play' && P.zone && P.zone.key === 'btm') out.push({ id: myId(), mc: save.mc || 0, vm: MATCH.vote.map, vd: MATCH.vote.mode, go: startHeld() });
+  for (const [id, p] of net.peers) { const st = p.st; if (st.z === 'btm') out.push({ id, mc: clamp(num(st.mc), 0, 100), vm: num(st.vm, -1), vd: num(st.vd, -1), go: !!st.go }); }
+  return out;
+}
+function tally(list, f) { const c = [0, 0, 0, 0]; for (const p of list) { const v = p[f]; if (v >= 0 && v < 4) c[v]++; } return c; }
+function leading(c) { const mx = Math.max(...c); return mx > 0 ? c.indexOf(mx) : -1; }
+function pickTop(c, rnd) { const mx = Math.max(...c); if (mx <= 0) return rnd ? Math.floor(Math.random() * c.length) : 0; const ties = c.map((v, i) => (v === mx ? i : -1)).filter((i) => i >= 0); return ties[Math.floor(Math.random() * ties.length)]; }
+// everyone's monster chance is their weight: the higher it has grown, the likelier they are picked
+function weightedPick(list, n) {
+  const pool = list.slice(), out = [];
+  while (out.length < n && pool.length) {
+    let tot = 0; for (const p of pool) tot += Math.max(0.5, p.mc);
+    let r = Math.random() * tot, k = 0;
+    for (; k < pool.length - 1; k++) { r -= Math.max(0.5, pool[k].mc); if (r <= 0) break; }
+    out.push(pool[k]); pool.splice(k, 1);
+  }
+  return out;
+}
+function startMatch(players) {
+  MSIM.map = pickTop(MSIM.vt.m, true); MSIM.mode = pickTop(MSIM.vt.d, false); MSIM.key = MMAPS[MSIM.map].key;
+  MSIM.n++; MSIM.pl = players.map((p) => p.id); MSIM.inf = []; MSIM.res = ''; MSIM.sv = 0;
+  const want = MMODES[MSIM.mode].key === 'duo' ? 2 : 1;
+  MSIM.mo = weightedPick(players, want).map((p) => p.id);
+  MSIM.aiMon = Math.max(0, want - MSIM.mo.length);
+  MSIM.bots = Math.max(0, M_FILL - (players.length - MSIM.mo.length));
+  MSIM.st = 'load'; MSIM.t = 25; MSIM.hold = M_HOLD;
+  const n = MSIM.n, key = MSIM.key;
+  ensureMatchMap(key).then(() => { if (MSIM.st === 'load' && MSIM.n === n) beginPlay(); }).catch(() => { if (MSIM.n === n) { MSIM.st = 'lobby'; MSIM.t = M_WAIT; } });
+}
+function beginPlay() {
+  withCtx(MSIM.key, () => {
+    Object.assign(SIM, { mons: [], bots: [], webs: [], bo: [], t: 0, round: MSIM.n, fuses: [], power: 0, abSeen: {}, endT: 0, res: '', match: true });
+    spawnBots(MSIM.bots);
+    for (let i = 0; i < MSIM.aiMon; i++) {
+      const type = randAiType(), sp = LAB.mspawn.length ? LAB.mspawn[(i + 1) % LAB.mspawn.length] : { x: 0, z: 0 };
+      const m = mkMon(type, [sp.x, sp.z]); if (type === 'mimic') mimicDisguise(m); if (type === 'weaver') m.cd = 6; if (type === 'watcher') m.cd = 12;
+      SIM.mons.push(m);
+    }
+  });
+  MSIM.st = 'play'; MSIM.t = M_LEN + M_HOLD; MSIM.hold = M_HOLD; MSIM.noHumT = 0; MSIM.noMonT = 0;
+}
+function endMatch(res, sv) { MSIM.st = 'end'; MSIM.t = M_END; MSIM.res = res; MSIM.sv = sv | 0; }
+function aiCatches(m, b) {
+  if (m.type === 'crawler' && !(m.st === 1 || m.st === 2)) return false;
+  if (m.type === 'mimic' && m.st < 1) return false;
+  if (m.type === 'porcelain' && m.p2) return false;
+  return Math.hypot(m.pos.x - b.pos.x, m.pos.z - b.pos.z) < (MON[m.type] || MON.stalker).reach * 0.85;
+}
+function matchSim(dt) {
+  MSIM.t -= dt; MSIM.hold = Math.max(0, MSIM.hold - dt);
+  const mode = MMODES[MSIM.mode].key, key = MSIM.key;
+  const mons = labMonsters();
+  // a hidden Shapeshifter looks like a monke, but it isn't one
+  const pls = labPlayers().filter((p) => !(mode === 'shape' && MSIM.mo.includes(p.id)));
+  for (const mp of mons) if (!MSIM.mo.includes(mp.id) && !MSIM.inf.includes(mp.id)) MSIM.inf.push(mp.id);
+  // monster players vs bots: shrieks freeze them, webs hold them, a touch catches them
+  for (const mp of mons) {
+    const last = SIM.abSeen[mp.id];
+    if (last === undefined) SIM.abSeen[mp.id] = mp.ab;
+    else if (mp.ab !== last) { SIM.abSeen[mp.id] = mp.ab; if (mp.abK === 'shriek') shriekBots(mp.h, 12); }
+  }
+  for (const b of SIM.bots) {
+    if (b.st) continue;
+    b.webCd = Math.max(0, (b.webCd || 0) - dt);
+    if (b.stuck <= 0 && b.webCd <= 0 && onAnyWeb(b.pos.x, 0.05, b.pos.z, mons)) { b.stuck = 3; b.webCd = 6; }
+    _v1.set(b.pos.x, 0.63, b.pos.z);
+    for (const mp of mons) if (beastTouch(mp, _v1)) { b.st = 1; b.t = 0; b.cb = mp.id; break; }
+    if (!b.st && MSIM.hold <= 0) for (const m of SIM.mons) if (aiCatches(m, b)) { b.st = 1; b.t = 0; b.cb = 'ai'; break; }
+  }
+  // Infection: a caught bot gets up as a monster
+  if (mode === 'infection') for (const b of SIM.bots) if (b.st === 1 && !b.inf) {
+    b.inf = 1; const type = randAiType(), m = mkMon(type, [b.pos.x, b.pos.z]); if (type === 'mimic') mimicDisguise(m); m.cd = 3; m.yaw = b.yaw; SIM.mons.push(m);
+  }
+  if (SIM.bots.length) simBots(dt, [...mons.filter((mp) => mp.visible), ...SIM.mons.map((m) => ({ pos: m.pos, visible: !((m.type === 'crawler' || m.type === 'mimic') && m.st === 0) }))]);
+  if (MSIM.hold <= 0) for (const m of SIM.mons) { m.roar = 0; simMon(m, dt, pls); }
+  for (const b of SIM.bo) b.t -= dt; SIM.bo = SIM.bo.filter((b) => b.t > 0);
+  for (const w of SIM.webs) w.t -= dt; SIM.webs = SIM.webs.filter((w) => w.t > 0);
+  // who's still here
+  let humans = 0, hiddenMon = 0;
+  const here = (id, z, cg) => { if (z !== key) return; humans++; if (mode === 'shape' && MSIM.mo.includes(id) && !cg) hiddenMon++; };
+  if (state === 'play' && P.zone && P.zone.key === key) here(myId(), key, P.caught);
+  for (const [id, p] of net.peers) here(id, p.st.z, p.st.cg);
+  const monstersLeft = mons.length + SIM.mons.length + (mode === 'shape' ? hiddenMon : 0);
+  MSIM.noHumT = humans ? 0 : MSIM.noHumT + dt; MSIM.noMonT = monstersLeft ? 0 : MSIM.noMonT + dt;
+  if (MSIM.noHumT > 4) endMatch('', 0);
+  else if (MSIM.hold <= 0 && !pls.length) endMatch('m', 0);
+  else if (MSIM.noMonT > 4 && MSIM.t < M_LEN) endMatch('k', pls.length);
+  else if (MSIM.t <= 0) endMatch('k', pls.length);
+}
+function hostMatchStep(dt) {
+  const lobby = lobbyHumans();
+  MSIM.vt = { m: tally(lobby, 'vm'), d: tally(lobby, 'vd') };
+  if (MSIM.st === 'lobby') {
+    if (!lobby.length) { MSIM.t = M_WAIT; MSIM.cd = 0; }
+    else {
+      MSIM.cd = 1;
+      if (lobby.some((p) => p.go)) MSIM.t = Math.min(MSIM.t, 5);   // somebody pressed START
+      MSIM.t -= dt; if (MSIM.t <= 0) startMatch(lobby);
+    }
+  } else if (MSIM.st === 'load') { MSIM.t -= dt; if (MSIM.t <= 0) { MSIM.st = 'lobby'; MSIM.t = M_WAIT; } }
+  else if (MSIM.st === 'play') { if (MCTX[MSIM.key]) withCtx(MSIM.key, () => matchSim(dt)); }
+  else if (MSIM.st === 'end') { MSIM.t -= dt; if (MSIM.t <= 0) { MSIM.st = 'lobby'; MSIM.t = M_WAIT; MSIM.gqSeen = {}; } }
+}
+function publishMg() {
+  const r1 = (v) => Math.round(v * 10) / 10, S = MCTX[MSIM.key] && MCTX[MSIM.key].sim, live = (MSIM.st === 'play' || MSIM.st === 'end') && S;
+  MATCH.gs = {
+    n: MSIM.n, st: MSIM.st, t: r1(MSIM.t), cd: MSIM.cd, map: MSIM.map, mode: MSIM.mode, pl: MSIM.pl, mo: MSIM.mo, inf: MSIM.inf, hold: r1(MSIM.hold), res: MSIM.res, sv: MSIM.sv, vt: MSIM.vt,
+    m: live ? S.mons.map((m) => [monIdx(m.type), r1(m.pos.x), r1(m.pos.z), Math.round(m.yaw * 100) / 100, m.st, m.hide, r1(m.speed), m.roar ? 1 : 0, m.slow > 0 ? 1 : 0, m.ev | 0, m.type === 'mimic' ? String(m.p1 || '') : m.p1 | 0, m.p2 | 0]) : [],
+    b: live ? S.bots.map((b) => [b.id, b.n, b.c, r1(b.pos.x), r1(b.pos.z), Math.round(b.yaw * 100) / 100, b.st, b.gp.hf, r1(b.speed), b.cb, b.stuck > 0 ? 1 : 0]) : [],
+    w: live ? S.webs.map((w) => [r1(w.x), r1(w.z), Math.round(w.t)]) : [],
+    bo: live ? S.bo.map((b) => [r1(b.x), r1(b.z), b.r, r1(b.t)]) : [],
+  };
+}
+
+// ---------- you: joining, roles, getting caught, the end ----------
+function myArrival() { const a = (WORLD.maps.btm && WORLD.maps.btm.marks.arrive) || [[700, 0, 15, 0]]; return a[Math.floor(Math.random() * a.length)]; }
+function toLobby(msg) {
+  const a = myArrival(); teleport(new V3(a[0], a[1], a[2]), a[3]); P.zone = ZONES.btm; applyZoneEnv(ZONES.btm, true);
+  P.caught = false; P.caughtBy = ''; P.webT = 0; P.stunT = 0; fadeTarget = 0;
+  if (msg) toast(msg[0], msg[1]);
+}
+function enterLobby() {
+  if (GAME.leaving || !WORLD.maps.btm) return;
+  GAME.leaving = true; sfx('whoosh'); fadeTarget = 1;
+  setTimeout(() => {
+    toLobby(['Monster Lobby', 'Pick your monster at the tanks, vote for a map and a mode · press START']);
+    GAME.leaving = false; setTimeout(() => sfx('alarm', head, 0.2), 500);
+  }, 550);
+}
+function leaveLobby() {
+  if (GAME.leaving) return;
+  GAME.leaving = true; fadeTarget = 1; sfx('whoosh');
+  setTimeout(() => {
+    const o = (WORLD.maps.spawn.marks.btmout || [[-12, 0, -12, -Math.PI / 2]])[0];
+    teleport(new V3(o[0], o[1], o[2]), o[3]); P.zone = ZONES.spawn; applyZoneEnv(ZONES.spawn, true);
+    fadeTarget = 0; GAME.leaving = false; toast('Monke Grove', 'Back outside');
+  }, 450);
+}
+async function joinMatch(g) {
+  const key = MMAPS[g.map].key, n = g.n; MATCH.joining = true; MATCH.joinedN = n;
+  try { await ensureMatchMap(key); } catch (e) { MATCH.joining = false; toast('Could not load ' + MMAPS[g.map].name, 'Check your connection'); return; }
+  const g2 = curMg();
+  if (!g2 || g2.n !== n || g2.st !== 'play' || P.zone.key !== 'btm' || state !== 'play') { MATCH.joining = false; return; }
+  const me = myId(), C = MCTX[key].lab, mode = MMODES[g2.mode].key, isMon = (g2.mo || []).includes(me);
+  MATCH.role = isMon ? (mode === 'shape' ? 'shape' : 'monster') : 'monke'; MATCH.picked = isMon;
+  MATCH.inMatch = true; MATCH.n = n; MATCH.zone = key; MATCH.seenMo = {}; MATCH.endSeen = 0; MATCH.joining = false;
+  const list = MATCH.role === 'monster' ? C.mspawn : C.kspawn, idx = MATCH.role === 'monster' ? Math.max(0, g2.mo.indexOf(me)) : Math.max(0, (g2.pl || []).indexOf(me));
+  const sp = list.length ? list[idx % list.length] : { x: WORLD.maps[key].hdr.ox || 0, z: 0, yaw: 0 };
+  fadeTarget = 1; sfx('whoosh', null, 0.8);
+  setTimeout(() => {
+    teleport(new V3(sp.x + (Math.random() - 0.5) * 0.5, 0, sp.z + (Math.random() - 0.5) * 0.5), sp.yaw); P.zone = ZONES[key]; applyZoneEnv(ZONES[key], true);
+    P.light = true; P.caught = false; GAME.enterT = now(); fadeTarget = 0;
+    const M = MMODES[g2.mode], mapN = MMAPS[g2.map].name;
+    if (MATCH.role === 'monster') {
+      const t = myMonster(); becomeMonster(t, true);
+      toast('You are the monster!', mapN + ' · ' + M.name + ' · you are released in ' + M_HOLD + ' seconds');
+    } else if (MATCH.role === 'shape') {
+      MATCH.shapeType = myMonster();
+      toast('You are the SHAPESHIFTER', 'Blend in with the monkes · ' + abilityKey().replace('A / B', 'A or B') + ' reveals you as ' + MON[MATCH.shapeType].name);
+    } else toast('SURVIVE!', mapN + ' · ' + M.name + ' · stay alive for ' + fmtTime(M_LEN) + (mode === 'shape' ? ' · one of the monkes is not a monke' : ''));
+    updTouchAbility();
+  }, 450);
+}
+function revealShape(auto) {
+  if (MATCH.role !== 'shape' || BM.type) return;
+  const t = MATCH.shapeType || myMonster(); MATCH.role = 'monster';
+  becomeMonster(t, true); redFlash(); monsterNoise('screech', head, 1.2);
+  if (auto) toast('Time to hunt!', 'You were revealed as ' + MON[t].name);
+  updTouchAbility();
+}
+// caught during a match: back to the lobby to watch, or (Infection) you get up as a monster
+function matchCaught(type, by) {
+  const g = curMg(); P.caught = false; P.caughtBy = ''; fadeTarget = 0;
+  if (g && g.st === 'play' && MMODES[g.mode].key === 'infection' && MZ.has(P.zone.key)) {
+    const t = myMonster(); MATCH.role = 'monster'; becomeMonster(t, true);
+    toast('YOU\'VE BEEN INFECTED', 'You are ' + MON[t].name + ' now · catch the last monkes!'); return;
+  }
+  leaveMatch(['You were caught', ((MON[type] && MON[type].name) || 'Something') + (by ? ' (a player)' : '') + ' got you · watch the rest on the monster cam']);
+}
+function leaveMatch(msg) {
+  if (MATCH.picked) { save.mc = 0; markSave(); }
+  if (BM.type) becomeMonke(true);
+  Object.assign(MATCH, { inMatch: false, role: '', shapeType: null, picked: false });
+  toLobby(msg); updTouchAbility();
+}
+function showResult(g) { setTimeout(() => showResultNow(g), 1300); }   // after any last "you caught" toast
+function showResultNow(g) {
+  const iWasMon = MATCH.role === 'monster' || MATCH.role === 'shape' || !!BM.type;
+  if (g.res === 'm') { sfx(iWasMon ? 'win' : 'scare', null, 0.6); toast('THE MONSTERS WIN', iWasMon ? 'You caught every monke!' : 'Every monke was caught'); }
+  else if (g.res === 'k') { sfx(iWasMon ? 'scare' : 'win', null, 0.6); toast('THE MONKES SURVIVED', (g.sv | 0) + ' monke' + ((g.sv | 0) === 1 ? '' : 's') + ' made it' + (iWasMon ? ' · better luck next time' : '!')); if (!iWasMon) { save.escapes = (save.escapes | 0) + 1; markSave(); } }
+  else toast('Match over', 'Back to the lobby');
+}
+function updMatchClient(dt) {
+  const g = curMg(), me = myId();
+  if (typeof save.mc !== 'number') { save.mc = 5 + Math.round(Math.random() * 30); markSave(); }
+  // your chance of being the monster grows while you hang out in the lobby or play as a monke
+  if (state === 'play' && P.zone && (P.zone.key === 'btm' || (MATCH.inMatch && !BM.type && MATCH.role !== 'shape' && MZ.has(P.zone.key)))) save.mc = Math.min(100, save.mc + dt / 5);
+  if (!g) { if (MATCH.inMatch && !MATCH.isHost && now() - MATCH.lastT > 12) leaveMatch(['Match lost', 'The host left · back to the lobby']); return; }
+  if ((g.st === 'load' || g.st === 'play') && MMAPS[g.map] && (g.pl || []).includes(me)) ensureMatchMap(MMAPS[g.map].key).catch(() => {});
+  if (g.st === 'play' && !MATCH.inMatch && !MATCH.joining && MATCH.joinedN !== g.n && P.zone.key === 'btm' && (g.pl || []).includes(me) && state === 'play') joinMatch(g);
+  if (!MATCH.inMatch) return;
+  if (g.n !== MATCH.n || g.st === 'lobby') { leaveMatch(null); return; }
+  if (!MZ.has(P.zone.key) && !GAME.leaving && !MATCH.joining) { MATCH.outT += dt; if (MATCH.outT > 3) { Object.assign(MATCH, { inMatch: false, role: '', picked: false }); if (BM.type) becomeMonke(true); } } else MATCH.outT = 0;
+  if (g.st === 'end' && MATCH.endSeen !== g.n) { MATCH.endSeen = g.n; showResult(g); }
+  if (MATCH.role === 'shape' && !BM.type && g.st === 'play' && num(g.t) <= M_REVEAL) revealShape(true);
+  // announcements: a Shapeshifter shows itself, a monke gets infected
+  const mode = MMODES[g.mode] ? MMODES[g.mode].key : '';
+  for (const [id, p] of net.peers) {
+    const st = p.st; if (st.z !== P.zone.key || !st.mo) { MATCH.seenMo[id] = 0; continue; }
+    if (MATCH.seenMo[id]) continue; MATCH.seenMo[id] = 1;
+    if (mode === 'shape' && (g.mo || []).includes(id)) { toast('THE SHAPESHIFTER!', cleanName(st.n) + ' was ' + (MON[st.mo] ? MON[st.mo].name : 'a monster') + ' all along'); redFlash(); }
+    else if (mode === 'infection' && !(g.mo || []).includes(id) && !BM.type) toastOnce(cleanName(st.n) + ' was infected!', 'Another monster is loose');
+  }
+}
+function matchObjective() {
+  const g = curMg(), you = 'Your monster chance ' + Math.round(save.mc || 0) + '%';
+  if (P.zone.key === 'btm') {
+    if (!g) return ['Monster Lobby', 'Pick a monster, vote for a map and a mode · ' + you];
+    if (g.st === 'lobby') return ['Monster Lobby', (g.cd ? 'Next match in ' + Math.ceil(num(g.t)) + 's' : 'Waiting for players') + ' · press START · ' + you];
+    if (g.st === 'load') return ['Monster Lobby', 'Loading ' + MMAPS[g.map].name + '…'];
+    return ['Monster Lobby', 'Match in progress · ' + fmtTime(Math.max(0, num(g.t))) + ' left · watch the monster cam · ' + you];
+  }
+  const left = g ? fmtTime(Math.max(0, Math.min(M_LEN, num(g.t)))) : '';
+  if (g && g.st === 'end') return [g.res === 'm' ? 'The monsters win' : g.res === 'k' ? 'The monkes survived' : 'Match over', 'Back to the lobby in a moment'];
+  if (BM.type) {
+    const o = monsterObjective(), h = matchHold();
+    return [o[0] + ' · ' + left, h > 0 ? 'Released in ' + Math.ceil(h) + 's · get ready' : o[1]];
+  }
+  if (MATCH.role === 'shape') return ['The Shapeshifter · ' + left, (matchHold() > 0 ? 'Blend in' : abilityKey().replace('A / B', 'A or B') + ' reveals you as ' + MON[MATCH.shapeType || 'stalker'].name) + ' · auto reveal at ' + fmtTime(M_REVEAL)];
+  const ml = monkesLeft() + 1;
+  return ['Survive! ' + left, ml + ' monke' + (ml === 1 ? '' : 's') + ' left (you too) · don\'t get caught' + (g && MMODES[g.mode] && MMODES[g.mode].key === 'shape' ? ' · one of them is the Shapeshifter' : '')];
+}
+
+// ---------- what you see of the match: bots and AI monsters (also for the monster cam) ----------
+let VIEWZ = 'lab';
+function updMatchView(dt, t) {
+  const g = curMg(), key = g && MMAPS[g.map] ? MMAPS[g.map].key : '';
+  const viewing = !!(g && (g.st === 'play' || g.st === 'end') && key && WORLD.maps[key] && (P.zone.key === key || MCAM.on));
+  useView('match'); VIEWZ = key || 'none';
+  if (!viewing) { for (const v of MV) hideMonVis(v); updBots([], dt, t); return; }
+  (g.m || []).forEach((a, i) => updMonVis(a, i, dt, t));
+  for (let i = (g.m || []).length; i < MV.length; i++) hideMonVis(MV[i]);
+  updBots(g.b || [], dt, t);
+  if (P.zone.key !== key) {
+    for (const v of MV) { if (v.M.isPM) MCAM.only.push(v.M.g.root, v.M.g.shadow, v.M.face, v.tag.sp); else MCAM.only.push(v.M.root); }
+    for (const [, b] of BOTV) MCAM.only.push(b.g.root, b.g.shadow, b.tag.sp);
+  }
+}
+
+// ---------- the lobby: tanks, map portals, modes, the boards, the START button ----------
+const LOBBY = { status: null, chance: null, maps: [], modes: [], prev: {}, t: 0, ct: 0, sig: '' };
+function lobbySign(mk, w, h, title, sub, col) {
+  if (!mk) return null;
+  const p = makePanel(w, h, 1024, Math.round(1024 * h / w), (g, W, H) => {
+    g.fillStyle = '#0e1412'; rrect(g, 0, 0, W, H, 22); g.fill(); g.fillStyle = col; g.fillRect(0, H - 16, W, 16);
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = col; fitD(g, title, W - 60, Math.round(H * 0.42)); g.fillText(title, W / 2, H * 0.4);
+    g.fillStyle = '#c8d0d8'; fitText(g, sub, W - 80, Math.round(H * 0.15), 800); g.fillText(sub, W / 2, H * 0.76);
+  });
+  p.mesh.material.fog = false; placeObj(p.mesh, mk[0], mk[1], mk[2], mk[3]); return p;
+}
+function consoleButton(x, y, z, col, press, hint, r = 0.07) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.07, 0.05, 20), new THREE.MeshStandardMaterial({ color: col, roughness: 0.35, emissive: col, emissiveIntensity: 0.3 }));
+  m.position.set(x, y, z); m.userData.dip = true; scene.add(m); addButton(m, press, hint, 0.06); return m;
+}
+function voteMap(i) { MATCH.vote.map = MATCH.vote.map === i ? -1 : i; sfx('click', head, 0.8); toastOnce(MATCH.vote.map < 0 ? 'Vote removed' : 'You voted ' + MMAPS[i].name, MATCH.vote.map < 0 ? 'Press again to vote' : MMAPS[i].blurb); lobbyRedraw(true); }
+function voteMode(i) { MATCH.vote.mode = MATCH.vote.mode === i ? -1 : i; sfx('click', head, 0.8); toastOnce(MATCH.vote.mode < 0 ? 'Vote removed' : 'You voted ' + MMODES[i].name, MATCH.vote.mode < 0 ? 'Press again to vote' : MMODES[i].desc); lobbyRedraw(true); }
+function selectMonster(type) {
+  if (!MON[type]) return;
+  save.pf = type; markSave(); sfx('whoosh', head, 0.5); monsterNoise(ROAR_OF[type] || 'roar', head, 0.4);
+  toast('You picked ' + MON[type].name, 'If you are picked as the monster, you become ' + MON[type].name + ' · ' + MON[type].ability);
+  if (PLATES.redraw) PLATES.redraw();
+}
+function pressStart() {
+  const g = curMg();
+  if (g && g.st !== 'lobby') { toastOnce('A match is running', 'You\'ll be in the next one'); return; }
+  MATCH.goT = now(); sfx('alarm', head, 0.3); toastOnce('Starting soon!', 'The match starts in 5 seconds');
+}
+function mapPreview(key) {
+  if (LOBBY.prev[key] !== undefined) return LOBBY.prev[key];
+  LOBBY.prev[key] = null; const im = new Image(); im.onload = () => { LOBBY.prev[key] = im; lobbyRedraw(true); }; im.src = 'maps/prev_' + key + '.jpg'; return null;
+}
+function drawMapScreen(i) {
+  return (g, w, h) => {
+    const M = MMAPS[i], mg = curMg(), vt = mg && mg.vt ? mg.vt.m : [0, 0, 0, 0], lead = leading(vt), mine = MATCH.vote.map === i;
+    const im = mapPreview(M.key);
+    g.fillStyle = '#05080a'; g.fillRect(0, 0, w, h);
+    if (im) { const s = Math.max(w / im.width, h / im.height); g.drawImage(im, (w - im.width * s) / 2, (h - im.height * s) / 2, im.width * s, im.height * s); }
+    else { g.fillStyle = M.col; g.globalAlpha = 0.25; g.fillRect(0, 0, w, h); g.globalAlpha = 1; }
+    const gr = g.createLinearGradient(0, h * 0.45, 0, h); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.88)'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; fitD(g, M.name, w - 60, 64); g.fillText(M.name, 26, h - 92);
+    g.fillStyle = '#c8d0da'; fitText(g, M.blurb, w - 52, 24, 700); g.fillText(M.blurb, 26, h - 48);
+    const n = vt[i] | 0; g.textAlign = 'right'; g.fillStyle = M.col; g.font = `900 30px ${FONT}`; g.fillText(n + ' vote' + (n === 1 ? '' : 's'), w - 24, 36);
+    if (lead === i) { g.textAlign = 'left'; g.fillStyle = M.col; rrect(g, 18, 14, 150, 44, 12); g.fill(); g.fillStyle = '#101010'; g.font = `900 26px ${FONT}`; g.fillText('LEADING', 32, 37); }
+    if (mine) { g.strokeStyle = M.col; g.lineWidth = 12; g.strokeRect(6, 6, w - 12, h - 12); }
+  };
+}
+function drawModePanel(i) {
+  return (g, w, h) => {
+    const M = MMODES[i], mg = curMg(), vt = mg && mg.vt ? mg.vt.d : [0, 0, 0, 0], lead = leading(vt), mine = MATCH.vote.mode === i, n = vt[i] | 0;
+    g.fillStyle = '#10161a'; rrect(g, 0, 0, w, h, 24); g.fill(); g.fillStyle = M.col; g.fillRect(0, 0, w, 12);
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; fitD(g, M.name, w - 40, 54); g.fillText(M.name, w / 2, 76);
+    g.fillStyle = '#c8d0da'; const words = M.desc.split(' '); let l1 = '', l2 = ''; for (const wd of words) { if ((l1 + ' ' + wd).length < 24 && !l2) l1 = (l1 + ' ' + wd).trim(); else l2 = (l2 + ' ' + wd).trim(); }
+    fitText(g, l1, w - 40, 26, 700); g.fillText(l1, w / 2, 134); if (l2) { fitText(g, l2, w - 40, 26, 700); g.fillText(l2, w / 2, 168); }
+    g.fillStyle = M.col; g.font = `900 30px ${FONT}`; g.fillText(n + ' vote' + (n === 1 ? '' : 's') + (lead === i ? ' · LEADING' : ''), w / 2, 222);
+    if (mine) { g.strokeStyle = M.col; g.lineWidth = 10; rrect(g, 5, 5, w - 10, h - 10, 22); g.stroke(); }
+  };
+}
+function lobbyPlayersList() {
+  const g = curMg(), out = [];
+  const role = (id) => { if (!g || g.st === 'lobby' || g.st === 'load') return ''; if ((g.inf || []).includes(id)) return 'INFECTED'; if ((g.mo || []).includes(id)) return g.st === 'play' && MMODES[g.mode].key === 'shape' ? 'IN MATCH' : 'MONSTER'; if ((g.pl || []).includes(id)) return 'IN MATCH'; return ''; };
+  if (P.zone && inMatchArea(P.zone.key)) out.push({ id: myId(), name: cleanName(save.name), col: '#' + colorOf(save.col).getHexString(), mc: save.mc || 0, me: true, role: role(myId()) });
+  for (const [id, p] of net.peers) { const st = p.st; if (!inMatchArea(st.z)) continue; const c = Array.isArray(st.c) ? st.c.map((v) => clamp(v | 0, 0, 9)) : [5, 5, 5]; out.push({ id, name: cleanName(st.n), col: '#' + colorOf(c).getHexString(), mc: clamp(num(st.mc), 0, 100), me: false, role: role(id) }); }
+  return out.sort((a, b) => b.mc - a.mc);
+}
+function drawChance(g, w, h) {
+  g.fillStyle = '#0e1214'; rrect(g, 0, 0, w, h, 26); g.fill(); g.fillStyle = '#ff5a4a'; g.fillRect(0, 0, w, 14);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ff7a6a'; g.font = `400 66px ${FONT_D}`; g.fillText('MONSTER CHANCE', w / 2, 70);
+  g.fillStyle = '#aeb8c4'; g.font = `800 23px ${FONT}`; g.fillText('Grows while you play · the highest chance is picked most often · back to 0% after you are the monster', w / 2, 120);
+  const L = lobbyPlayersList(), rows = Math.min(8, L.length), top = 158, rh = Math.min(62, (h - top - 20) / Math.max(1, rows));
+  if (!L.length) { g.fillStyle = '#7a8694'; g.font = `800 30px ${FONT}`; g.fillText('Nobody here yet', w / 2, h / 2 + 40); return; }
+  for (let i = 0; i < rows; i++) {
+    const p = L[i], y = top + i * rh;
+    g.fillStyle = p.me ? 'rgba(255,90,74,.16)' : 'rgba(255,255,255,.04)'; rrect(g, 26, y, w - 52, rh - 8, 12); g.fill();
+    g.fillStyle = p.col; g.beginPath(); g.arc(58, y + rh / 2 - 4, 13, 0, TAU); g.fill();
+    g.textAlign = 'left'; g.fillStyle = '#fff'; g.font = `900 ${Math.round(rh * 0.42)}px ${FONT}`; g.fillText(p.name + (p.me ? ' (YOU)' : ''), 84, y + rh / 2 - 4);
+    const bx = 470, bw = w - bx - 190; g.fillStyle = '#242c32'; rrect(g, bx, y + rh / 2 - 15, bw, 22, 11); g.fill();
+    g.fillStyle = p.mc > 66 ? '#ff5a4a' : p.mc > 33 ? '#ff9a3a' : '#ffd23a'; rrect(g, bx, y + rh / 2 - 15, Math.max(22, bw * p.mc / 100), 22, 11); g.fill();
+    g.textAlign = 'right'; g.fillStyle = '#fff'; g.font = `900 ${Math.round(rh * 0.42)}px ${FONT}`; g.fillText(Math.round(p.mc) + '%', w - 46, y + rh / 2 - 4);
+    if (p.role) { g.fillStyle = p.role === 'MONSTER' || p.role === 'INFECTED' ? '#ff5a4a' : '#7dffb0'; g.font = `900 18px ${FONT}`; g.fillText(p.role, bx - 14, y + rh / 2 - 4); }
+  }
+}
+function statusText() {
+  const g = curMg();
+  if (!g) return ['WAITING FOR PLAYERS', 'Press START to begin', '#ffd23a'];
+  if (g.st === 'lobby') {
+    const m = leading(g.vt ? g.vt.m : [0, 0, 0, 0]), d = leading(g.vt ? g.vt.d : [0, 0, 0, 0]);
+    return [g.cd ? 'NEXT MATCH IN ' + Math.ceil(num(g.t)) : 'WAITING FOR PLAYERS', (m >= 0 ? MMAPS[m].name : 'RANDOM MAP') + ' · ' + (d >= 0 ? MMODES[d].name : 'CLASSIC') + ' · press START to go now', '#ffd23a'];
+  }
+  if (g.st === 'load') return ['GET READY', 'Loading ' + MMAPS[g.map].name + '…', '#7dffb0'];
+  if (g.st === 'end') return [g.res === 'm' ? 'THE MONSTERS WIN' : g.res === 'k' ? 'THE MONKES SURVIVED' : 'MATCH OVER', 'Next match soon', g.res === 'm' ? '#ff5a4a' : '#7dffb0'];
+  const h = num(g.hold);
+  return [h > 0 ? 'MONSTER RELEASED IN ' + Math.ceil(h) : 'MATCH · ' + fmtTime(Math.max(0, Math.min(M_LEN, num(g.t)))) + ' LEFT', MMAPS[g.map].name + ' · ' + MMODES[g.mode].name + ' · ' + ((g.b || []).filter((b) => !b[6]).length + countHumansIn(MMAPS[g.map].key)) + ' monkes left', '#ff7a6a'];
+}
+function countHumansIn(key) { let n = 0; for (const [, p] of net.peers) if (p.st.z === key && !p.st.cg && !p.st.mo) n++; if (P.zone && P.zone.key === key && !BM.type && !P.caught) n++; return n; }
+function drawStatus(g, w, h) {
+  const [a, b, c] = statusText();
+  g.fillStyle = '#0c1012'; rrect(g, 0, 0, w, h, 22); g.fill(); g.fillStyle = c; g.fillRect(0, 0, 12, h);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = c; fitD(g, a, w - 60, 70); g.fillText(a, w / 2, h * 0.36);
+  g.fillStyle = '#c8d0d8'; fitText(g, b, w - 60, 30, 800); g.fillText(b, w / 2, h * 0.76);
+}
+function buildLobby(map) {
+  const mk = map.marks; if (!mk) return;
+  lobbySign((mk.tanksign || [])[0], 5.4, 1.0, 'CHOOSE YOUR MONSTER', 'Press a tank button · if you are picked, you become that monster', '#48ff98');
+  lobbySign((mk.mapsign || [])[0], 5.4, 1.0, 'CHOOSE A MAP', 'Press a button to vote · the most votes wins', '#6cc2ff');
+  lobbySign((mk.modesign || [])[0], 5.0, 0.9, 'GAME MODE', 'Press a button to vote', '#ff9a3a');
+  for (const s of mk.mapscreen || []) {
+    const [x, y, z, ry, i] = s, p = makePanel(3.0, 2.1, 512, 358, drawMapScreen(i)); p.mesh.material.fog = false; placeObj(p.mesh, x, y, z, ry); LOBBY.maps.push(p);
+  }
+  for (const b of mk.mapbtn || []) { const [x, y, z, ry, i] = b; consoleButton(x, 0.405, z, new THREE.Color(MMAPS[i].col).getHex(), () => voteMap(i), 'Vote ' + MMAPS[i].name); }
+  (mk.modebtn || []).forEach((b) => {
+    const [x, y, z, ry, i] = b;
+    consoleButton(x, 0.405, z, new THREE.Color(MMODES[i].col).getHex(), () => voteMode(i), 'Vote ' + MMODES[i].name);
+    const p = makePanel(1.9, 1.0, 512, 270, drawModePanel(i)); p.mesh.material.fog = false; placeObj(p.mesh, x, 1.55, 12.83, ry); LOBBY.modes.push(p);
+  });
+  const st = (mk.status || [])[0]; if (st) { LOBBY.status = makePanel(4.6, 1.0, 1024, 222, drawStatus); LOBBY.status.mesh.material.fog = false; placeObj(LOBBY.status.mesh, st[0], st[1], st[2], st[3]); }
+  const ch = (mk.chance || [])[0]; if (ch) { LOBBY.chance = makePanel(6.2, 3.6, 1024, 594, drawChance); LOBBY.chance.mesh.material.fog = false; placeObj(LOBBY.chance.mesh, ch[0], ch[1], ch[2], ch[3]); }
+  const sb = (mk.startbtn || [])[0];
+  if (sb) {
+    consoleButton(sb[0], 0.625, sb[2], 0xff3a2a, pressStart, 'START the match', 0.17);
+    const p = makePanel(0.9, 0.26, 360, 104, (g, w, h) => { g.fillStyle = '#12161c'; rrect(g, 0, 0, w, h, 16); g.fill(); g.fillStyle = '#ff5a4a'; g.textAlign = 'center'; g.textBaseline = 'middle'; fitD(g, 'START', w - 30, 70); g.fillText('START', w / 2, h / 2 + 4); });
+    p.mesh.material.fog = false; placeObj(p.mesh, sb[0], 0.36, sb[2] + 0.301, 0);
+  }
+  const eb = (mk.exitbtn || [])[0];
+  if (eb) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.16), new THREE.MeshStandardMaterial({ color: 0x48ff98, roughness: 0.35, emissive: 0x30d070, emissiveIntensity: 0.4 }));
+    m.position.set(eb[0] - 0.03, eb[1], eb[2]); scene.add(m); addButton(m, leaveLobby, 'Back to the grove', 0.05);
+    const p = makePanel(0.7, 0.3, 280, 120, (g, w, h) => { g.fillStyle = '#12161c'; rrect(g, 0, 0, w, h, 14); g.fill(); g.fillStyle = '#7dffb0'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `400 40px ${FONT_D}`; g.fillText('UP TO THE', w / 2, 40); g.fillText('GROVE', w / 2, 84); });
+    p.mesh.material.fog = false; placeObj(p.mesh, eb[0] - 0.01, eb[1] + 0.32, eb[2], eb[3]);
+  }
+  buildMonsterCam((mk.camscreen || [])[0]);
+}
+function lobbyRedraw(force) {
+  const g = curMg(), sig = g ? [g.vt && g.vt.m.join(), g.vt && g.vt.d.join(), MATCH.vote.map, MATCH.vote.mode].join('|') : 'x' + MATCH.vote.map + MATCH.vote.mode;
+  if (force || sig !== LOBBY.sig) { LOBBY.sig = sig; for (const p of LOBBY.maps) p.redraw(); for (const p of LOBBY.modes) p.redraw(); }
+}
+function updLobby(dt) {
+  if (!P.zone || P.zone.key !== 'btm') return;
+  LOBBY.t -= dt; if (LOBBY.t <= 0) { LOBBY.t = 0.25; if (LOBBY.status) LOBBY.status.redraw(); lobbyRedraw(false); }
+  LOBBY.ct -= dt; if (LOBBY.ct <= 0) { LOBBY.ct = 1; if (LOBBY.chance) LOBBY.chance.redraw(); }
+}
+
+// ---------- the blast door into the Be the Monster building ----------
+const BTMDOOR = { pos: null, ry: 0, open: 0, panels: [], grp: null };
+function buildBtmDoor(sp) {
+  const m = (sp.marks.btmdoor || [])[0]; if (!m) return;
+  BTMDOOR.pos = new V3(m[0], m[1], m[2]); BTMDOOR.ry = m[3];
+  const grp = BTMDOOR.grp = new THREE.Group(); grp.position.copy(BTMDOOR.pos); grp.rotation.y = m[3]; scene.add(grp);
+  const mat = dynMat({ color: 0x5a6068, roughness: 0.45, metalness: 0.75 }), glow = new THREE.MeshStandardMaterial({ color: 0x40ff90, emissive: 0x30ff80, emissiveIntensity: 1.2, roughness: 0.4 });
+  for (const s of [-1, 1]) {
+    const g = new THREE.Group(); g.position.set(s * 0.625, 0, 0.1);
+    const b = new THREE.Mesh(new THREE.BoxGeometry(1.25, 3.1, 0.18), mat); b.position.y = 1.55; g.add(b);
+    const st = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.6, 0.2), glow); st.position.set(-s * 0.58, 1.5, 0); g.add(st);
+    grp.add(g); BTMDOOR.panels.push(g);
+  }
+  DYN_OBJS.push({ mats: [mat], pos: BTMDOOR.pos.clone().add(new V3(1, 1.5, 0)) });
+  const sg = (sp.marks.btmsign || [])[0];
+  if (sg) {
+    const p = makePanel(3.4, 0.8, 1024, 241, (g, w, h) => {
+      g.fillStyle = '#0e1412'; rrect(g, 0, 0, w, h, 20); g.fill(); g.fillStyle = '#48ff98'; g.fillRect(0, h - 16, w, 16);
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#48ff98'; g.font = `400 100px ${FONT_D}`; g.fillText('BE THE MONSTER', w / 2, 92);
+      g.fillStyle = '#c8d0d8'; g.font = `800 30px ${FONT}`; g.fillText('MONSTER LOBBY · 4 MAPS · 4 MODES', w / 2, 180);
+    });
+    p.mesh.material.fog = false; placeObj(p.mesh, sg[0], sg[1], sg[2], sg[3]);
+  }
+}
+function updBtmDoor(dt) {
+  if (!BTMDOOR.pos || !P.zone || P.zone.key !== 'spawn') return;
+  const dx = head.x - BTMDOOR.pos.x, dz = head.z - BTMDOOR.pos.z, c = Math.cos(BTMDOOR.ry), s = Math.sin(BTMDOOR.ry);
+  const lx = dx * c - dz * s, lz = dx * s + dz * c, d = Math.hypot(dx, dz);
+  BTMDOOR.open += ((d < 6 ? 1 : 0) - BTMDOOR.open) * Math.min(1, dt * 2.5);
+  BTMDOOR.panels.forEach((g, i) => { g.position.x = (i ? 1 : -1) * (0.625 + BTMDOOR.open * 1.25); });
+  if (BTMDOOR.open > 0.6 && lz < 0.5 && lz > -2 && Math.abs(lx) < 1.15 && head.y < BTMDOOR.pos.y + 3 && !GAME.leaving && !P.caught && state === 'play') enterLobby();
+}
+
+// ---------- the monster cam: a camera that follows the monster, shown on the lobby's big screen ----------
+const MCAM = { bg: new THREE.Color(), on: false, zone: '', rt: null, cam: new THREE.PerspectiveCamera(64, 16 / 9, 0.08, 140), screen: null, over: null, only: [], tgt: '', tgtT: 0, pos: new V3(), look: new V3(), init: false, frameT: 0, label: '', sig: '', noise: null };
+function buildMonsterCam(mk) {
+  if (!mk) return;
+  MCAM.rt = new THREE.WebGLRenderTarget(512, 288, { depthBuffer: true });
+  const mat = new THREE.MeshBasicMaterial({ map: MCAM.rt.texture, toneMapped: false, fog: false, color: 0xf0f0f0 });
+  MCAM.screen = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 3.6), mat); placeObj(MCAM.screen, mk[0], mk[1], mk[2] + 0.005, mk[3]);
+  MCAM.over = makePanel(6.4, 3.6, 640, 360, drawCamOverlay, { transparent: true, fog: false }); placeObj(MCAM.over.mesh, mk[0], mk[1], mk[2] + 0.02, mk[3]);
+  MCAM.cam.layers.enableAll();
+}
+function camTargets(g, key) {
+  const out = [];
+  for (const [id, p] of net.peers) {
+    const st = p.st, a = AV.get(id); if (st.z !== key || !st.mo || !MON[st.mo] || !a || !a.init) continue;
+    const yw = a.beast ? a.beast.byaw : yawOf(a.hq);
+    out.push({ id, name: cleanName(st.n), type: st.mo, x: a.hp.x, y: a.hp.y, z: a.hp.z, fx: -Math.sin(yw), fz: -Math.cos(yw) });
+  }
+  (g.m || []).forEach((a, i) => {
+    const v = VIEWS.match.MV[i], type = monType(a[0]); if (!v || !v.init) return;
+    out.push({ id: 'ai' + i, name: '', type, x: v.pos.x, y: Math.min(MON[type].hY, 1.7), z: v.pos.z, fx: Math.sin(v.yaw), fz: Math.cos(v.yaw) });
+  });
+  return out;
+}
+function updMonsterCam(dt) {
+  MCAM.only.length = 0;
+  const g = curMg(), key = g && MMAPS[g.map] ? MMAPS[g.map].key : '';
+  MCAM.on = !!(MCAM.screen && state === 'play' && P.zone && P.zone.key === 'btm' && g && (g.st === 'play' || g.st === 'end') && key && WORLD.maps[key]);
+  MCAM.zone = MCAM.on ? key : '';
+  if (!MCAM.on) { MCAM.init = false; MCAM.label = ''; return; }
+  const T = camTargets(g, key);
+  MCAM.tgtT -= dt;
+  let cur = T.find((o) => o.id === MCAM.tgt);
+  if (!cur || (MCAM.tgtT <= 0 && T.length > 1)) { const i = cur ? (T.indexOf(cur) + 1) % T.length : 0; cur = T[i]; MCAM.tgt = cur ? cur.id : ''; MCAM.tgtT = 10; MCAM.init = false; }
+  if (!cur) { MCAM.label = ''; return; }
+  MCAM.label = (cur.name ? cur.name + ' · ' : '') + MON[cur.type].name.toUpperCase();
+  // behind and above the monster, pulled in if a wall is in the way
+  _v1.set(cur.x, cur.y + 0.2, cur.z); _v2.set(cur.x - cur.fx * 3.0, cur.y + 1.25, cur.z - cur.fz * 3.0);
+  const f = rayHit(_v1, _v2, 0.18); if (f >= 0) _v2.lerpVectors(_v1, _v2, Math.max(0.2, f * 0.82));
+  const k = MCAM.init ? 1 - Math.exp(-dt * 4) : 1; MCAM.init = true;
+  MCAM.pos.lerp(_v2, k); MCAM.look.lerp(_v1.setY(cur.y - 0.1), k);
+  MCAM.cam.position.copy(MCAM.pos); MCAM.cam.lookAt(MCAM.look); MCAM.cam.updateMatrixWorld(true);
+}
+function drawCamOverlay(g, w, h) {
+  g.clearRect(0, 0, w, h);
+  const mg = curMg();
+  if (!MCAM.on || !MCAM.label) {
+    // no picture: static and a message
+    if (!MCAM.noise) { MCAM.noise = document.createElement('canvas'); MCAM.noise.width = 256; MCAM.noise.height = 144; }
+    const ng = MCAM.noise.getContext('2d'), id = ng.createImageData(256, 144); for (let i = 0; i < id.data.length; i += 4) { const v = Math.random() * 70; id.data[i] = v; id.data[i + 1] = v * 1.05; id.data[i + 2] = v; id.data[i + 3] = 255; } ng.putImageData(id, 0, 0);
+    g.imageSmoothingEnabled = false; g.drawImage(MCAM.noise, 0, 0, w, h);
+    g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(0, h / 2 - 60, w, 120);
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ff5a4a'; g.font = `400 50px ${FONT_D}`;
+    const playing = mg && mg.st === 'play';
+    g.fillText(playing ? 'NO SIGNAL' : 'MONSTER CAM', w / 2, h / 2 - 18);
+    g.fillStyle = '#e0e6ea'; g.font = `800 20px ${FONT}`;
+    g.fillText(playing && MMODES[mg.mode].key === 'shape' ? 'The Shapeshifter is hiding among the monkes…' : playing ? 'The monster is out of sight' : 'Shows the monster during a match', w / 2, h / 2 + 30);
+    return;
+  }
+  g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(0, 0, w, 42);
+  g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = (Date.now() / 500 | 0) % 2 ? '#ff3a2a' : '#7a1a14'; g.beginPath(); g.arc(22, 21, 9, 0, TAU); g.fill();
+  g.fillStyle = '#fff'; g.font = `900 21px ${FONT}`; g.fillText('MONSTER CAM · ' + MCAM.label, 40, 22);
+  if (mg) { g.textAlign = 'right'; g.fillText(mg.st === 'end' ? 'MATCH OVER' : fmtTime(Math.max(0, Math.min(M_LEN, num(mg.t)))), w - 16, 22); }
+  g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 3; const c = 26; for (const [x, y, sx, sy] of [[14, 56, 1, 1], [w - 14, 56, -1, 1], [14, h - 14, 1, -1], [w - 14, h - 14, -1, -1]]) { g.beginPath(); g.moveTo(x, y + sy * c); g.lineTo(x, y); g.lineTo(x + sx * c, y); g.stroke(); }
+}
+const _cf = new THREE.Frustum(), _cm = new THREE.Matrix4();
+function renderMonsterCam(dt) {
+  if (!MCAM.screen) return;
+  MCAM.frameT -= dt; MCAM.ot = (MCAM.ot || 0) - dt;
+  if (P.zone && P.zone.key === 'btm' && MCAM.ot <= 0) { MCAM.ot = MCAM.on && MCAM.label ? 0.5 : 0.15; MCAM.over.redraw(); }
+  if (!MCAM.on || !MCAM.label || MCAM.frameT > 0) { for (const o of MCAM.only) if (o) o.visible = false; return; }
+  MCAM.frameT = 1 / 15;
+  const map = WORLD.maps[MCAM.zone], here = WORLD.maps[P.zone.key], e = map.env || {};
+  map.grp.visible = true; if (here) here.grp.visible = false;
+  _cm.multiplyMatrices(MCAM.cam.projectionMatrix, MCAM.cam.matrixWorldInverse); _cf.setFromProjectionMatrix(_cm);
+  for (const m of map.grp.children) if (m.userData.sph) m.visible = _cf.intersectsSphere(m.userData.sph);
+  const u = map.mat.uniforms, fc = ENVU.fogCol.clone(), sf = scene.fog.color.clone(), sd = scene.fog.density, bg = scene.background, ex = renderer.toneMappingExposure;
+  const fd0 = u.fogDen.value, ex0 = u.exposure.value;
+  ENVU.fogCol.set(e.fog ?? 0); u.fogDen.value = (e.fogDen ?? 0.03) * 0.7; u.exposure.value = (e.exposure ?? 1.2) * 0.9;
+  scene.fog.color.set(e.fog ?? 0); scene.fog.density = (e.fogDen ?? 0.03) * 0.7; scene.background = MCAM.bg.set(e.fog ?? 0);
+  const xr = renderer.xr.enabled; renderer.xr.enabled = false;
+  const shadowAuto = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false;
+  renderer.setRenderTarget(MCAM.rt); renderer.clear(); renderer.render(scene, MCAM.cam); renderer.setRenderTarget(null);
+  renderer.xr.enabled = xr; renderer.shadowMap.autoUpdate = shadowAuto;
+  ENVU.fogCol.copy(fc); u.fogDen.value = fd0; u.exposure.value = ex0; scene.fog.color.copy(sf); scene.fog.density = sd; scene.background = bg; renderer.toneMappingExposure = ex;
+  map.grp.visible = false; if (here) here.grp.visible = true;
+  for (const o of MCAM.only) if (o) o.visible = false;
+}
+
+// ---------- per frame ----------
+function updMatch(dt, t) {
+  MCAM.only.length = 0;
+  electMatchHost();
+  if (MATCH.isHost) { MATCH.acc += dt; while (MATCH.acc > 1 / 30) { hostMatchStep(1 / 30); MATCH.acc -= 1 / 30; } publishMg(); }
+  else MATCH.acc = 0;
+  updMatchClient(dt);
+  updMonsterCam(dt);
+  updMatchView(dt, t);
+  updLobby(dt); updBtmDoor(dt);
+}
+function matchRoomChanged() {
+  Object.assign(MATCH, { isHost: false, gs: null, lastGs: null, inMatch: false, role: '', picked: false, joining: false, joinedN: 0, vote: { map: -1, mode: -1 } });
+  Object.assign(MSIM, { st: 'lobby', t: M_WAIT, pl: [], mo: [], inf: [], gqSeen: {} });
+  if (BM.type) becomeMonke(true);
 }
 // ---------- boot, menu, VR session, main loop ----------
 function onLookChanged() {
@@ -4896,7 +5602,7 @@ function goHome() {
   if (state !== 'play' || vr.on) return;
   state = 'menu'; MYST = myState(); publish();
   if (document.pointerLockElement) { try { document.exitPointerLock(); } catch (e) {} }
-  if (P.zone.key === 'lab') toSpawn();
+  if (P.zone.key !== 'spawn') { if (MATCH.inMatch) leaveMatch(null); toSpawn(); }
   openHome(); setMusic(true);
 }
 function enterPlay() {
@@ -4952,7 +5658,7 @@ $('bVR').addEventListener('click', async () => {
       vr.on = false; vrToast.mesh.visible = false; fadeMesh.visible = false; fadeV = fadeTarget = 0;
       rig.rotation.set(0, 0, 0); camera.position.set(0, 1.6, 0); camera.rotation.set(0, P.yaw, 0, 'YXZ');
       camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight);
-      if (P.zone.key === 'lab') toSpawn(); openHome(); setMusic(true);
+      if (P.zone.key !== 'spawn') { if (MATCH.inMatch) leaveMatch(null); toSpawn(); } openHome(); setMusic(true);
     });
     renderer.xr.setFramebufferScaleFactor(save.gfx === 'fast' ? 0.9 : 1.1);
     await renderer.xr.setSession(s);
@@ -4968,11 +5674,15 @@ function vrInput(dt) {
   if (gl && gl.buttons) {
     const x = !!(gl.buttons[4] && gl.buttons[4].pressed), y = !!(gl.buttons[5] && gl.buttons[5].pressed);
     if (x && !VRM.xLatch) { if (BM.type) useAbility(); else toggleLight(); }
-    if (y && !VRM.yLatch && P.zone.key === 'lab' && !P.caught) { toast('Leaving the lab', 'Back to the grove'); fadeTarget = 1; setTimeout(() => { toSpawn(); fadeTarget = 0; }, 400); }
+    if (y && !VRM.yLatch && !P.caught && !GAME.leaving) {
+      if (P.zone.key === 'lab') { toast('Leaving the lab', 'Back to the grove'); fadeTarget = 1; setTimeout(() => { toSpawn(); fadeTarget = 0; }, 400); }
+      else if (MZ.has(P.zone.key)) { fadeTarget = 1; setTimeout(() => leaveMatch(['You left the match', 'Back in the Monster Lobby']), 400); }
+      else if (P.zone.key === 'btm') leaveLobby();
+    }
     VRM.xLatch = x; VRM.yLatch = y;
   }
   const s = vr.src[1], gp = s && s.gamepad;
-  if (gp && gp.buttons) { const ab = !!((gp.buttons[4] && gp.buttons[4].pressed) || (gp.buttons[5] && gp.buttons[5].pressed)); if (ab && !VRM.abLatch && BM.type) useAbility(); VRM.abLatch = ab; }
+  if (gp && gp.buttons) { const ab = !!((gp.buttons[4] && gp.buttons[4].pressed) || (gp.buttons[5] && gp.buttons[5].pressed)); if (ab && !VRM.abLatch) { if (BM.type) useAbility(); else if (canReveal()) revealShape(); } VRM.abLatch = ab; }
   if (!gp || !gp.axes) return;
   const ax = gp.axes.length >= 4 ? gp.axes[2] : gp.axes[0] || 0;
   if ((save.turn ?? 45) === 0) { if (Math.abs(ax) > 0.15) smoothTurn(-Math.sign(ax) * (Math.abs(ax) - 0.15) / 0.85 * 2.6 * dt); return; }
@@ -4998,7 +5708,7 @@ function loop() {
       poseMonke(me, head, headQ, HP[0], HP[1], t, P.hand[0].hasQ ? P.hand[0].q : null, P.hand[1].hasQ ? P.hand[1].q : null);
       if (shakeT > 0) { shakeT -= dt; camera.rotation.z = (Math.random() - 0.5) * 0.08 * shakeT; camera.position.x = (Math.random() - 0.5) * 0.04 * shakeT; } else if (!vr.on) { camera.rotation.z = 0; camera.position.x = 0; }
       interact(dt, t); updEnv(dt, t); updFlash(dt); updGame(dt, t); netUpdate(dt, t); updParts(dt); updFX(dt, t); updHUD(dt); updMirror();
-      audioUpdate(dt, P.zone.key === 'lab' ? 'lab' : 'day', P.vel.length());
+      audioUpdate(dt, (ZONES[P.zone.key] && ZONES[P.zone.key].amb) || 'day', P.vel.length());
       saveT -= dt; if (saveT <= 0) { saveT = 3; flushSave(); }
       boardT -= dt; if (boardT <= 0) { boardT = 1; if (BOARD && P.zone.key === 'spawn') BOARD.redraw(); }
     } else {
@@ -5013,6 +5723,7 @@ function loop() {
     }
     lightT -= dt; if (lightT <= 0) { lightT = 2; lightStatics(); }
     cullWorld(camera);
+    if (state === 'play') renderMonsterCam(dt);
   } catch (e) {
     if (!errShown) { errShown = true; window.__fail && window.__fail('Game loop: ' + ((e && e.message) || e)); console.error(e); }
   }
@@ -5027,6 +5738,7 @@ async function main() {
   boot(0.25, 'Loading textures'); await loadTexArrays();
   boot(0.4, 'Growing the grove'); const sp = await loadMap('spawn');
   boot(0.6, 'Powering down the lab'); await loadMap('lab');
+  boot(0.7, 'Filling the specimen tanks'); const lob = await loadMap('btm');
   boot(0.75, 'Waking the monsters'); await nextFrame();
   buildMonsterTextures(); makeSky(sp.env);
   const mk = sp.marks;
@@ -5035,9 +5747,9 @@ async function main() {
   const cr = mk.credits[0]; makeCredits(cr[0], cr[1], cr[2], cr[3]);
   const mi = mk.mirror[0]; makeMirror(mi[0], mi[1], mi[2], mi[3]);
   const ls = mk.labsign[0]; labSign(ls[0], ls[1], ls[2], ls[3]);
-  buildLabDoor(); buildLab(); buildStation(sp);
+  buildLabDoor(); buildLab(); buildStation(lob); buildLobby(lob); buildBtmDoor(sp);
   boot(0.85, 'Planting grass'); await nextFrame();
-  buildGrass(sp); buildDust(); buildHalos(sp); buildHalos(WORLD.maps.lab); buildFire(sp);
+  buildGrass(sp); buildDust(); buildHalos(sp); buildHalos(WORLD.maps.lab); buildHalos(lob); buildFire(sp);
   me = makeMonke(true); me.fc = P.fc; onLookChanged();
   applyQuality();
   boot(0.95, 'Connecting to servers');

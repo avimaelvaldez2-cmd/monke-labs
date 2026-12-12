@@ -1,13 +1,13 @@
 # Monke Labs
 
-A Gorilla-Tag-style VR horror game that runs in the browser. Climb and swing around a sunny grove, then go down into the dark lab: find 3 fuses, power the generator and escape by elevator before the monsters catch you. Or be the monster yourself and hunt the monkes.
+A Gorilla-Tag-style VR horror game that runs in the browser. Climb and swing around a sunny grove, then go down into the dark lab: find 3 fuses, power the generator and escape by elevator before the monsters catch you. Or play **Be the Monster**: one player is picked to hunt everyone else across four maps and four modes.
 
 Play: https://avimaelvaldez2-cmd.github.io/monke-labs/
 
 Open the link in the Meta Quest Browser and press **Play in VR**. It also plays on a computer (WASD, mouse, E to use, F for the flashlight) and on phones.
 
 ## The game
-- **Monke Grove (spawn):** a treehouse with the computer (room code, name, color), a mirror, the server board and credits. The bunker door leads down to the lab.
+- **Monke Grove (spawn):** a treehouse with the computer (room code, name, color), a mirror, the server board and credits. The bunker door leads down to the lab. The green **Be the Monster** door on the west side leads to the Monster Lobby.
 - **The Lab:** the power fails as soon as you arrive. Find 3 fuses in the dark, plug them into the generator, then ride the elevator out.
 - **Monsters:** every round three specimens are loose in the lab (the elevator tells you which). Each one has its own power:
   - **The Stalker:** hunts by sight and sound. Shine your flashlight in its face to slow it down.
@@ -18,8 +18,21 @@ Open the link in the Meta Quest Browser and press **Play in VR**. It also plays 
   - **Porcelain:** a cracked doll that can't move while anyone is looking at it. Look away and it comes for you.
   - **The Weaver:** a giant spider that spins webs where you're about to walk. Get stuck and it comes running.
   - **The Watcher:** slow, covered in eyes. When it looks, every monster in the lab learns where you are.
-- **Be the Monster:** walk down the path toward the bunker. Eight specimen tanks line it; press the button on a tank to become that monster, then go through the bunker door to hunt. Touch a monke with your claws to catch it. You see in the dark and monkes glow warm. If nobody else is in the lab, bot monkes come down the elevator for you to hunt. The **Be a Monke** button by the sign changes you back.
-- **VR:** move by pushing off with your hands. Fingers follow trigger, grip and thumb. X toggles the flashlight, Y leaves the lab. As a monster, X, A or B uses your power instead (Q or F on a computer, POWER on a phone).
+- **VR:** move by pushing off with your hands. Fingers follow trigger, grip and thumb. X toggles the flashlight, Y leaves the lab, a match or the lobby. As a monster, X, A or B uses your power instead (Q or F on a computer, POWER on a phone).
+
+## Be the Monster
+Go through the green door on the west side of the grove into the **Monster Lobby**.
+- **Pick your monster:** eight specimen tanks line the left wall. Press a tank's button; if you're picked as the monster, you become that one.
+- **Monster chance:** everyone starts with a random chance that grows while you play. When a match starts, the game picks the monster by those chances (higher chance, more likely). After you've been the monster, yours goes back to 0%. The big board by the lift shows everyone's chance.
+- **Vote for a map:** Backrooms (endless yellow rooms), Halls (a school at night), Caves (crystals and an old mine) or Facility (the lab with the power cut). Most votes wins; no votes picks one at random.
+- **Vote for a mode:**
+  - **Classic:** one monster hunts everyone.
+  - **Two Monsters:** two monsters hunt together (an AI monster fills in if there aren't enough players).
+  - **Infection:** caught monkes turn into monsters until nobody is left.
+  - **Shapeshifter:** the monster looks like a normal monke until it reveals its monster (it's revealed automatically with a minute left).
+- **Start:** a match starts 30 seconds after someone is in the lobby, or 5 seconds after anyone presses **START**.
+- **The match:** 3 minutes. Monkes win if anyone is still uncaught when the timer runs out; the monster wins by catching everyone. The monster is released 8 seconds after the monkes. Bot monkes fill in when there are fewer than 4 monkes.
+- **Monster cam:** if you're caught (or arrive mid-match), you go back to the lobby and can watch the match on the big screen, which follows the monster.
 
 ## Graphics
 All lighting is baked ahead of time with a path tracer: soft shadows, light bouncing between surfaces, sun and sky, glowing panels and flickering light groups. The headset only has to draw it, so it stays smooth on Quest. Moving things (monkes, monsters) pick up the baked light from light probes. The flashlight lights surface detail live.
