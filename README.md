@@ -34,6 +34,14 @@ Go through the green door on the west side of the grove into the **Monster Lobby
 - **The match:** 3 minutes. Monkes win if anyone is still uncaught when the timer runs out; the monster wins by catching everyone. The monster is released 8 seconds after the monkes. Bot monkes fill in when there are fewer than 4 monkes.
 - **Monster cam:** if you're caught (or arrive mid-match), you go back to the lobby and can watch the match on the big screen, which follows the monster.
 
+### Cheese pull
+Like the cheese pulls in Gilla: as a monster, grab a monke's head with one claw and its body with the other and pull them apart. The neck stretches out into strings like melted cheese until it snaps and the head comes off; the monster holds the pieces up for a moment like a trophy.
+- **VR:** squeeze **GRIP** before your claw touches a monke (an open claw still catches it the normal way, a gripping claw grabs). Grab the head with one hand and the body with the other, then pull your hands apart. The further apart, the faster it snaps.
+- **Computer:** hold the **right mouse button** (or **G**) with a monke in front of you to grab it with both claws; keep holding to pull, and click to yank it faster.
+- **Phone:** hold **GRAB**; tap **USE** to yank.
+- **Breaking free:** a grabbed monke can escape before the snap: shake your arms in VR, mash WASD and Space on a computer, or mash JUMP and flick the stick on a phone. One claw is easier to escape than two. After breaking free you can't be grabbed or caught for a couple of seconds, so run. Bots struggle too.
+- Both players see the race: the monster's meter shows the pull and how close the monke is to breaking free, and the monke's shows its struggle and its neck. Everyone nearby (and anyone watching the monster cam) sees who got cheese pulled, and the monster cam swings around to the side to show it.
+
 ## Don't Splash
 Walk into the blue pool house on the east side of the grove. It's a horror obby in huge, bright, white-tiled poolrooms, inspired by the Roblox game Don't Splash.
 

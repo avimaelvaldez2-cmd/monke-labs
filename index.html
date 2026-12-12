@@ -75,7 +75,8 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 #joy.on{opacity:1}#knob{position:absolute;left:45px;top:45px;width:50px;height:50px;border-radius:50%;background:rgba(255,255,255,.4)}
 .tb{position:absolute;width:74px;height:74px;border-radius:50%;background:rgba(255,255,255,.12);border:2px solid rgba(255,255,255,.25);pointer-events:auto;font-weight:900;font-size:14px}
 .tb.down{background:rgba(125,255,176,.35)}
-#tJump{right:30px;bottom:40px}#tUse{right:120px;bottom:70px}#tLight{right:40px;bottom:130px;width:58px;height:58px}
+#tJump{right:30px;bottom:40px}#tUse{right:120px;bottom:70px}#tLight{right:40px;bottom:130px;width:58px;height:58px}#tGrab{right:116px;bottom:158px;width:66px;height:66px;font-size:13px}
+#cpm{position:absolute;left:50%;bottom:7%;transform:translateX(-50%);width:min(360px,80vw);padding:10px 16px 12px;border-radius:16px;background:rgba(8,10,13,.74);border:1px solid var(--line);text-align:center}#cpm .t{font-size:25px;line-height:1.05}#cpm .s{color:#c3ccd6;font-weight:800;font-size:13.5px;margin-top:6px}.cpb{height:14px;border-radius:7px;background:rgba(255,255,255,.14);margin-top:8px;overflow:hidden}.cpb i{display:block;height:100%;width:0;border-radius:7px;background:#ffd23a}.cpb2{height:6px;margin-top:5px}.cpb2 i{background:#ff4a3a}#cpm.tc{bottom:auto;top:30%}
 /* error */
 #err{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:60;max-width:min(560px,92vw);padding:14px 16px;border-radius:14px;background:#2a0f0d;border:1px solid #ff5a4a;color:#ffd9d4;font-weight:700;font-size:13px}
 #err b{color:#fff}
@@ -126,6 +127,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
   <p><b>Phone:</b> left thumb moves, drag to look, buttons to jump, use and light.</p>
   <p><b>The Lab:</b> go through the bunker door at spawn. Find <b>3 fuses</b>, plug them into the generator, then ride the elevator out. Monsters hunt you in the dark. If one touches you, you're caught.</p>
   <p><b>Be the Monster:</b> go through the green door on the west side of the grove into the Monster Lobby. Press a tank button to pick your monster, vote for a map (Backrooms, Halls, Caves, Facility) and a mode (Classic, Two Monsters, Infection, Shapeshifter), then press <b>START</b>. Everyone has a <b>monster chance</b> that grows while you play; the game picks the monster by those chances, and yours goes back to 0% after you've been the monster. Monkes win by staying alive until the timer runs out. Monsters catch monkes with their claws and use their power with <b>Q</b> or <b>F</b> on a computer, <b>A/B</b> in VR, <b>POWER</b> on a phone. If you're caught, watch the rest on the <b>monster cam</b> in the lobby.</p>
+  <p><b>Cheese pull:</b> as a monster, grab a monke's head with one claw and its body with the other (squeeze <b>GRIP</b> in VR), then pull your hands apart. Its neck stretches like melted cheese until the head pops off. On a computer, hold the <b>right mouse button</b> (or <b>G</b>) on a monke and click to yank; on a phone, hold <b>GRAB</b> and tap USE. Grabbed monkes can break free: shake your arms in VR, mash WASD and Space on a computer, or mash JUMP on a phone.</p>
   <p><b>Don't Splash:</b> go into the blue pool house on the east side of the grove. In the waiting room, stand on <b>NARROW</b>, <b>MIX</b> or <b>BIG</b> to vote for the course; the round starts when the 36-second clock runs out. Cross a huge, white-tiled flooded hall of five rooms (pillars, a broken walkway, sinking tiles, moving platforms and a memory bridge whose safe tiles light up) and reach the EXIT without touching the water. The Listener is blind, but the moment anyone touches the water it comes running straight at them, so if you fall in, get out fast and move away. If it catches you, you watch the others from the death room's big screen.</p>
   <p><b>Voice chat:</b> turn it on in Settings (or the menu's Voice chat button), then go to your own room with friends: everyone types the same code at the computer. Voice is off in PUBLIC, so strangers can't talk to you. You hear friends from where their monke is, quieter when they're far away; sound waves show who's talking. V mutes your mic (left stick click in VR), and the pause menu can mute anyone. Headphones stop echo. It works on the website, not on the Claude page.</p>
   <p>Change your <b>name, color and room</b> at the computer in the treehouse.</p>
@@ -147,11 +149,12 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
   <div id="mic" hidden></div>
   <div id="dot"></div><div id="hint" hidden></div>
   <div id="toast"><div class="t disp" id="toastT"></div><div class="s" id="toastS"></div></div>
+  <div id="cpm" hidden><div class="t disp" id="cpmT"></div><div class="cpb"><i id="cpmA"></i></div><div class="cpb cpb2" hidden><i id="cpmB"></i></div><div class="s" id="cpmS"></div></div>
   <div id="lockmsg" hidden>Click to play · Esc for menu</div>
   <button id="pauseBtn" hidden>II</button>
 </div>
 <div id="vig"></div>
-<div id="touch"><div id="joyZone"></div><div id="joy"><div id="knob"></div></div><button class="tb" id="tJump">JUMP</button><button class="tb" id="tUse">USE</button><button class="tb" id="tLight">LIGHT</button></div>
+<div id="touch"><div id="joyZone"></div><div id="joy"><div id="knob"></div></div><button class="tb" id="tJump">JUMP</button><button class="tb" id="tUse">USE</button><button class="tb" id="tLight">LIGHT</button><button class="tb" id="tGrab" hidden>GRAB</button></div>
 <div id="err" hidden><b>Something went wrong.</b> <span id="errmsg"></span> Reload the page to try again.</div>
 <script>
 window.__boot=function(p,m){var b=document.getElementById('bootbar');if(b)b.style.width=Math.round(p*100)+'%';if(m){var e=document.getElementById('bootmsg');if(e)e.textContent=m;}};
@@ -1162,8 +1165,17 @@ function makePM(g) {
   });
   const skel = new THREE.Skeleton(bones, PM.inv.map((m) => m.clone()));
   // materials: fur and chest take the player's color, the face stays grey
+  // the cheese pull: where the neck stretches (skin shared by the head bones and the body/shoulder bones) it also gets thinner,
+  // like pulled cheese; uNeck = how much (0 for every monke that isn't being pulled apart)
+  const neck = { value: 0 };
   const mk = (map, nmap) => {
-    const m = dynMat({ map, roughness: 0.92, metalness: 0 });
+    const m = dynMat({ map, roughness: 0.92, metalness: 0 }, 'std', { key: 'neck', fn: (s) => {
+      s.uniforms.uNeck = neck;
+      s.vertexShader = 'uniform float uNeck;\n' + s.vertexShader.replace('#include <skinning_vertex>', '#include <skinning_vertex>\n' +
+        '{ vec4 isH = step(0.5, skinIndex) * step(skinIndex, vec4(5.5));\n' +
+        '  float hw = dot(isH, skinWeight), mx = clamp(4.0 * hw * (1.0 - hw), 0.0, 1.0);\n' +
+        '  transformed.xz = mix(transformed.xz, vec2(0.0, 0.035), uNeck * mx); }');
+    } });
     if (nmap) { m.normalMap = nmap; m.normalScale.set(0.7, 0.7); }
     return m;
   };
@@ -1178,7 +1190,7 @@ function makePM(g) {
     root.add(m); meshes[part] = m;
   }
   g.root.add(root);
-  return { root, bones, skel, meshes, fur, chest, face };
+  return { root, bones, skel, meshes, fur, chest, face, neck };
 }
 
 function pmColor(g, col) {
@@ -1189,14 +1201,30 @@ function pmColor(g, col) {
 const _pmWhite = new THREE.Color(1, 1, 1);
 
 const _pm = { q: new THREE.Quaternion(), qi: new THREE.Quaternion(), hq: new THREE.Quaternion(), m: new THREE.Matrix4(), v: new THREE.Vector3(), W: new THREE.Vector3(), E: new THREE.Vector3(), d: new THREE.Vector3(), pole: new THREE.Vector3(), s: new THREE.Vector3(), Y: new THREE.Vector3(0, 1, 0), fq: new THREE.Quaternion() };
+// g.ov (cheese pull) overrides the body: { p, q } place the model's root, off pulls the head away from the body
+// (the neck stretches), cut 1 = only the body is left, cut 2 = only the head is left
+const PM_NECK = new THREE.Vector3(0, -0.15, 0.035), PM_CUT = ['Bone', 'Bone.004.L', 'Bone.004.R', 'Bone.005.L', 'Bone.005.R', 'Bone.006.L', 'Bone.006.R', 'Bone.007.L', 'Bone.007.R'].map((n) => PM.names.indexOf(n)).filter((i) => i >= 0);
 function posePM(g, hp, hq, lq, rq) {
   const P = g.pm; if (!P) return;
-  P.root.position.copy(hp); P.root.rotation.set(0, g.byaw, 0); P.root.updateMatrixWorld();
+  const ov = g.ov;
+  if (ov) { P.root.position.copy(ov.p); P.root.quaternion.copy(ov.q); } else { P.root.position.copy(hp); P.root.rotation.set(0, g.byaw, 0); }
+  P.root.updateMatrixWorld();
   _pm.qi.copy(P.root.quaternion).invert();
   // head: its turn relative to the body, around the eyes (the model-space origin)
   const hb = P.bones[PM.head], hr = PM.rest[PM.head];
   _pm.q.copy(_pm.qi).multiply(hq);
   hb.position.copy(hr.p).applyQuaternion(_pm.q); hb.quaternion.copy(_pm.q).multiply(hr.q); hb.scale.copy(hr.s);
+  if (ov && ov.off) hb.position.y += ov.off;
+  P.neck.value = ov && ov.thin ? ov.thin : 0;
+  if (ov && ov.cut === 1) { hb.position.copy(PM_NECK); hb.scale.setScalar(0.002); }
+  const cut2 = !!(ov && ov.cut === 2);
+  P.meshes.arms.visible = !cut2;
+  if (cut2) {
+    // only the head: squeeze the body and arms into the neck
+    for (const i of PM_CUT) { const b = P.bones[i]; b.position.copy(PM_NECK); b.scale.setScalar(0.002); }
+    g.cutDirty = true; return;
+  }
+  if (g.cutDirty) { g.cutDirty = false; for (const i of PM_CUT) { const b = P.bones[i], r = PM.rest[i]; b.position.copy(r.p); b.quaternion.copy(r.q); b.scale.copy(r.s); } }
   for (let i = 0; i < 2; i++) {
     const S = PM.sides[i], grp = i ? g.handR : g.handL, side = i ? 1 : -1;
     // the hand: the controller's (or posed hand's) turn, in model space
@@ -1389,6 +1417,7 @@ function flatHands(dt, moving, grounded) {
     let fx = 0.36 + sw, up = -0.5 + (grounded ? Math.abs(Math.cos(ph)) * 0.08 : 0.3) + P.pitch * 0.25, lx = side * 0.27;
     if ((i === 1 || BM.type) && punchT > 0) { fx = BM.type ? 0.78 : 0.6; up = -0.08 + P.pitch * 0.5; lx = side * (BM.type ? 0.16 : 0.12); }
     _C.set(head.x + lx * c - fx * s, head.y + up, head.z - lx * s - fx * c);
+    cpDeskHand(i, _C);
     resolveSphere(_C, HAND_R, 1);
     h.vis.lerp(_C, 1 - Math.exp(-dt * 18)); h.last.copy(h.vis); h.prev.copy(h.cur); h.cur.copy(h.vis); h.hasQ = false;
   }
@@ -1926,7 +1955,7 @@ function myState() {
   if (P.webT > 0) st.stk = 1;
   if (P.caught && P.caughtBy) st.cb = P.caughtBy;
   if (P.zone && P.zone.key === 'pool') dsState(st);
-  vcState(st);
+  vcState(st); cpState(st);
   return st;
 }
 // The Claude room MERGES each presence update into the last one, so a field we stop sending would stay forever (you'd
@@ -2914,20 +2943,22 @@ function humanMonkesInLab() {
 // players who are wearing a monster, in the lab
 function labMonsters(z = CTXZ) {
   const out = [];
-  if (BM.type && P.zone && P.zone.key === z && state === 'play') out.push({ id: net.myId || 'me', type: BM.type, h: head.clone(), l: HP[0].clone(), r: HP[1].clone(), dg: BM.disg ? 1 : 0, fz: BM.frozen ? 1 : 0, hd: BM.hidden ? 1 : 0, me: true, ab: BM.abSeq, abK: BM.abKind, wb: BM.webs.map((w) => [w.x, w.y, w.z]), pos: new V3(head.x, 0, head.z), visible: !(BM.disg || BM.hidden) });
+  if (BM.type && P.zone && P.zone.key === z && state === 'play') out.push(cpMonsterEntry({ id: net.myId || 'me', type: BM.type, h: head.clone(), l: HP[0].clone(), r: HP[1].clone(), dg: BM.disg ? 1 : 0, fz: BM.frozen ? 1 : 0, hd: BM.hidden ? 1 : 0, me: true, ab: BM.abSeq, abK: BM.abKind, wb: BM.webs.map((w) => [w.x, w.y, w.z]), pos: new V3(head.x, 0, head.z), visible: !(BM.disg || BM.hidden) }, null));
   for (const [id, p] of net.peers) {
     const st = p.st; if (st.z !== z || !st.mo || !MON[st.mo] || !Array.isArray(st.h)) continue;
     const h = new V3(num(st.h[0]), num(st.h[1]), num(st.h[2]));
-    out.push({ id, type: st.mo, h, l: arrV(st.l, h), r: arrV(st.r, h), dg: st.dg ? 1 : 0, fz: st.fz ? 1 : 0, hd: st.hd ? 1 : 0, me: false, ab: Array.isArray(st.ab) ? num(st.ab[0]) : 0, abK: Array.isArray(st.ab) ? String(st.ab[1] || '') : '', wb: Array.isArray(st.wb) ? st.wb.slice(0, 6) : [], pos: new V3(h.x, 0, h.z), visible: !(st.dg || st.hd) });
+    out.push(cpMonsterEntry({ id, type: st.mo, h, l: arrV(st.l, h), r: arrV(st.r, h), dg: st.dg ? 1 : 0, fz: st.fz ? 1 : 0, hd: st.hd ? 1 : 0, me: false, ab: Array.isArray(st.ab) ? num(st.ab[0]) : 0, abK: Array.isArray(st.ab) ? String(st.ab[1] || '') : '', wb: Array.isArray(st.wb) ? st.wb.slice(0, 6) : [], pos: new V3(h.x, 0, h.z), visible: !(st.dg || st.hd) }, st));
   }
   return out;
 }
-// does a monster player's claw (or face) touch this head?
+// does a monster player's claw (or face) touch this head? A gripping claw grabs instead (the cheese pull), and a
+// monster holding this monke (vid) isn't catching it, it's pulling it apart
 const _bt = new V3();
-function beastTouch(mp, hd) {
+function beastTouch(mp, hd, vid) {
   if (mp.dg || mp.fz || mp.hd) return false;
+  if (vid && mp.gr && String(mp.gr[0]) === vid) return false;
   const R = (MON[mp.type] || MON.stalker).hand; _bt.copy(hd); _bt.y -= 0.36;
-  for (const h of [mp.l, mp.r]) if (h.distanceTo(hd) < R || h.distanceTo(_bt) < R + 0.08) return true;
+  for (let i = 0; i < 2; i++) { if (mp.gg & (1 << i)) continue; const h = i ? mp.r : mp.l; if (h.distanceTo(hd) < R || h.distanceTo(_bt) < R + 0.08) return true; }
   return mp.h.distanceTo(hd) < 0.5;
 }
 function onAnyWeb(x, y, z, mons) {
@@ -2947,7 +2978,7 @@ function adoptGs(gs) {
   SIM.round = gs.r; SIM.power = gs.p; SIM.fuses = gs.f.map((f) => ({ s: f.s, h: f.h, i: f.i, d: f.d ? f.d.slice() : null }));
   SIM.mons = (gs.m || []).map((a) => { const m = mkMon(monType(a[0]), [a[1], a[2]]); m.yaw = a[3]; m.st = a[4]; m.hide = a[5]; m.ev = a[9] | 0; m.p1 = a[10] ?? 0; m.p2 = a[11] ?? 0; if (m.type === 'mimic' && !m.p1) mimicDisguise(m); return m; });
   SIM.lineup = Array.isArray(gs.lu) && gs.lu.length ? gs.lu.map(monType) : pickLineup();
-  SIM.bots = (gs.b || []).map((a) => ({ id: String(a[0]), n: a[1] | 0, c: a[2] | 0, pos: new V3(a[3], 0, a[4]), yaw: a[5], st: a[6], gp: { hf: a[7] ?? -1, ins: -1 }, stun: 0, stuck: 0, flee: 0, t: 0, cb: a[9] || '', speed: 0, wait: 0, path: [] }));
+  SIM.bots = (gs.b || []).map((a) => ({ id: String(a[0]), n: a[1] | 0, c: a[2] | 0, pos: new V3(a[3], 0, a[4]), yaw: a[5], st: a[6], gp: { hf: a[7] ?? -1, ins: -1 }, stun: 0, stuck: 0, flee: 0, t: 0, cb: a[9] || '', speed: 0, wait: 0, path: [], fr: a[11] | 0 }));
   SIM.botsOn = SIM.bots.length > 0;
   SIM.webs = (gs.w || []).map((a) => ({ x: a[0], z: a[1], t: a[2] }));
   SIM.bo = (gs.bo || []).map((a) => ({ x: a[0], z: a[1], r: a[2], t: a[3] }));
@@ -3069,12 +3100,13 @@ function hostStep(dt) {
     if (last === undefined) SIM.abSeen[mp.id] = mp.ab;
     else if (mp.ab !== last) { SIM.abSeen[mp.id] = mp.ab; if (mp.abK === 'shriek') shriekBots(mp.h, 12); }
   }
+  cpHostBots(dt, mons);
   for (const b of SIM.bots) {
     if (b.st) continue;
     b.webCd = Math.max(0, (b.webCd || 0) - dt);
-    if (b.stuck <= 0 && b.webCd <= 0 && onAnyWeb(b.pos.x, 0.05, b.pos.z, mons)) { b.stuck = 3; b.webCd = 6; }
+    if (b.stuck <= 0 && b.webCd <= 0 && !b.hb && onAnyWeb(b.pos.x, 0.05, b.pos.z, mons)) { b.stuck = 3; b.webCd = 6; }
     _v1.set(b.pos.x, 0.63, b.pos.z);
-    for (const mp of mons) if (beastTouch(mp, _v1)) { b.st = 1; b.t = 0; b.cb = mp.id; break; }
+    if (!(b.imm > 0)) for (const mp of mons) if (beastTouch(mp, _v1, b.id)) { b.st = 1; b.t = 0; b.cb = mp.id; break; }
   }
   if (SIM.bots.length) simBots(dt, [...mons, ...SIM.mons.map((m) => ({ pos: m.pos, visible: !((m.type === 'crawler' || m.type === 'mimic') && m.st === 0) }))]);
   for (const m of SIM.mons) { m.roar = 0; simMon(m, dt, pls); }
@@ -3090,7 +3122,7 @@ function hostStep(dt) {
     r: SIM.round, p: SIM.power, f: SIM.fuses.map((f) => ({ s: f.s, h: f.h, i: f.i, d: f.d ? f.d.map(r1) : null })),
     m: SIM.mons.map((m) => [monIdx(m.type), r1(m.pos.x), r1(m.pos.z), Math.round(m.yaw * 100) / 100, m.st, m.hide, r1(m.speed), m.roar ? 1 : 0, m.slow > 0 ? 1 : 0, m.ev | 0, m.type === 'mimic' ? String(m.p1 || '') : m.p1 | 0, m.p2 | 0]),
     lu: SIM.lineup.map(monIdx),
-    b: SIM.bots.map((b) => [b.id, b.n, b.c, r1(b.pos.x), r1(b.pos.z), Math.round(b.yaw * 100) / 100, b.st, b.gp.hf, r1(b.speed), b.cb, b.stuck > 0 ? 1 : 0]),
+    b: SIM.bots.map((b) => [b.id, b.n, b.c, r1(b.pos.x), r1(b.pos.z), Math.round(b.yaw * 100) / 100, b.st, b.gp.hf, r1(b.speed), b.cb, b.stuck > 0 ? 1 : 0, b.fr | 0, b.hb ? 1 : 0, b.hb ? Math.round(clamp(b.E || 0, 0, 1) * 9) : 0]),
     w: SIM.webs.map((w) => [r1(w.x), r1(w.z), Math.round(w.t)]),
     bo: SIM.bo.map((b) => [r1(b.x), r1(b.z), b.r, r1(b.t)]),
     e: SIM.res, et: SIM.endT > 0 ? 1 : 0,
@@ -3273,9 +3305,10 @@ function updBots(list, dt, t) {
     let b = BOTV.get(id);
     if (!b) { b = { g: makeMonke(false), tag: makeTag(), pos: new V3(x, 0, z), yaw, ph: Math.random() * 6, st, hp: new V3(), lp: new V3(), rp: new V3(), hq: new THREE.Quaternion(), name: BOT_NAMES[n % BOT_NAMES.length], col: '#' + colorOf(botColor(c)).getHexString(), stk: 0 }; setColor(b.g, colorOf(botColor(c))); BOTV.set(id, b); }
     const k = 1 - Math.exp(-dt * 10); b.pos.x += (x - b.pos.x) * k; b.pos.z += (z - b.pos.z) * k; b.yaw = lerpAngle(b.yaw, yaw, k);
+    b.fr = a[11] | 0; b.held = !!a[12]; b.es = a[13] | 0;
     if (st === 1 && b.st === 0) {
-      monsterNoise('screech', _v1.set(b.pos.x, 0.6, b.pos.z), 0.5); if (P.zone.key === VIEWZ) burst(_v1, 0x8a6a50, 14, 2, true);
-      if (cb === myId) onCaughtMonke(b.name, true);
+      if (!cpDead(id)) { monsterNoise('screech', _v1.set(b.pos.x, 0.6, b.pos.z), 0.5); if (P.zone.key === VIEWZ) burst(_v1, 0x8a6a50, 14, 2, true); }
+      if (cb === myId) onCaughtMonke(b.name, true, id);
     }
     if (st === 2 && b.st === 0 && BM.type) toastOnce(b.name + ' escaped!', 'A bot got out in the elevator');
     if (stk && !b.stk && P.zone.key === VIEWZ && BM.type === 'weaver') toast(b.name + ' is stuck!', 'One of your webs caught something');
@@ -3442,17 +3475,18 @@ function toSpawn(cb) {
   teleport(new V3(p[0], p[1], p[2]), s0[3]); P.zone = ZONES.spawn; applyZoneEnv(ZONES.spawn, true);
   GAME.arrived = false; GAME.mine.hf = -1; GAME.mine.ins = -1; if (cb) cb();
 }
-function getCaught(type, by) {
+// cheese: a monster player pulled you apart (no jump scare: you saw it coming)
+function getCaught(type, by, cheese) {
   P.caught = true; P.caughtBy = by || ''; caughtLock = 4; GAME.mine.hf = -1; GAME.mine.ins = -1; P.vel.set(0, 0, 0); P.webT = 0; P.stunT = 0;
   save.caught++; markSave();
   const inMatch = MATCH.inMatch && MZ.has(P.zone.key);
-  jumpscare(type, () => {
-    setTimeout(() => {
-      if (inMatch) { matchCaught(type, by); return; }
-      toSpawn(); P.caught = false; P.caughtBy = ''; fadeTarget = 0;
-      toast('You were caught', ((MON[type] && MON[type].name) || 'Something') + (by ? ' (a player)' : '') + ' got you. Try again!');
-    }, 900);
-  });
+  const after = () => setTimeout(() => {
+    if (inMatch) { matchCaught(type, by, cheese); return; }
+    toSpawn(); P.caught = false; P.caughtBy = ''; fadeTarget = 0;
+    if (cheese) toast('CHEESE PULLED!', ((MON[type] && MON[type].name) || 'A monster') + ' (a player) pulled you apart. Try again!');
+    else toast('You were caught', ((MON[type] && MON[type].name) || 'Something') + (by ? ' (a player)' : '') + ' got you. Try again!');
+  }, cheese ? 250 : 900);
+  if (cheese) cpDeath(after); else jumpscare(type, after);
 }
 function escapeLab() {
   GAME.leaving = true; const tm = now() - GAME.runT;
@@ -3460,7 +3494,7 @@ function escapeLab() {
   save.escapes++; if (!save.best || tm < save.best) save.best = tm; markSave();
   setTimeout(() => { toSpawn(); fadeTarget = 0; GAME.leaving = false; toast('YOU ESCAPED!', 'Time ' + fmtTime(tm) + ' · ' + save.escapes + ' escapes total'); }, 700);
 }
-function gameRoomChanged() { GAME.lastGs = null; GAME.isHost = false; GAME.round = 0; matchRoomChanged(); dsRoomChanged(); if (P.zone && P.zone.key !== 'spawn') toSpawn(); }
+function gameRoomChanged() { GAME.lastGs = null; GAME.isHost = false; GAME.round = 0; matchRoomChanged(); dsRoomChanged(); cpRoomChanged(); if (P.zone && P.zone.key !== 'spawn') toSpawn(); }
 function objectiveText() {
   if (P.zone && P.zone.key === 'pool') return dsObjective();
   if (P.zone && (P.zone.key === 'btm' || MZ.has(P.zone.key))) return matchObjective();
@@ -4528,6 +4562,7 @@ function shriekBots(pos, r) {
 function simBots(dt, threats) {
   for (const b of SIM.bots) {
     if (b.st !== 0) { b.t += dt; continue; }
+    if (b.hb) { b.speed = 0; continue; }   // a monster player is holding it (the cheese pull)
     b.stun = Math.max(0, b.stun - dt); b.stuck = Math.max(0, b.stuck - dt); b.flee = Math.max(0, b.flee - dt); b.wait = Math.max(0, b.wait - dt); b.speed = 0;
     if (b.gp.hf >= 0) { const f = SIM.fuses[b.gp.hf]; if (!f || f.i || (f.h && f.h !== b.id)) b.gp = { hf: -1, ins: -1 }; }
     if (b.stuck > 0 || b.wait > 0) continue;
@@ -4693,13 +4728,14 @@ function monsterObjective() {
   if (BM.type === 'crawler' && BM.hidden) s += ' · hiding';
   return [T.name, s];
 }
-function onCaughtMonke(name, bot) {
+function onCaughtMonke(name, bot, id) {
   save.bites = (save.bites | 0) + 1; markSave();
   sfx('win', head, 0.7); haptic(0, 0.8, 120); haptic(1, 0.8, 120);
+  if (id && CP.snapAt[id] && now() - CP.snapAt[id] < 8) return;   // the cheese pull already said so
   toast('You caught ' + name + '!', (bot ? 'A bot' : 'A player') + ' · ' + save.bites + ' caught as a monster');
 }
 // movement rules the player step functions ask about
-function moveLocked() { return P.webT > 0 || (BM.type === 'porcelain' && BM.frozen && inHunt()) || (BM.type === 'crawler' && BM.hidden) || (!!BM.type && MATCH.inMatch && matchHold() > 0); }
+function moveLocked() { return P.webT > 0 || !!CP.held || (BM.type === 'porcelain' && BM.frozen && inHunt()) || (BM.type === 'crawler' && BM.hidden) || (!!BM.type && MATCH.inMatch && matchHold() > 0); }
 function moveMul() {
   let k = BM.type ? MON[BM.type].speed : 1;
   if (BM.type === 'mimic' && BM.disg) k = 1;
@@ -4743,7 +4779,7 @@ function updMonster(dt, t) {
   const myId = net.myId || 'me';
   for (const [id, p] of net.peers) {
     const st = p.st;
-    if (st.cg && st.cb === myId) { if (!BM.caughtSeen[id]) { BM.caughtSeen[id] = 1; onCaughtMonke(cleanName(st.n), false); } }
+    if (st.cg && st.cb === myId) { if (!BM.caughtSeen[id]) { BM.caughtSeen[id] = 1; onCaughtMonke(cleanName(st.n), false, id); } }
     else if (!st.cg) BM.caughtSeen[id] = 0;
   }
 }
@@ -4805,7 +4841,7 @@ function updBeastFx(dt, t) {
   // a monster player nearby makes your heart race like any other monster
   if (inLab && !BM.type) for (const mp of mons) { if (mp.me || mp.hd || mp.dg) continue; const d = Math.hypot(head.x - mp.h.x, head.z - mp.h.z); GAME.dread = Math.max(GAME.dread, clamp(1 - (d - 1.5) / 9, 0, 1) * 0.9); }
   // a monster player's claws on you: caught (your game decides, and tells everyone who did it)
-  if (inLab && !BM.type && !P.caught && caughtLock <= 0) for (const mp of mons) if (!mp.me && beastTouch(mp, head)) { getCaught(mp.type, mp.id); break; }
+  if (inLab && !BM.type && !P.caught && caughtLock <= 0 && CP.imm <= 0) for (const mp of mons) if (!mp.me && beastTouch(mp, head, myId())) { getCaught(mp.type, mp.id); break; }
   // shrieks and the Watcher's gaze from monster players
   for (const mp of mons) {
     if (mp.me) continue;
@@ -5195,12 +5231,13 @@ function matchSim(dt) {
     if (last === undefined) SIM.abSeen[mp.id] = mp.ab;
     else if (mp.ab !== last) { SIM.abSeen[mp.id] = mp.ab; if (mp.abK === 'shriek') shriekBots(mp.h, 12); }
   }
+  cpHostBots(dt, mons);
   for (const b of SIM.bots) {
     if (b.st) continue;
     b.webCd = Math.max(0, (b.webCd || 0) - dt);
-    if (b.stuck <= 0 && b.webCd <= 0 && onAnyWeb(b.pos.x, 0.05, b.pos.z, mons)) { b.stuck = 3; b.webCd = 6; }
+    if (b.stuck <= 0 && b.webCd <= 0 && !b.hb && onAnyWeb(b.pos.x, 0.05, b.pos.z, mons)) { b.stuck = 3; b.webCd = 6; }
     _v1.set(b.pos.x, 0.63, b.pos.z);
-    for (const mp of mons) if (beastTouch(mp, _v1)) { b.st = 1; b.t = 0; b.cb = mp.id; break; }
+    if (!(b.imm > 0)) for (const mp of mons) if (beastTouch(mp, _v1, b.id)) { b.st = 1; b.t = 0; b.cb = mp.id; break; }
     if (!b.st && MSIM.hold <= 0) for (const m of SIM.mons) if (aiCatches(m, b)) { b.st = 1; b.t = 0; b.cb = 'ai'; break; }
   }
   // Infection: a caught bot gets up as a monster
@@ -5242,7 +5279,7 @@ function publishMg() {
   MATCH.gs = {
     n: MSIM.n, st: MSIM.st, t: r1(MSIM.t), cd: MSIM.cd, map: MSIM.map, mode: MSIM.mode, pl: MSIM.pl, mo: MSIM.mo, inf: MSIM.inf, hold: r1(MSIM.hold), res: MSIM.res, sv: MSIM.sv, vt: MSIM.vt,
     m: live ? S.mons.map((m) => [monIdx(m.type), r1(m.pos.x), r1(m.pos.z), Math.round(m.yaw * 100) / 100, m.st, m.hide, r1(m.speed), m.roar ? 1 : 0, m.slow > 0 ? 1 : 0, m.ev | 0, m.type === 'mimic' ? String(m.p1 || '') : m.p1 | 0, m.p2 | 0]) : [],
-    b: live ? S.bots.map((b) => [b.id, b.n, b.c, r1(b.pos.x), r1(b.pos.z), Math.round(b.yaw * 100) / 100, b.st, b.gp.hf, r1(b.speed), b.cb, b.stuck > 0 ? 1 : 0]) : [],
+    b: live ? S.bots.map((b) => [b.id, b.n, b.c, r1(b.pos.x), r1(b.pos.z), Math.round(b.yaw * 100) / 100, b.st, b.gp.hf, r1(b.speed), b.cb, b.stuck > 0 ? 1 : 0, b.fr | 0, b.hb ? 1 : 0, b.hb ? Math.round(clamp(b.E || 0, 0, 1) * 9) : 0]) : [],
     w: live ? S.webs.map((w) => [r1(w.x), r1(w.z), Math.round(w.t)]) : [],
     bo: live ? S.bo.map((b) => [r1(b.x), r1(b.z), b.r, r1(b.t)]) : [],
   };
@@ -5305,13 +5342,14 @@ function revealShape(auto) {
   updTouchAbility();
 }
 // caught during a match: back to the lobby to watch, or (Infection) you get up as a monster
-function matchCaught(type, by) {
+function matchCaught(type, by, cheese) {
   const g = curMg(); P.caught = false; P.caughtBy = ''; fadeTarget = 0;
   if (g && g.st === 'play' && MMODES[g.mode].key === 'infection' && MZ.has(P.zone.key)) {
     const t = myMonster(); MATCH.role = 'monster'; becomeMonster(t, true);
     toast('YOU\'VE BEEN INFECTED', 'You are ' + MON[t].name + ' now · catch the last monkes!'); return;
   }
-  leaveMatch(['You were caught', ((MON[type] && MON[type].name) || 'Something') + (by ? ' (a player)' : '') + ' got you · watch the rest on the monster cam']);
+  const who = ((MON[type] && MON[type].name) || 'Something') + (by ? ' (a player)' : '');
+  leaveMatch(cheese ? ['CHEESE PULLED!', who + ' pulled you apart · watch the rest on the monster cam'] : ['You were caught', who + ' got you · watch the rest on the monster cam']);
 }
 function leaveMatch(msg) {
   if (MATCH.picked) { save.mc = 0; markSave(); }
@@ -5573,7 +5611,7 @@ function camTargets(g, key) {
   for (const [id, p] of net.peers) {
     const st = p.st, a = AV.get(id); if (st.z !== key || !st.mo || !MON[st.mo] || !a || !a.init) continue;
     const yw = a.beast ? a.beast.byaw : yawOf(a.hq);
-    out.push({ id, name: cleanName(st.n), type: st.mo, x: a.hp.x, y: a.hp.y, z: a.hp.z, fx: -Math.sin(yw), fz: -Math.cos(yw) });
+    out.push({ id, name: cleanName(st.n), type: st.mo, x: a.hp.x, y: a.hp.y, z: a.hp.z, fx: -Math.sin(yw), fz: -Math.cos(yw), hold: !!(Array.isArray(st.gr) && st.gr[0]) });
   }
   (g.m || []).forEach((a, i) => {
     const v = VIEWS.match.MV[i], type = monType(a[0]); if (!v || !v.init) return;
@@ -5593,11 +5631,12 @@ function updMonsterCam(dt) {
   if (!cur || (MCAM.tgtT <= 0 && T.length > 1)) { const i = cur ? (T.indexOf(cur) + 1) % T.length : 0; cur = T[i]; MCAM.tgt = cur ? cur.id : ''; MCAM.tgtT = 10; MCAM.init = false; }
   if (!cur) { MCAM.label = ''; return; }
   MCAM.label = (cur.name ? cur.name + ' · ' : '') + MON[cur.type].name.toUpperCase();
-  // behind and above the monster, pulled in if a wall is in the way
-  _v1.set(cur.x, cur.y + 0.2, cur.z); _v2.set(cur.x - cur.fx * 3.0, cur.y + 1.25, cur.z - cur.fz * 3.0);
+  // behind and above the monster, pulled in if a wall is in the way; off to the side while it's pulling someone apart
+  if (cur.hold) { _v1.set(cur.x + cur.fx * 0.8, cur.y - 0.05, cur.z + cur.fz * 0.8); _v2.set(_v1.x - cur.fz * 2.1 - cur.fx * 0.4, _v1.y + 0.5, _v1.z + cur.fx * 2.1 - cur.fz * 0.4); }
+  else { _v1.set(cur.x, cur.y + 0.2, cur.z); _v2.set(cur.x - cur.fx * 3.0, cur.y + 1.25, cur.z - cur.fz * 3.0); }
   const f = rayHit(_v1, _v2, 0.18); if (f >= 0) _v2.lerpVectors(_v1, _v2, Math.max(0.2, f * 0.82));
   const k = MCAM.init ? 1 - Math.exp(-dt * 4) : 1; MCAM.init = true;
-  MCAM.pos.lerp(_v2, k); MCAM.look.lerp(_v1.setY(cur.y - 0.1), k);
+  MCAM.pos.lerp(_v2, k); MCAM.look.lerp(cur.hold ? _v1 : _v1.setY(cur.y - 0.1), k);
   MCAM.cam.position.copy(MCAM.pos); MCAM.cam.lookAt(MCAM.look); MCAM.cam.updateMatrixWorld(true);
 }
 function drawCamOverlay(g, w, h) {
@@ -6559,6 +6598,617 @@ $('vOn').addEventListener('click', () => { sfx('click'); vcSet(true); });
 $('sVoice').addEventListener('input', (e) => { save.vcVol = e.target.value / 100; if (AU.voice) AU.voice.gain.value = save.vcVol; markSave(); });
 $('pMic').addEventListener('click', () => { sfx('click'); vcToggleMic(); });
 $('mFrVoice').addEventListener('click', () => { sfx('click'); vcSet(!save.vc); });
+// ---------- Be the Monster: the cheese pull ----------
+// Like the cheese pulls in Gilla: as a monster, grab a monke's head with one claw and its body with the other and pull
+// them apart. The neck stretches out into strings like melted cheese until it snaps and the head comes off. The monke
+// can struggle free before that. Your own game decides your grabs and your snaps; the monke's game decides when it
+// breaks free (the host decides for bots).
+// Presence: a monster sends gr = [victim, left claw's part, right claw's part, tension 0-9] (part: 0 nothing, 1 head,
+// 2 body), gg = gripping claws (bit 1 left, bit 2 right; a gripping claw grabs instead of catching), gk = [snaps, victim].
+// A monke sends fr = [escapes, monster], and im = 1 for a moment after breaking free (nobody can grab or catch it).
+const CPK = { reach: 0.42, neck: 0.28, rate: 0.55, yank: 0.04, imm: 2.5, escVR: 0.55, escTap: 0.09, hold: 1.3, life: 2.6, strands: 6 };
+const CP = {
+  // you, as a monster
+  mine: null, grip: [false, false], desk: false, yank: 0, gk: 0, gkV: '', noGrab: {}, hintN: -1,
+  // you, as a monke
+  held: null, fr: 0, frBy: '', frT: 0, imm: 0, mash: 0, flick: 0, lastStick: new V3(),
+  // what everyone sees
+  vis: new Map(), seenGk: {}, seenFr: {}, dead: {}, snapAt: {}, rem: [], snd: null, hudT: 0, panel: null,
+};
+const _cp = { a: new V3(), b: new V3(), c: new V3(), d: new V3(), e: new V3(), x: new V3(), y: new V3(), z: new V3(), m: new THREE.Matrix4(), q: new THREE.Quaternion(), q2: new THREE.Quaternion(), eu: new THREE.Euler() };
+const CPP = [new V3(), new V3()];
+const CP_TORSO = new V3(0, -0.28, 0.035);
+const cpDead = (id) => (CP.dead[id] || 0) > now();
+
+// ---------- who you can grab, and where their head and body are as you see them ----------
+function cpModel(id) {
+  const a = AV.get(id); if (a && a.st && a.init) return a.st.cg ? null : { g: a.g, h: a.hp, tag: a.tag, col: a.g.pm.fur.color, name: cleanName(a.st.n), bot: false };
+  const b = BOTV.get(id); if (b && b.st === 0) return { g: b.g, h: b.hp, tag: b.tag, col: b.g.pm.fur.color, name: b.name, bot: true };
+  return null;
+}
+function cpTargets() {
+  const out = [], z = P.zone && P.zone.key;
+  for (const [id, a] of AV) { const st = a.st; if (!st || !a.init || st.z !== z || st.cg || st.mo || st.im || cpDead(id)) continue; out.push({ id, bot: false, h: a.hp }); }
+  for (const [id, b] of BOTV) { if (b.st !== 0 || !b.g.root.visible || cpDead(id)) continue; out.push({ id, bot: true, h: b.hp }); }
+  return out;
+}
+function cpParts(id, h, out) {
+  const v = CP.vis.get(id);
+  if (v && v.live) { out[0].copy(v.H); out[1].copy(v.B); }
+  else { out[0].copy(h); out[1].copy(h); out[1].y -= CPK.neck; }
+}
+function cpStillThere(M) {
+  if (cpDead(M.vid)) return false;
+  if (M.bot) { const b = BOTV.get(M.vid); return !!(b && b.st === 0); }
+  const a = AV.get(M.vid); return !!(a && a.st && a.st.z === P.zone.key && !a.st.cg && !a.st.mo);
+}
+// a held head sits just past the claw (away from the monster), a held body just past the other claw
+function cpAt(hand, mh, k, out) { _cp.e.subVectors(hand, mh); const d = _cp.e.length(); if (d < 1e-4) _cp.e.set(0, 1, 0); else _cp.e.multiplyScalar(1 / d); return out.copy(hand).addScaledVector(_cp.e, k); }
+
+// ---------- you, as a monster: grip, grab, pull ----------
+function cpCanGrab() { return !!BM.type && state === 'play' && !!P.zone && inHunt() && !P.caught && !BM.disg && !BM.frozen && !BM.hidden && !JS.on && !(MATCH.inMatch && matchHold() > 0); }
+function cpDrop() { CP.mine = null; }
+// which claws grip right now, straight from the controls (so it goes out with the claws' positions, never after them)
+function cpGripNow() {
+  if (!cpCanGrab()) return 0;
+  if (!vr.on) return CP.desk ? 3 : 0;
+  let b = 0; for (let i = 0; i < 2; i++) { const g = P.fc[i * 3 + 1]; if (CP.grip[i] ? g > 0.35 : g > 0.6) b |= 1 << i; } return b;
+}
+function cpMonster(dt, t) {
+  const ok = cpCanGrab();
+  // which claws grip: the VR grip buttons; on a screen the right mouse button / G / GRAB works both claws
+  const gb = cpGripNow(); for (let i = 0; i < 2; i++) CP.grip[i] = !!(gb & (1 << i));
+  let M = CP.mine;
+  if (M && (!ok || !cpStillThere(M))) { cpDrop(); M = null; }
+  if (M) { for (let i = 0; i < 2; i++) if (!CP.grip[i]) M.parts[i] = 0; if (!M.parts[0] && !M.parts[1]) { cpDrop(); M = null; } }
+  // how to do it: once per match, while you wait to be let out (or a few seconds after you turn into a monster)
+  CP.okT = ok ? (CP.okT || 0) + dt : 0;
+  const hk = MATCH.inMatch ? MATCH.n : -2, waiting = MATCH.inMatch && matchHold() > 1.5 && matchHold() < 5.5;
+  if (BM.type && CP.hintN !== hk && (waiting || CP.okT > 4)) { CP.hintN = hk; toast('CHEESE PULL', vr.on ? 'Squeeze GRIP on a monke\'s head and its body, then pull your hands apart' : isTouch ? 'Hold GRAB on a monke · tap USE to yank' : 'Hold RIGHT-CLICK (or G) on a monke · click to yank'); }
+  if (!ok) { CP.yank = 0; return; }
+  // an empty gripping claw latches onto whatever it touches
+  for (let i = 0; i < 2; i++) {
+    if (!CP.grip[i] || (M && M.parts[i])) continue;
+    if (M) {
+      const want = M.parts[1 - i] === 1 ? 2 : 1, v = CP.vis.get(M.vid); if (!v) continue;
+      const at = want === 1 ? v.H : v.B;
+      if (HP[i].distanceTo(at) < CPK.reach) { M.parts[i] = want; cpGrabFx(i, at); }
+      continue;
+    }
+    let best = null, bd = CPK.reach;
+    for (const tg of cpTargets()) {
+      if ((CP.noGrab[tg.id] || 0) > t) continue;
+      cpParts(tg.id, tg.h, CPP);
+      for (let k = 0; k < 2; k++) { const d = HP[i].distanceTo(CPP[k]); if (d < bd) { bd = d; best = { tg, part: k + 1 }; } }
+    }
+    if (!best) continue;
+    const b = best.tg.bot ? BOTV.get(best.tg.id) : null;
+    M = CP.mine = { vid: best.tg.id, bot: best.tg.bot, parts: [0, 0], T: 0, S: 0, lastS: 0, pp: 0, t, fr0: b ? b.fr | 0 : 0 };
+    M.parts[i] = best.part;
+    if (!vr.on) { M.parts[0] = 2; M.parts[1] = 1; }   // on a screen both claws grab at once: body left, head right
+    cpGrabFx(i, CPP[best.part - 1]);
+  }
+  // pulling: once one claw holds the head and the other the body, the further apart they are the faster it goes
+  if (M && M.parts[0] && M.parts[1]) {
+    const hi = M.parts[0] === 1 ? 0 : 1, S = Math.max(0, HP[hi].distanceTo(HP[1 - hi]) - CPK.neck);
+    const dS = (S - M.lastS) / Math.max(dt, 1e-3); M.lastS = S; M.S = S;
+    const k = clamp((S - 0.15) / 0.55, 0, 1);
+    M.T += dt * k * CPK.rate + dt * Math.max(0, dS - 1.2) * 0.05 + CP.yank * CPK.yank;   // a hard yank helps a little
+    if (S < 0.12) M.T = Math.max(0, M.T - dt * 0.3);
+    if (!vr.on) M.pp = Math.min(1, M.pp + dt / 0.9 + CP.yank * 0.15);
+    if (M.T >= 1) cpSnap();
+  } else if (M) { M.T = Math.max(0, M.T - dt * 0.5); M.S = M.lastS = M.pp = 0; }
+  CP.yank = 0;
+}
+// on a screen your claws reach out where you look while you grab, and spread apart while you pull
+function cpDeskHand(i, out) {
+  if (vr.on || !BM.type) return;
+  const M = CP.mine; if (!M && !CP.desk) return;
+  const f = _cp.a.set(0, 0, -1).applyQuaternion(headQ), side = _cp.b.set(Math.cos(P.yaw), 0, -Math.sin(P.yaw));
+  if (M && M.parts[0] && M.parts[1]) {
+    // apart sideways and a little up, like pulling a slice of pizza off the pie
+    const c = _cp.c.copy(head).addScaledVector(f, 0.85); c.y -= 0.1;
+    const half = (CPK.neck + 0.08 + M.pp * 0.9) / 2, dir = _cp.d.set(0, 0.5, 0).addScaledVector(side, 0.85).normalize();
+    out.copy(c).addScaledVector(dir, M.parts[i] === 1 ? half : -half);
+    const tt = now(); out.x += Math.sin(tt * 37 + i) * 0.012 * M.pp; out.y += Math.cos(tt * 41 + i) * 0.012 * M.pp;
+    return;
+  }
+  out.copy(head).addScaledVector(f, 0.7).addScaledVector(side, (i ? 1 : -1) * 0.14); out.y -= 0.06;
+}
+function cpSnap() {
+  const M = CP.mine; if (!M) return;
+  const tg = cpModel(M.vid), name = tg ? tg.name : 'A monke';
+  CP.gk++; CP.gkV = M.vid; CP.snapAt[M.vid] = now();
+  cpSnapFx(M.vid, myId());
+  save.cheese = (save.cheese | 0) + 1; markSave();
+  toast('CHEESE PULL!', name + ' · ' + save.cheese + ' cheese pull' + (save.cheese === 1 ? '' : 's'));
+  haptic(0, 1, 220); haptic(1, 1, 220); if (!vr.on) shakeT = Math.max(shakeT, 0.45);
+  CP.mine = null;
+}
+function cpLost(name) {
+  const M = CP.mine; if (!M) return;
+  CP.noGrab[M.vid] = now() + CPK.imm; CP.mine = null;
+  toast(name + ' broke free!', 'Grab them again, and pull faster'); sfx('error', head, 0.5); haptic(0, 0.5, 80); haptic(1, 0.5, 80);
+}
+function cpGrabFx(i, at) {
+  cpSnd('grab', at); haptic(i, 0.9, 90);
+  if (CP.mine && CP.mine.parts[0] && CP.mine.parts[1]) haptic(1 - i, 0.9, 90);
+}
+
+// ---------- you, as a monke: being held, struggling free, getting pulled apart ----------
+function cpVictim(dt, t) {
+  CP.imm = Math.max(0, CP.imm - dt);
+  const me = myId();
+  let best = null;
+  if (state === 'play' && P.zone && inHunt() && !BM.type && !P.caught) {
+    for (const [id, p] of net.peers) {
+      const st = p.st; if (!st.mo || st.z !== P.zone.key || !Array.isArray(st.gr) || String(st.gr[0]) !== me) continue;
+      const parts = [st.gr[1] | 0, st.gr[2] | 0], n = (parts[0] ? 1 : 0) + (parts[1] ? 1 : 0); if (!n) continue;
+      if (!best || n > best.n || (n === best.n && id < best.id)) best = { id, n, parts, T: clamp(num(st.gr[3]) / 9, 0, 1), st };
+    }
+  }
+  // you can't be held right now (you just broke free, or you're secretly the Shapeshifter): make them let go
+  if (best && (CP.imm > 0 || MATCH.role === 'shape')) { if (t - CP.frT > 0.6) { CP.fr++; CP.frBy = best.id; CP.frT = t; } best = null; }
+  if (!best) { if (CP.held) { CP.held = null; if (!P.caught) { CP.imm = Math.max(CP.imm, 1); toastOnce('Dropped!', 'Run!'); } } CP.mash = 0; return; }
+  if (!CP.held || CP.held.mid !== best.id) {
+    CP.held = { mid: best.id, E: 0, t, rel: [new V3(), new V3()], relOk: false, parts: best.parts, T: 0 };
+    toast('GRABBED!', (vr.on ? 'Shake your arms' : isTouch ? 'Mash JUMP and wiggle the stick' : 'Mash WASD and SPACE') + ' to break free before it pulls you apart!');
+    redFlash(); flashV = Math.min(flashV, 0.5); haptic(0, 1, 150); haptic(1, 1, 150); cpSnd('grab', head);
+  }
+  const h = CP.held; h.parts = best.parts; h.T = best.T;
+  // struggle: shake your arms (VR), mash keys (screen), mash buttons and flick the stick (phone)
+  let gain = 0;
+  if (vr.on) {
+    let sp = 0;
+    for (let i = 0; i < 2; i++) { _cp.a.subVectors(P.hand[i].cur, head); if (h.relOk) sp += _cp.a.distanceTo(h.rel[i]) / Math.max(dt, 1e-3); h.rel[i].copy(_cp.a); }
+    h.relOk = true; gain = dt * Math.min(1, sp / 6) * CPK.escVR;
+  }
+  if (isTouch) { const s = _cp.b.set(touchMove.x, touchMove.y, 0); if (s.length() > 0.5) { if (CP.lastStick.lengthSq() < 0.01 || s.dot(CP.lastStick) < 0) { CP.mash++; CP.lastStick.copy(s); } } }
+  gain += CP.mash * CPK.escTap; CP.mash = 0;
+  if (!(h.parts[0] && h.parts[1])) gain *= 1.5;   // one claw is easier to wriggle out of
+  h.E = Math.max(0, h.E - dt * 0.1) + gain;
+  if (h.E >= 1) cpBreakFree();
+}
+function cpBreakFree() {
+  const h = CP.held; CP.held = null; if (!h) return;
+  CP.fr++; CP.frBy = h.mid; CP.frT = now(); CP.imm = CPK.imm;
+  const a = AV.get(h.mid);
+  if (a) { _cp.a.subVectors(head, a.hp).setY(0); if (_cp.a.lengthSq() < 1e-4) _cp.a.set(0, 0, 1); _cp.a.normalize(); P.vel.set(_cp.a.x * 4.2, 3.2, _cp.a.z * 4.2); P.groundT = -9; }
+  save.cpEsc = (save.cpEsc | 0) + 1; markSave();
+  toast('YOU BROKE FREE!', 'You survived a cheese pull · RUN!'); sfx('whoosh', head, 1); haptic(0, 0.8, 120); haptic(1, 0.8, 120);
+}
+// held: your head goes where the monster's claw holds it (runs right after your movement each frame)
+function cpHoldStep(dt) {
+  const h = CP.held; if (!h || state !== 'play' || P.caught) return;
+  const a = AV.get(h.mid); if (!a || !a.init) return;
+  const hh = h.parts[0] === 1 ? a.lp : h.parts[1] === 1 ? a.rp : null, bh = h.parts[0] === 2 ? a.lp : h.parts[1] === 2 ? a.rp : null;
+  const tgt = _cp.c;
+  if (hh) cpAt(hh, a.hp, 0.1, tgt); else if (bh) { cpAt(bh, a.hp, 0.08, tgt); tgt.y += CPK.neck; } else return;
+  _cp.d.subVectors(tgt, head).multiplyScalar(1 - Math.exp(-dt * 14));
+  rig.position.add(_cp.d); syncRig();
+  for (let i = 0; i < 2; i++) { P.hand[i].last.add(_cp.d); P.hand[i].vis.add(_cp.d); }
+  P.vel.set(0, 0, 0); P.hist.length = 0; P.lastHead.copy(head); P.lastPos.copy(rig.position); P.groundT = now();
+}
+// the snap, from inside: no jump scare, just the pop, a red flash and black
+function cpPulledMe(mid, st) {
+  if (P.caught || BM.type || state !== 'play' || (CP.imm > 0 && CP.frBy === mid)) return;
+  CP.held = null;
+  getCaught(st.mo, mid, true);
+}
+function cpDeath(done) {
+  redFlash(); haptic(0, 1, 400); haptic(1, 1, 400); if (!vr.on) shakeT = Math.max(shakeT, 0.9);
+  cpSnd('snap', head);
+  setTimeout(() => { fadeTarget = 1; }, 550);
+  setTimeout(done, 1150);
+}
+
+// ---------- events from other players: snaps and escapes ----------
+function cpEvents() {
+  const me = myId();
+  for (const [id, p] of net.peers) {
+    const st = p.st;
+    // counters: the first time we see someone we only note where theirs is
+    let k = Array.isArray(st.gk) ? st.gk[0] | 0 : 0, last = CP.seenGk[id]; CP.seenGk[id] = k;
+    if (last !== undefined && k !== last) { const vid = String(st.gk[1] || ''); if (vid === me) cpPulledMe(id, st); else cpSnapFx(vid, id); }
+    k = Array.isArray(st.fr) ? st.fr[0] | 0 : 0; last = CP.seenFr[id]; CP.seenFr[id] = k;
+    if (last !== undefined && k !== last && CP.mine && CP.mine.vid === id && String(st.fr[1]) === me) cpLost(cleanName(st.n));
+  }
+  // a bot wriggled free (the host counts its escapes)
+  if (CP.mine && CP.mine.bot) { const b = BOTV.get(CP.mine.vid); if (b && (b.fr | 0) !== CP.mine.fr0) cpLost(b.name); }
+}
+
+// ---------- the host: bots being held, struggling, getting pulled apart ----------
+function cpHostBots(dt, mons) {
+  SIM.gkSeen = SIM.gkSeen || {};
+  const held = new Map();
+  for (const mp of mons) {
+    if (Array.isArray(mp.gr) && mp.gr[0] && (mp.gr[1] || mp.gr[2])) held.set(String(mp.gr[0]), mp);
+    const k = Array.isArray(mp.gk) ? mp.gk[0] | 0 : 0, last = SIM.gkSeen[mp.id]; SIM.gkSeen[mp.id] = k;
+    if (last !== undefined && k !== last) { const b = SIM.bots.find((x) => x.id === String(mp.gk[1])); if (b && !b.st) { b.st = 1; b.t = 0; b.cb = mp.id; b.hb = ''; } }
+  }
+  for (const b of SIM.bots) {
+    b.imm = Math.max(0, (b.imm || 0) - dt);
+    const mp = b.st ? null : held.get(b.id);
+    if (mp && b.imm > 0) { if ((b.frT || 0) <= 0) { b.fr = (b.fr | 0) + 1; b.frT = 0.6; } b.frT -= dt; }
+    if (!mp || b.imm > 0) { if (b.hb) { b.hb = ''; b.E = 0; b.imm = Math.max(b.imm, 1); } continue; }
+    if (b.hb !== mp.id) { b.hb = mp.id; b.E = 0; b.er = 0.22 + Math.random() * 0.16; b.ed = 0.5; }
+    // carried: it goes where the claw holding it goes
+    const hp = mp.gr[1] === 1 ? mp.l : mp.gr[2] === 1 ? mp.r : mp.gr[1] === 2 ? mp.l : mp.r;
+    b.pos.x = hp.x; b.pos.z = hp.z; b.path = []; b.speed = 0; b.flee = 0; b.stuck = 0;
+    // struggling (one claw is easier to wriggle out of)
+    b.ed -= dt; if (b.ed <= 0) b.E += dt * b.er * (mp.gr[1] && mp.gr[2] ? 1 : 1.5);
+    if (b.E >= 1) {
+      b.hb = ''; b.E = 0; b.fr = (b.fr | 0) + 1; b.imm = CPK.imm; b.frT = 0.6;
+      // and run
+      let cur = nearestNode(b.pos, false), far = cur, bd = -1;
+      for (const k of LAB.nav.adj[cur] || []) { if (/^v[A-Z]/.test(k)) continue; const n = LAB.nav.nodes[k], d = Math.hypot(n[0] - mp.h.x, n[1] - mp.h.z); if (d > bd) { bd = d; far = k; } }
+      b.path = findPath(cur, far, false); b.flee = 2.4;
+    }
+  }
+}
+
+// ---------- what everyone sees: held monkes, stretched necks, cheese strings, pieces ----------
+function cpDangle(p, vel, anchor, up, dt) {
+  _cp.a.copy(p);
+  vel.y += (up ? 7 : -9.8) * dt; vel.multiplyScalar(Math.exp(-dt * 2.5));
+  p.addScaledVector(vel, dt);
+  _cp.e.subVectors(p, anchor); const d = _cp.e.length();
+  if (d > 1e-5) p.copy(anchor).addScaledVector(_cp.e, CPK.neck / d); else { p.copy(anchor); p.y += up ? CPK.neck : -CPK.neck; }
+  vel.subVectors(p, _cp.a).multiplyScalar(1 / Math.max(dt, 1e-3));
+}
+// a monke posed with its head at H and its body at B (the neck stretches between), facing the monster at mh
+function cpPoseHeld(v, g, mh, t, dt) {
+  _cp.y.subVectors(v.H, v.B); const len = _cp.y.length(); if (len < 1e-4) _cp.y.set(0, 1, 0); else _cp.y.multiplyScalar(1 / len);
+  _cp.z.subVectors(v.B, mh); _cp.z.addScaledVector(_cp.y, -_cp.z.dot(_cp.y));
+  if (_cp.z.lengthSq() < 1e-6) { _cp.z.set(_cp.y.y, -_cp.y.x, 0); if (_cp.z.lengthSq() < 1e-6) _cp.z.set(0, 0, 1); }
+  _cp.z.normalize(); _cp.x.crossVectors(_cp.y, _cp.z);
+  _cp.m.makeBasis(_cp.x, _cp.y, _cp.z); v.q.setFromRotationMatrix(_cp.m);
+  const off = Math.max(0, len - CPK.neck);
+  v.offV = (off - v.off) / Math.max(dt, 1e-3); v.off = off;
+  const O = g.cpo || (g.cpo = { p: new V3(), q: new THREE.Quaternion(), off: 0, cut: 0, thin: 0 });
+  O.q.copy(v.q); O.p.copy(CP_TORSO).applyQuaternion(v.q); O.p.subVectors(v.B, O.p);
+  O.off = off; O.cut = 0; O.thin = clamp(off * 1.3, 0, 0.82) * (0.8 + 0.2 * v.T);
+  // the head lolls back the harder it's pulled and twitches; the arms flail
+  const s = v.seed;
+  _cp.eu.set(-0.25 - 0.45 * clamp(off, 0, 1) + Math.sin(t * 9 + s) * 0.08, Math.sin(t * 5.3 + s) * 0.25, Math.sin(t * 13 + s) * 0.12);
+  const hq = _cp.q.copy(v.q).multiply(_cp.q2.setFromEuler(_cp.eu));
+  const lp = _cp.c.set(-0.27, -0.06 + Math.sin(t * 11 + s) * 0.13, -0.15 + Math.cos(t * 8.5 + s) * 0.1).applyQuaternion(v.q).add(v.B);
+  const rp = _cp.d.set(0.27, -0.06 + Math.sin(t * 10 + s + 2) * 0.13, -0.15 + Math.cos(t * 9.2 + s + 1) * 0.1).applyQuaternion(v.q).add(v.B);
+  g.ov = O; poseMonke(g, v.H, hq, lp, rp, t, null, null); g.ov = null;
+}
+// where on the pulled monke the strings start: around the bottom of the head and the top of the body (model space)
+function cpNeckRing(q, root, y, k, r, seed, out) {
+  const a = seed * 2.399 + k * (TAU / CPK.strands);
+  return out.set(Math.cos(a) * r, y, 0.035 + Math.sin(a) * r).applyQuaternion(q).add(root);
+}
+function cpDraw(dt, t) {
+  const holds = [];
+  if (CP.mine && BM.type) holds.push({ mid: myId(), vid: CP.mine.vid, parts: CP.mine.parts, T: CP.mine.T, L: HP[0], R: HP[1], mh: head, zone: P.zone.key });
+  for (const [id, p] of net.peers) {
+    const st = p.st; if (!st.mo || !Array.isArray(st.gr) || !st.gr[0]) continue;
+    const z = st.z; if (z !== P.zone.key && !(MCAM.on && z === MCAM.zone)) continue;
+    const a = AV.get(id); if (!a || !a.init) continue;
+    holds.push({ mid: id, vid: String(st.gr[0]), parts: [st.gr[1] | 0, st.gr[2] | 0], T: clamp(num(st.gr[3]) / 9, 0, 1), L: a.lp, R: a.rp, mh: a.hp, zone: z });
+  }
+  for (const v of CP.vis.values()) v.live = false;
+  const me = myId();
+  for (const h of holds) {
+    if (h.vid === me || !(h.parts[0] || h.parts[1]) || cpDead(h.vid)) continue;
+    const tg = cpModel(h.vid); if (!tg) continue;
+    let v = CP.vis.get(h.vid);
+    if (v && v.mid !== h.mid) v = null;
+    if (!v) { v = { H: new V3(), B: new V3(), Hv: new V3(), Bv: new V3(), q: new THREE.Quaternion(), off: 0, offV: 0, T: 0, seed: Math.random() * 100, col: new THREE.Color(), init: false }; CP.vis.set(h.vid, v); }
+    v.live = true; v.mid = h.mid; v.zone = h.zone; v.parts = h.parts.slice(); v.T = h.T; v.col.copy(tg.col); v.name = tg.name; v.g = tg.g; v.bot = tg.bot; v.mh = h.mh;
+    if (!v.init) { v.init = true; v.H.copy(tg.h); v.B.copy(tg.h); v.B.y -= CPK.neck; v.Hv.set(0, 0, 0); v.Bv.set(0, 0, 0); }
+    const hh = h.parts[0] === 1 ? h.L : h.parts[1] === 1 ? h.R : null, bh = h.parts[0] === 2 ? h.L : h.parts[1] === 2 ? h.R : null;
+    v.hi = h.parts[0] === 1 ? 0 : h.parts[1] === 1 ? 1 : -1; v.bi = h.parts[0] === 2 ? 0 : h.parts[1] === 2 ? 1 : -1;
+    if (hh) cpAt(hh, h.mh, 0.1, v.H);
+    if (bh) cpAt(bh, h.mh, 0.08, v.B);
+    if (hh && !bh) cpDangle(v.B, v.Bv, v.H, false, dt);     // the body hangs from the head
+    else if (bh && !hh) cpDangle(v.H, v.Hv, v.B, true, dt);  // the head flops on top of the body
+    cpPoseHeld(v, tg.g, h.mh, t, dt);
+    if (tg.tag) tg.tag.sp.position.set(v.H.x, v.H.y + 0.36, v.H.z);
+    // the cheese: strings from the neck to the head
+    if (v.off > 0.04) {
+      const O = tg.g.cpo, thin = (1 - 0.5 * v.T) / (1 + v.off * 0.9);
+      for (let k = 0; k < CPK.strands; k++) {
+        cpNeckRing(O.q, O.p, -0.17, k, 0.045, v.seed, _cp.a);
+        cpNeckRing(O.q, O.p, -0.1 + v.off, k, 0.035, v.seed + 0.37, _cp.b);
+        // each string bows out from the neck and sags under its own weight, like cheese off a slice of pizza
+        const a = v.seed * 2.399 + k * (TAU / CPK.strands), bow = (0.025 + 0.07 * v.off) * (0.6 + 0.4 * Math.sin(v.seed + k * 1.7));
+        _cp.e.set(Math.cos(a), 0, Math.sin(a)).applyQuaternion(O.q);
+        const sag = (0.04 + 0.1 * v.off) * (1 - Math.abs(_cp.y.y) * 0.6);
+        _cp.c.addVectors(_cp.a, _cp.b).multiplyScalar(0.5).addScaledVector(_cp.e, bow); _cp.c.y -= sag;
+        _cp.c.x += Math.sin(t * 7 + k * 2 + v.seed) * 0.015; _cp.c.z += Math.cos(t * 6 + k * 3) * 0.015;
+        const main = k % 2 === 0, rm = (main ? 0.0085 : 0.0045) * thin + (main ? 0.0022 : 0.0012);
+        cpTube(_cp.a, _cp.c, _cp.b, main ? 0.014 : 0.009, rm, main ? 0.012 : 0.008, cpStrandCol(v.col, k), h.zone);
+      }
+    }
+  }
+  for (const [id, v] of CP.vis) if (!v.live) CP.vis.delete(id);
+}
+const _scol = new THREE.Color(), _cheese = new THREE.Color(0xfff0c8), _meat = new THREE.Color(0xc0303a);
+function cpStrandCol(fur, k) { return k === 1 || k === 4 ? _scol.copy(_meat) : _scol.copy(fur).lerp(_cheese, 0.35 + (k % 2) * 0.12); }
+
+// ---------- cheese strings: one mesh of thin bent tubes, rebuilt every frame ----------
+const CPT = { max: 64, seg: 10, sides: 5, n: 0, mesh: null, pos: null, nrm: null, col: null, mat: null, camOnly: true, any: false, at: new V3() };
+function cpTubesInit() {
+  const R = CPT.seg + 1, S = CPT.sides, nv = CPT.max * R * S, g = new THREE.BufferGeometry();
+  CPT.pos = new Float32Array(nv * 3); CPT.nrm = new Float32Array(nv * 3); CPT.col = new Float32Array(nv * 3);
+  g.setAttribute('position', new THREE.BufferAttribute(CPT.pos, 3).setUsage(THREE.DynamicDrawUsage));
+  g.setAttribute('normal', new THREE.BufferAttribute(CPT.nrm, 3).setUsage(THREE.DynamicDrawUsage));
+  g.setAttribute('color', new THREE.BufferAttribute(CPT.col, 3).setUsage(THREE.DynamicDrawUsage));
+  const idx = [];
+  for (let k = 0; k < CPT.max; k++) for (let r = 0; r < CPT.seg; r++) for (let s = 0; s < S; s++) {
+    const a = k * R * S + r * S + s, b = k * R * S + r * S + (s + 1) % S, c = a + S, d = b + S;
+    idx.push(a, c, b, b, c, d);
+  }
+  g.setIndex(idx); g.setDrawRange(0, 0);
+  CPT.mat = dynMat({ vertexColors: true, roughness: 0.38, metalness: 0 });
+  CPT.mesh = new THREE.Mesh(g, CPT.mat); CPT.mesh.frustumCulled = false; CPT.mesh.visible = false; scene.add(CPT.mesh);
+}
+const _tp = new V3(), _tt = new V3(), _tn = new V3(), _tb = new V3(), _tr = new V3();
+// a tube along the curve from A (radius ra) through control point C (middle radius rm) to B (radius rb)
+function cpTube(A, C, B, ra, rm, rb, col, zone) {
+  if (!CPT.mesh) cpTubesInit();
+  if (CPT.n >= CPT.max) return;
+  const R = CPT.seg + 1, S = CPT.sides, base = CPT.n * R * S; CPT.n++;
+  if (!CPT.any) { CPT.any = true; CPT.at.copy(A); }
+  if (zone === P.zone.key) CPT.camOnly = false;
+  for (let r = 0; r < R; r++) {
+    const u = r / CPT.seg, w = 1 - u;
+    _tp.set(w * w * A.x + 2 * w * u * C.x + u * u * B.x, w * w * A.y + 2 * w * u * C.y + u * u * B.y, w * w * A.z + 2 * w * u * C.z + u * u * B.z);
+    _tt.set(2 * w * (C.x - A.x) + 2 * u * (B.x - C.x), 2 * w * (C.y - A.y) + 2 * u * (B.y - C.y), 2 * w * (C.z - A.z) + 2 * u * (B.z - C.z));
+    if (_tt.lengthSq() < 1e-10) _tt.set(0, 1, 0); _tt.normalize();
+    _tr.set(Math.abs(_tt.y) < 0.9 ? 0 : 1, Math.abs(_tt.y) < 0.9 ? 1 : 0, 0);
+    _tn.crossVectors(_tt, _tr).normalize(); _tb.crossVectors(_tt, _tn);
+    const rad = ra * w * (1 - 2 * u) + 4 * rm * u * w + rb * u * (2 * u - 1);
+    for (let s = 0; s < S; s++) {
+      const a = (s / S) * TAU, ca = Math.cos(a), sa = Math.sin(a), o = (base + r * S + s) * 3;
+      const nx = _tn.x * ca + _tb.x * sa, ny = _tn.y * ca + _tb.y * sa, nz = _tn.z * ca + _tb.z * sa;
+      CPT.pos[o] = _tp.x + nx * rad; CPT.pos[o + 1] = _tp.y + ny * rad; CPT.pos[o + 2] = _tp.z + nz * rad;
+      CPT.nrm[o] = nx; CPT.nrm[o + 1] = ny; CPT.nrm[o + 2] = nz;
+      CPT.col[o] = col.r; CPT.col[o + 1] = col.g; CPT.col[o + 2] = col.b;
+    }
+  }
+}
+function cpTubesFrame() { CPT.n = 0; CPT.camOnly = true; CPT.any = false; }
+function cpTubesDone() {
+  if (!CPT.mesh) return;
+  const g = CPT.mesh.geometry, n = CPT.n;
+  CPT.mesh.visible = n > 0;
+  g.setDrawRange(0, n * CPT.seg * CPT.sides * 6);
+  if (!n) return;
+  for (const k of ['position', 'normal', 'color']) g.attributes[k].needsUpdate = true;
+  lightDyn([CPT.mat], CPT.at, 1);
+  if (CPT.camOnly) MCAM.only.push(CPT.mesh);
+}
+
+// ---------- the snap: the head comes off ----------
+function cpPiece(cut, col) {
+  let r = CP.rem.find((x) => !x.on);
+  if (!r) { r = { g: makeMonke(false), on: false, P: new V3(), V: new V3(), q: new THREE.Quaternion(), w: new V3(), t: 0, cut: 0, mid: '', hand: -1, zone: '', seed: 0, len: 0, free: false }; CP.rem.push(r); }
+  r.on = true; r.t = 0; r.cut = cut; r.free = false; r.seed = Math.random() * 100; r.V.set(0, 0, 0);
+  setColor(r.g, col); r.col = col.clone();
+  return r;
+}
+function cpSnapFx(vid, mid) {
+  const v = CP.vis.get(vid), tg = cpModel(vid), me = myId();
+  CP.dead[vid] = now() + 4; CP.snapAt[vid] = now();
+  if (tg) { tg.g.root.visible = false; tg.g.shadow.visible = false; if (tg.tag) tg.tag.sp.visible = false; }
+  if (!v || !v.init) return;
+  const mid3 = _cp.a.addVectors(v.H, v.B).multiplyScalar(0.5);
+  // the pieces: the head stays in the claw that held it, the body in the other, for a moment
+  const hd = cpPiece(2, v.col), bd = cpPiece(1, v.col);
+  hd.P.copy(v.H); bd.P.copy(v.B); hd.q.copy(v.q); bd.q.copy(v.q);
+  hd.mid = bd.mid = mid; hd.hand = v.hi; bd.hand = v.bi; hd.zone = bd.zone = v.zone; hd.mh = bd.mh = v.mh;
+  hd.len = bd.len = Math.max(0.1, v.off);
+  hd.w.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(6); bd.w.set(Math.random() - 0.5, 0, Math.random() - 0.5).multiplyScalar(3);
+  burst(mid3, v.col.getHex(), 18, 2.6, true); burst(mid3, 0xb3201a, 12, 2.2, true); burst(mid3, 0xffe9a8, 10, 1.8, true);
+  cpSnd('snap', mid3);
+  if (mid !== me && (v.zone === P.zone.key || (MCAM.on && v.zone === MCAM.zone))) {
+    const p = net.peers.get(mid), mn = p ? cleanName(p.st.n) : 'The monster';
+    toastOnce('CHEESE PULL!', mn + ' pulled ' + (v.name || 'a monke') + ' apart');
+  }
+  CP.vis.delete(vid);
+}
+function cpHandPos(mid, i) {
+  if (i < 0) return null;
+  if (mid === myId()) return BM.type ? HP[i] : null;
+  const a = AV.get(mid); if (!a || !a.init || !a.st || !a.st.mo) return null;
+  return i ? a.rp : a.lp;
+}
+function cpPieces(dt, t) {
+  for (const r of CP.rem) {
+    if (!r.on) continue;
+    r.t += dt;
+    const g = r.g, O = g.cpo || (g.cpo = { p: new V3(), q: new THREE.Quaternion(), off: 0, cut: 0, thin: 0 });
+    const vis = r.zone === P.zone.key || (MCAM.on && r.zone === MCAM.zone);
+    if (r.t > CPK.life || !vis) { r.on = false; g.root.visible = false; g.shadow.visible = false; continue; }
+    // held up like a trophy for a moment, then dropped
+    const hand = !r.free && r.t < CPK.hold ? cpHandPos(r.mid, r.hand) : null;
+    if (hand) { cpAt(hand, r.mid === myId() ? head : AV.get(r.mid).hp, r.cut === 2 ? 0.1 : 0.08, r.P); r.V.set(0, 0, 0); }
+    else {
+      if (!r.free) { r.free = true; r.V.set((Math.random() - 0.5) * 1.2, 0.6, (Math.random() - 0.5) * 1.2); }
+      r.V.y -= 9.8 * dt; r.P.addScaledVector(r.V, dt);
+      const gy = groundY(r.P.x, r.P.y + 0.3, r.P.z), lo = r.cut === 2 ? 0.12 : 0.16;
+      if (gy !== null && r.P.y < gy + lo) { r.P.y = gy + lo; if (r.V.y < -1.5) cpSnd('thud', r.P); r.V.multiplyScalar(0.35); r.V.y = Math.abs(r.V.y) * 0.3; r.w.multiplyScalar(0.6); }
+      _cp.q2.setFromAxisAngle(_cp.e.copy(r.w).normalize(), r.w.length() * dt); if (r.w.lengthSq() > 1e-6) r.q.premultiply(_cp.q2);
+    }
+    const sh = r.t > CPK.life - 0.45 ? Math.max(0.02, (CPK.life - r.t) / 0.45) : 1;
+    O.cut = r.cut; O.off = 0; O.thin = 0; O.q.copy(r.q);
+    if (r.cut === 2) O.p.copy(r.P); else { O.p.copy(CP_TORSO).applyQuaternion(r.q); O.p.subVectors(r.P, O.p); }
+    _cp.c.set(-0.27, -0.12 + Math.sin(t * 3 + r.seed) * 0.03, -0.08).applyQuaternion(r.q).add(r.P); _cp.d.set(0.27, -0.12, -0.08).applyQuaternion(r.q).add(r.P);
+    g.ov = O; poseMonke(g, r.P, r.q, _cp.c, _cp.d, t, null, null); g.ov = null;
+    g.pm.root.scale.setScalar(sh); g.root.visible = true; heatGlow(g, !!BM.type && inHunt());
+    if (r.zone !== P.zone.key) MCAM.only.push(g.root, g.shadow);
+    // the snapped strings hanging off the stump spring back and drip
+    if (r.t < 1.6) {
+      const k = clamp(r.t / 0.3, 0, 1), L = lerp(r.len * 0.5, 0.05, k * k) + Math.min(0.06, r.t * 0.05);
+      for (let s = 0; s < CPK.strands; s++) {
+        cpNeckRing(O.q, O.p, r.cut === 2 ? -0.11 : -0.17, s, r.cut === 2 ? 0.03 : 0.04, r.seed, _cp.a);
+        _cp.e.set(0, r.cut === 2 ? -1 : 1, 0).applyQuaternion(r.q);
+        _cp.b.copy(_cp.a).addScaledVector(_cp.e, L * (0.5 + (s % 3) * 0.25)); _cp.b.y -= (1 - k) * 0.03 + r.t * 0.05;
+        _cp.x.addVectors(_cp.a, _cp.b).multiplyScalar(0.5); _cp.x.y -= 0.02 + L * 0.2;
+        cpTube(_cp.a, _cp.x, _cp.b, 0.009 * sh, 0.004 * sh, 0.0012, cpStrandCol(r.col, s), r.zone);
+      }
+    }
+  }
+}
+
+// ---------- sounds ----------
+function cpBuf(key, pos, vol, rate) {
+  const ctx = AU.ctx; if (!ctx || ctx.state !== 'running') return false;
+  const list = AU.buf[key]; if (!list || !list.length) return false;
+  if (pos && AU.lpos.distanceTo(pos) > 40) return true;
+  const src = ctx.createBufferSource(); src.buffer = list[(Math.random() * list.length) | 0]; src.playbackRate.value = rate;
+  const g = ctx.createGain(); g.gain.value = vol; src.connect(g); let out = g;
+  if (pos) { const p = ctx.createPanner(); p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 1.4; p.rolloffFactor = 1.2; setPos(p, pos.x, pos.y, pos.z); g.connect(p); out = p; }
+  out.connect(AU.sfx); src.start();
+  src.onended = () => { try { src.disconnect(); g.disconnect(); out.disconnect(); } catch (e) {} };
+  return true;
+}
+function cpPop(pos, f0, f1, dur, vol) {
+  const ctx = AU.ctx; if (!ctx || ctx.state !== 'running') return;
+  const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain(), p = ctx.createPanner();
+  p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 1.4; p.rolloffFactor = 1.2; setPos(p, pos.x, pos.y, pos.z);
+  o.type = 'sine'; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(p); p.connect(AU.sfx); o.start(t); o.stop(t + dur + 0.02);
+  o.onended = () => { try { o.disconnect(); g.disconnect(); p.disconnect(); } catch (e) {} };
+}
+function cpSnd(kind, pos) {
+  if (!pos) return;
+  if (kind === 'grab') { cpBuf('splash_small', pos, 0.32, 0.55) || sfx('hit', pos, 0.6); cpPop(pos, 220, 90, 0.09, 0.25); }
+  else if (kind === 'snap') { cpBuf('break', pos, 0.65, 1.35); cpBuf('splash_small', pos, 0.9, 0.72) || sfx('splash_small', pos, 0.9); cpPop(pos, 420, 55, 0.18, 0.7); sfx('hit', pos, 0.8); }
+  else if (kind === 'thud') { cpBuf('splash_small', pos, 0.25, 0.5) || sfx('land', pos, 0.4); }
+}
+// the stretching creak of the closest pull
+function cpSound(dt) {
+  let best = null, bd = 12;
+  for (const v of CP.vis.values()) { if (!v.live || v.off < 0.03 || v.zone !== P.zone.key) continue; const d = AU.lpos.distanceTo(v.H); if (d < bd) { bd = d; best = v; } }
+  const ctx = AU.ctx; if (!ctx || ctx.state !== 'running') return;
+  if (!CP.snd) {
+    if (!best) return;
+    if (!noiseBuf) { noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 60;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 420; f.Q.value = 3;
+    const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 17; lg.gain.value = 16; lfo.connect(lg); lg.connect(o.frequency);
+    const n = ctx.createBufferSource(); n.buffer = noiseBuf; n.loop = true;
+    const nf = ctx.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 1400; nf.Q.value = 2.5; const ng = ctx.createGain(); ng.gain.value = 0.5;
+    const g = ctx.createGain(); g.gain.value = 0;
+    const p = ctx.createPanner(); p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 1.4; p.rolloffFactor = 1.2;
+    o.connect(f); f.connect(g); n.connect(nf); nf.connect(ng); ng.connect(g); g.connect(p); p.connect(AU.sfx);
+    o.start(); lfo.start(); n.start();
+    CP.snd = { o, f, nf, g, p };
+  }
+  const S = CP.snd, t = ctx.currentTime;
+  if (!best) { S.g.gain.setTargetAtTime(0, t, 0.06); return; }
+  setPos(S.p, best.H.x * 0.5 + best.B.x * 0.5, best.H.y * 0.5 + best.B.y * 0.5, best.H.z * 0.5 + best.B.z * 0.5);
+  const sp = clamp(Math.abs(best.offV) / 2, 0, 1);
+  S.o.frequency.setTargetAtTime(50 + best.T * 80 + sp * 30, t, 0.05); S.f.frequency.setTargetAtTime(280 + best.T * 900, t, 0.05); S.nf.frequency.setTargetAtTime(900 + best.T * 1600, t, 0.05);
+  S.g.gain.setTargetAtTime(Math.min(0.45, 0.04 + best.T * 0.22 + sp * 0.22), t, 0.05);
+}
+
+// ---------- the meter: your pull (monster), or your struggle and your neck (monke) ----------
+function cpHudInfo() {
+  if (CP.held) { const h = CP.held; return { title: 'BREAK FREE!', a: clamp(h.E, 0, 1), ac: '#3ecf7a', b: h.parts[0] && h.parts[1] ? h.T : -1, sub: vr.on ? 'Shake your arms!' : isTouch ? 'Mash JUMP · flick the stick' : 'Mash WASD and SPACE' }; }
+  const M = CP.mine; if (!M || !BM.type) return null;
+  const both = M.parts[0] && M.parts[1], tg = cpModel(M.vid), es = cpEscOf(M);
+  return { title: both ? 'CHEESE PULL' : 'GRABBED ' + (tg ? tg.name : ''), a: clamp(M.T, 0, 1), ac: '#ffd23a', b: es,
+    sub: es > 0.55 ? (tg ? tg.name : 'It') + ' is breaking free!' : both ? (vr.on ? 'Pull your hands apart!' : isTouch ? 'Keep holding GRAB · tap USE to yank' : 'Keep holding · click to yank') : (vr.on ? 'Grab its ' + (M.parts[0] === 1 || M.parts[1] === 1 ? 'body' : 'head') + ' with your other hand' : 'Hold on…') };
+}
+// how close the monke you hold is to breaking free (players say so; the host says so for bots)
+function cpEscOf(M) {
+  if (M.bot) { const b = BOTV.get(M.vid); return b ? clamp((b.es | 0) / 9, 0, 1) : 0; }
+  const a = AV.get(M.vid); return a && a.st ? clamp(num(a.st.es) / 9, 0, 1) : 0;
+}
+function drawCpPanel(g, w, h) {
+  const I = cpHudInfo(); g.clearRect(0, 0, w, h); if (!I) return;
+  g.fillStyle = 'rgba(10,12,16,.82)'; rrect(g, 0, 0, w, h, 22); g.fill();
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; fitD(g, I.title, w - 40, 40); g.fillText(I.title, w / 2, 32);
+  g.fillStyle = 'rgba(255,255,255,.14)'; rrect(g, 24, 60, w - 48, 22, 11); g.fill(); g.fillStyle = I.ac; rrect(g, 24, 60, Math.max(22, (w - 48) * I.a), 22, 11); g.fill();
+  if (I.b >= 0) { g.fillStyle = 'rgba(255,255,255,.1)'; rrect(g, 24, 88, w - 48, 8, 4); g.fill(); g.fillStyle = '#ff4a3a'; rrect(g, 24, 88, Math.max(8, (w - 48) * I.b), 8, 4); g.fill(); }
+  g.fillStyle = '#c8d0da'; fitText(g, I.sub, w - 40, 20, 800); g.fillText(I.sub, w / 2, I.b >= 0 ? 112 : 104);
+}
+function cpHud(dt) {
+  const I = state === 'play' ? cpHudInfo() : null;
+  const el = $('cpm');
+  if (el) {
+    el.classList.toggle('tc', isTouch);
+    el.hidden = !I || vr.on;
+    if (I && !vr.on) {
+      $('cpmT').textContent = I.title; $('cpmS').textContent = I.sub;
+      const a = $('cpmA'); a.style.width = Math.round(I.a * 100) + '%'; a.style.background = I.ac;
+      const b = $('cpmB'); b.parentNode.hidden = I.b < 0; if (I.b >= 0) b.style.width = Math.round(I.b * 100) + '%';
+    }
+  }
+  const tb = $('tGrab'); if (tb) { const on = !!BM.type && !!P.zone && inHunt() && state === 'play'; if (tb.hidden === on) tb.hidden = !on; }
+  // in VR: a little panel low in front of your eyes
+  if (vr.on && I) {
+    if (!CP.panel) { CP.panel = makePanel(0.3, 0.075, 480, 120, drawCpPanel, { transparent: true, fog: false }); const m = CP.panel.mesh; m.material.depthTest = false; m.material.depthWrite = false; m.renderOrder = 998; m.position.set(0, -0.14, -0.55); camera.add(m); }
+    CP.panel.mesh.visible = true; CP.hudT -= dt; if (CP.hudT <= 0) { CP.hudT = 0.1; CP.panel.redraw(); }
+  } else if (CP.panel) CP.panel.mesh.visible = false;
+  // your neck: the screen goes red as it stretches
+  if (CP.held && CP.held.parts[0] && CP.held.parts[1]) { const T = CP.held.T; GAME.dread = Math.max(GAME.dread || 0, 0.5 + T * 0.5); flashV = Math.max(flashV, vr.on ? 0.12 + T * 0.35 : 0.2 + T * 0.55); }
+}
+
+// ---------- presence, per frame, room changes ----------
+function cpState(st) {
+  if (BM.type) {
+    const M = CP.mine; if (M) st.gr = [M.vid, M.parts[0], M.parts[1], Math.round(clamp(M.T, 0, 1) * 9)];
+    const gg = cpGripNow(); if (gg) st.gg = gg;
+  }
+  if (CP.gk) st.gk = [CP.gk, CP.gkV];
+  if (CP.fr) st.fr = [CP.fr, CP.frBy];
+  if (CP.imm > 0) st.im = 1;
+  if (CP.held) st.es = Math.round(clamp(CP.held.E, 0, 1) * 9);
+}
+function cpMonsterEntry(o, st) {   // fields labMonsters() hands to the catch checks and the host
+  if (st) { o.gr = Array.isArray(st.gr) ? st.gr : null; o.gg = st.gg | 0; o.gk = Array.isArray(st.gk) ? st.gk : null; }
+  else { const M = CP.mine; o.gr = M ? [M.vid, M.parts[0], M.parts[1]] : null; o.gg = cpGripNow(); o.gk = CP.gk ? [CP.gk, CP.gkV] : null; }
+  return o;
+}
+function updCheese(dt, t) {
+  cpTubesFrame();
+  if (state === 'play') { cpEvents(); cpMonster(dt, t); cpVictim(dt, t); cpDraw(dt, t); }
+  cpPieces(dt, t);
+  // keep pulled-apart monkes hidden until their own game catches up
+  for (const id in CP.dead) {
+    if (CP.dead[id] < t) { delete CP.dead[id]; continue; }
+    const tg = AV.get(id) || BOTV.get(id); if (tg) { tg.g.root.visible = false; tg.g.shadow.visible = false; if (tg.tag) tg.tag.sp.visible = false; }
+  }
+  for (const k in CP.noGrab) if (CP.noGrab[k] < t) delete CP.noGrab[k];
+  cpTubesDone();
+  cpHud(dt);
+  cpSound(dt);
+}
+function cpRoomChanged() {
+  CP.mine = null; CP.held = null; CP.vis.clear(); CP.seenGk = {}; CP.seenFr = {}; CP.dead = {}; CP.noGrab = {};
+  for (const r of CP.rem) { r.on = false; r.g.root.visible = false; r.g.shadow.visible = false; }
+}
+
+// ---------- input ----------
+renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
+renderer.domElement.addEventListener('mousedown', (e) => {
+  if (state !== 'play' || vr.on) return;
+  if (e.button === 2) { CP.desk = true; e.preventDefault(); }
+  if (e.button === 0) { if (CP.mine) CP.yank++; if (CP.held) CP.mash++; }
+});
+addEventListener('mouseup', (e) => { if (e.button === 2) CP.desk = false; });
+addEventListener('keydown', (e) => {
+  if (state !== 'play' || vr.on) return;
+  if (e.code === 'KeyG') CP.desk = true;
+  if (CP.held && !e.repeat && /^(Key[WASD]|Arrow(Up|Down|Left|Right)|Space)$/.test(e.code)) CP.mash++;
+});
+addEventListener('keyup', (e) => { if (e.code === 'KeyG') CP.desk = false; });
+addEventListener('blur', () => { CP.desk = false; });
+(function () {
+  const g = $('tGrab'); if (!g) return;
+  g.addEventListener('touchstart', (e) => { CP.desk = true; g.classList.add('down'); vib(8); e.preventDefault(); }, { passive: false });
+  for (const ev of ['touchend', 'touchcancel']) g.addEventListener(ev, () => { CP.desk = false; g.classList.remove('down'); });
+  for (const id of ['tJump', 'tUse', 'tLight']) { const b = $(id); if (b) b.addEventListener('touchstart', () => { if (CP.held) CP.mash++; if (id === 'tUse' && CP.mine) CP.yank++; }, { passive: true }); }
+})();
 // ---------- boot, menu, VR session, main loop ----------
 function onLookChanged() {
   if (me) setColor(me, colorOf(save.col));
@@ -6691,11 +7341,11 @@ function loop() {
         if (vr.needSpawn) { vr.needSpawn = false; syncRig(); toSpawn(); }
         vrInput(dt); vrStep(dt);
       } else if (!pauseOpen() || isTouch) flatStep(dt);
-      syncRig(); readFingers();
+      syncRig(); readFingers(); cpHoldStep(dt);
       me.root.visible = !JS.on && (!BM.type || BM.type === 'mimic'); me.shadow.visible = me.root.visible; me.fc = P.fc;
       poseMonke(me, head, headQ, HP[0], HP[1], t, P.hand[0].hasQ ? P.hand[0].q : null, P.hand[1].hasQ ? P.hand[1].q : null);
       if (shakeT > 0) { shakeT -= dt; camera.rotation.z = (Math.random() - 0.5) * 0.08 * shakeT; camera.position.x = (Math.random() - 0.5) * 0.04 * shakeT; } else if (!vr.on) { camera.rotation.z = 0; camera.position.x = 0; }
-      interact(dt, t); updEnv(dt, t); updFlash(dt); updGame(dt, t); netUpdate(dt, t); vcUpdate(dt); updParts(dt); updFX(dt, t); updHUD(dt); updMirror();
+      interact(dt, t); updEnv(dt, t); updFlash(dt); updGame(dt, t); netUpdate(dt, t); vcUpdate(dt); updCheese(dt, t); updParts(dt); updFX(dt, t); updHUD(dt); updMirror();
       audioUpdate(dt, (ZONES[P.zone.key] && ZONES[P.zone.key].amb) || 'day', P.vel.length());
       saveT -= dt; if (saveT <= 0) { saveT = 3; flushSave(); }
       boardT -= dt; if (boardT <= 0) { boardT = 1; if (BOARD && P.zone.key === 'spawn') BOARD.redraw(); }
@@ -6706,7 +7356,7 @@ function loop() {
       const a = Math.sin(menuT * 0.04) * 0.5 + 0.35, cx = 10 + Math.sin(a) * 17, cz = -3 + Math.cos(a) * 17;
       camera.position.set(cx, 5.5, cz); camera.lookAt(8.5, 4.6, -3); camera.updateMatrixWorld(true); syncRig();
       if (P.zone !== ZONES.spawn) { P.zone = ZONES.spawn; applyZoneEnv(ZONES.spawn, true); }
-      updEnv(dt, t); updFX(dt, t); updMirror(); netUpdate(dt, t); vcUpdate(dt);
+      updEnv(dt, t); updFX(dt, t); updMirror(); netUpdate(dt, t); vcUpdate(dt); updCheese(dt, t);
       audioUpdate(dt, 'day', 0);
     }
     lightT -= dt; if (lightT <= 0) { lightT = 2; lightStatics(); }
