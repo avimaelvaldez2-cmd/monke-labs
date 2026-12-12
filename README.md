@@ -6,6 +6,10 @@ Play: https://avimaelvaldez2-cmd.github.io/monke-labs/
 
 Open the link in the Meta Quest Browser and press **Play in VR**. It also plays on a computer (WASD, mouse, E to use, F for the flashlight) and on phones.
 
+## Menus
+- **Home screen:** the logo, **Play** and **Play in VR**, Settings, How to play, your monke's name and color, the server status, and cards for the three modes. Clicking a card starts you next to that mode's door.
+- **VR home:** in VR you start by the campfire in the grove with the menu in front of you. Point a controller at it and pull the trigger. It has Play, start-at-a-door buttons, Settings (sound, music, voice chat, turning, graphics), the players in your room (with mute buttons) and the VR controls. **Y** opens the same menu while you play, with Resume, a button to leave the lab, match, lobby or pool you're in, and the VR home screen.
+
 ## The game
 - **Monke Grove (spawn):** a treehouse with the computer (room code, name, color), a mirror, the server board and credits. The bunker door leads down to the lab. The green **Be the Monster** door on the west side leads to the Monster Lobby, and the blue pool house on the east side is **Don't Splash**.
 - **The Lab:** the power fails as soon as you arrive. Find 3 fuses in the dark, plug them into the generator, then ride the elevator out.
