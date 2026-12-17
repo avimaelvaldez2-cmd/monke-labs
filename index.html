@@ -129,6 +129,16 @@ input[type=range]:focus-visible{outline:3px solid var(--cream);outline-offset:4p
 #obj .t{font-size:20px;line-height:1.05}#obj .s{color:#cfd6c8;font-weight:700;font-size:13.5px;margin-top:4px;line-height:1.35}
 #room{position:absolute;right:16px;top:16px;display:flex;align-items:center;gap:8px;padding:8px 13px;border-radius:999px;color:#e2e7dc;font-weight:900;font-size:13px}
 #room::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--slime);box-shadow:0 0 8px var(--slime)}#room.off::before{background:#d6a63a;box-shadow:0 0 8px #d6a63a}
+#bag{position:absolute;right:16px;top:60px;display:flex;align-items:center;gap:12px;padding:8px 14px 9px 11px;border-radius:18px}
+#bag.tch{top:118px}
+#bag .bc{display:flex;align-items:center;gap:8px;font-family:var(--d);font-size:25px;line-height:1;color:#ffd23a;letter-spacing:.3px;min-width:64px}
+#bag .coin{position:relative;width:22px;height:22px;border-radius:50%;background:#ffd23a;box-shadow:inset 0 0 0 3px #1a1310,0 2px 0 #1a1310;flex:none}
+#bag .coin::after{content:'';position:absolute;inset:6px;border-radius:50%;box-shadow:inset 0 0 0 2px rgba(26,19,16,.45)}
+#bag .bb{display:flex;flex-direction:column;gap:5px;font-weight:800;font-size:12.5px;color:#cfd6c8;min-width:112px}
+#bag .bb b{color:var(--cream)}
+#bag .bbar{height:7px;border-radius:9px;background:rgba(255,240,204,.14);overflow:hidden}
+#bag .bbar i{display:block;height:100%;width:0;border-radius:9px;background:var(--slime);transition:width .3s}
+#bag.full .bbar i{background:#ff5a4a}#bag.full .bb b{color:#ff8a6a}
 #mic{position:absolute;left:16px;bottom:16px;color:#d5dccf;font-weight:900;font-size:13px;padding:8px 13px 8px 30px;border-radius:999px;background:rgba(13,16,14,.72);border:1px solid var(--line)}
 #mic::before{content:'';position:absolute;left:12px;top:50%;width:10px;height:10px;margin-top:-5px;border-radius:50%;background:#5a6672}#mic.talk{color:var(--slime)}#mic.talk::before{background:var(--slime);box-shadow:0 0 10px var(--slime)}#mic.off::before{background:var(--warn)}#mic.listen::before{background:#e0b040}
 #dot{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px rgba(0,0,0,.5),0 0 0 8px rgba(255,255,255,.07)}
@@ -334,6 +344,7 @@ input[type=range]:focus-visible{outline:3px solid var(--cream);outline-offset:4p
 <div id="hud" hidden>
   <div id="obj" class="glass"><div class="t disp" id="objT">Spawn</div><div class="s" id="objS"></div></div>
   <div id="room" class="glass"></div>
+  <div id="bag" class="glass" hidden><div class="bc"><span class="coin"></span><b id="bagC">0</b></div><div class="bb"><span>Backpack <b id="bagN">0 / 10</b></span><div class="bbar"><i id="bagF"></i></div></div></div>
   <div id="mic" hidden></div>
   <div id="dot"></div><div id="hint" hidden></div>
   <div id="toast"><div class="t disp" id="toastT"></div><div class="s" id="toastS"></div></div>
@@ -469,9 +480,9 @@ scene.fog = new THREE.FogExp2(0x000000, 0.02);
 if (typeof save.vol !== 'number') save.vol = 0.8;
 if (typeof save.mus !== 'number') save.mus = 0.6;
 if (![0, 30, 45, 90].includes(save.turn)) save.turn = 45;
-const SND_VAR = { tap_wood: 4, tap_metal: 4, tap_rock: 4, tap_grass: 4, tap_tile: 4, splash: 3, splash_small: 3, coin: 2, pickup: 2, buy: 1, error: 1, click: 2, grind: 1, hit: 3, break: 2, growl: 3, scare: 2, portal: 1, win: 1, tag: 1, whoosh: 2, alarm: 1, drip: 2, land: 2 };
-const SND_GAIN = { tap_wood: 0.5, tap_metal: 0.42, tap_rock: 0.5, tap_grass: 0.55, tap_tile: 0.5, splash: 0.95, splash_small: 0.8, coin: 0.5, pickup: 0.5, buy: 0.6, error: 0.45, click: 0.5, grind: 0.55, hit: 0.75, break: 0.85, growl: 0.85, scare: 0.75, portal: 0.6, win: 0.6, tag: 0.6, whoosh: 0.5, alarm: 0.4, drip: 0.5, land: 0.6 };
-const SND_PITCH = { coin: 0.015, buy: 0.01, win: 0, tag: 0.01, alarm: 0, error: 0, click: 0.03, growl: 0.08, tap_metal: 0.05 };
+const SND_VAR = { tap_wood: 4, tap_metal: 4, tap_rock: 4, tap_grass: 4, tap_tile: 4, splash: 3, splash_small: 3, coin: 2, pickup: 2, buy: 1, error: 1, click: 2, grind: 1, hit: 3, break: 2, growl: 3, scare: 2, portal: 1, win: 1, tag: 1, whoosh: 2, alarm: 1, drip: 2, land: 2, pick: 4, orebreak: 2, gem: 2, cash: 1, equip: 1, full: 1, lift: 1 };
+const SND_GAIN = { tap_wood: 0.5, tap_metal: 0.42, tap_rock: 0.5, tap_grass: 0.55, tap_tile: 0.5, splash: 0.95, splash_small: 0.8, coin: 0.5, pickup: 0.5, buy: 0.6, error: 0.45, click: 0.5, grind: 0.55, hit: 0.75, break: 0.85, growl: 0.85, scare: 0.75, portal: 0.6, win: 0.6, tag: 0.6, whoosh: 0.5, alarm: 0.4, drip: 0.5, land: 0.6, pick: 0.7, orebreak: 0.8, gem: 0.55, cash: 0.6, equip: 0.55, full: 0.5, lift: 0.7 };
+const SND_PITCH = { pick: 0.07, gem: 0.04, cash: 0.01, equip: 0.02, full: 0, lift: 0.01, coin: 0.015, buy: 0.01, win: 0, tag: 0.01, alarm: 0, error: 0, click: 0.03, growl: 0.08, tap_metal: 0.05 };
 const BEDS = ['amb_forest', 'amb_lab', 'amb_cave', 'amb_pool', 'amb_backrooms', 'amb_arena'];
 const AMB_OF = { day: ['amb_forest', 0.55], hub: ['amb_lab', 0.28], lab: ['amb_lab', 0.6], arena: ['amb_arena', 0.55], backrooms: ['amb_backrooms', 0.42], school: ['amb_lab', 0.25], sel: ['amb_arena', 0.28], dead: ['amb_pool', 0.5], pool: ['amb_pool', 0.6], mine: ['amb_cave', 0.8], menu: ['amb_forest', 0.3] };
 const VERB = { out: [0.9, 0.22, 4500, 0.07], room: [1.1, 0.32, 6000, 0.16], hall: [2.4, 0.85, 5000, 0.26], tile: [3.2, 1.25, 7000, 0.36], cave: [3.4, 1.3, 3800, 0.34], carpet: [1.3, 0.4, 3200, 0.2], school: [1.8, 0.6, 5500, 0.22] };
@@ -514,7 +525,7 @@ function loadSounds() {
   const jobs = [];
   for (const k in SND_VAR) { AU.buf[k] = []; for (let i = 0; i < SND_VAR[k]; i++) jobs.push(get(k + '_' + i).then((b) => { if (b) AU.buf[k].push(b); })); }
   Promise.all(jobs).then(() => {
-    const longs = [...BEDS, 'music_menu'];
+    const longs = [...BEDS, 'music_menu', ...LOBBY_TRACKS];
     return longs.reduce((p, name) => p.then(() => get(name).then((b) => { if (b) AU.buf[name] = b; if (name === 'music_menu' && b && AU.musicOn) startMusic(); })), Promise.resolve());
   });
 }
@@ -576,6 +587,31 @@ function setMusic(on) {
   AU.musicOn = on; if (!AU.ctx) return;
   if (on) startMusic();
   AU.mus.gain.setTargetAtTime(on ? 0.55 * save.mus : 0, AU.ctx.currentTime, on ? 0.6 : 0.8);
+}
+// lobby music: a playlist that plays while you hang out in the grove (its own fader, under the Music slider)
+const LOBBY_TRACKS = ['music_lobby_0', 'music_lobby_1', 'music_lobby_2'];
+const LOBMUS = { g: null, src: null, order: [], i: 0, want: false, off: 0, gap: 0 };
+function updLobbyMusic(dt, want) {
+  const ctx = AU.ctx; if (!ctx || ctx.state !== 'running') return;
+  if (!LOBMUS.g) { LOBMUS.g = ctx.createGain(); LOBMUS.g.gain.value = 0; LOBMUS.g.connect(AU.master); }
+  want = want && save.mus > 0;
+  if (want !== LOBMUS.want) { LOBMUS.want = want; LOBMUS.g.gain.setTargetAtTime(want ? 0.34 * save.mus : 0, ctx.currentTime, want ? 1.2 : 0.9); }
+  else if (want) LOBMUS.g.gain.setTargetAtTime(0.34 * save.mus, ctx.currentTime, 0.2);
+  if (want) {
+    LOBMUS.off = 0;
+    if (!LOBMUS.src) {
+      LOBMUS.gap -= dt; if (LOBMUS.gap > 0) return;
+      if (!LOBMUS.order.length || LOBMUS.i >= LOBMUS.order.length) { LOBMUS.order = LOBBY_TRACKS.filter((k) => AU.buf[k]).sort(() => Math.random() - 0.5); LOBMUS.i = 0; }
+      const k = LOBMUS.order[LOBMUS.i++]; if (!k || !AU.buf[k]) return;
+      const s = ctx.createBufferSource(); s.buffer = AU.buf[k]; s.connect(LOBMUS.g); s.start();
+      s.onended = () => { if (LOBMUS.src === s) { LOBMUS.src = null; LOBMUS.gap = 2.5; } try { s.disconnect(); } catch (e) {} };
+      LOBMUS.src = s;
+    }
+  } else if (LOBMUS.src) {
+    // faded out for a while: stop the track (the next visit starts the next song)
+    LOBMUS.off += dt;
+    if (LOBMUS.off > 4) { const s = LOBMUS.src; LOBMUS.src = null; LOBMUS.gap = 0; try { s.stop(); } catch (e) {} }
+  }
 }
 function setVolumes() {
   if (!AU.ctx) return; const t = AU.ctx.currentTime;
@@ -1601,7 +1637,7 @@ function vrStep(dt) {
 }
 
 // flat screen movement
-const keys = {}; let jumpQ = false, useQ = false, walkPh = 0, punchT = 0;
+const keys = {}; let jumpQ = false, useQ = false, useHeld = false, walkPh = 0, punchT = 0;
 const touchMove = { x: 0, y: 0 };
 function flatStep(dt) {
   const lock = moveLocked(), sp = P.caught || lock ? 0 : 4.3 * moveMul();
@@ -1751,11 +1787,12 @@ function aimAt(nx = 0, ny = 0) {
 }
 function useTarget(h) {
   punchT = 0.18;
-  if (!h) return;
+  if (!h || (h.object.userData.act.kind === 'ore' && h.distance >= 3.2)) { if (MYPICK.obj && !vr.on) { punchT = 0; swingAt(null); } return; }
   const a = h.object.userData.act;
   if (a.kind === 'btn') pressButton(a.b);
   else if (a.kind === 'kb3d') { const [ki] = keyUnder(a.comp, h.point); if (ki >= 0 && h.distance < 3) pressKey3d(a.comp, ki); }
   else if (a.kind === 'grab' && h.distance < 2.2) a.fn();
+  else if (a.kind === 'ore' && h.distance < 3.2 && a.n.alive) { punchT = 0; swingAt(a.n); }
 }
 // the centre hint: "E · Press" shows E as a key cap
 let hintTxt = null;
@@ -1772,6 +1809,7 @@ function hintFor(h) {
   if (a.kind === 'kb3d') { const [ki] = keyUnder(a.comp, h.point); return ki >= 0 && h.distance < 3 ? k + ' · ' + (KLABEL[KEY3D[ki].code] || KEY3D[ki].code) + (isTouch ? '' : ' (or type)') : ''; }
   if (a.kind === 'screen') return isTouch ? 'Tap the keys below' : 'Type on your keyboard · ↑↓ change page';
   if (a.kind === 'grab') return h.distance < 2.2 ? k + ' · ' + a.hint : '';
+  if (a.kind === 'ore') return a.n.alive && h.distance < 3.2 ? (isTouch ? 'Tap USE' : 'Click') + ' · ' + oreHint(a.n) : '';
   return '';
 }
 function mapKey(e) {
@@ -1785,21 +1823,21 @@ addEventListener('keydown', (e) => {
   if (lookComp) { const k = mapKey(e); if (k) { compKey(lookComp, k); e.preventDefault(); return; } }
   keys[e.code] = true;
   if (e.code === 'Space') { jumpQ = true; e.preventDefault(); }
-  if (e.code === 'KeyE') useQ = true;
+  if (e.code === 'KeyE') { useQ = true; useHeld = true; }
   if (e.code === 'KeyV') vcToggleMic();
   if (e.code === 'KeyF') { if (BM.type) useAbility(); else toggleLight(); }
   if (e.code === 'KeyQ') { if (BM.type) useAbility(); else if (canReveal()) revealShape(); }
   if (e.code === 'KeyM') { if (save.vol > 0) { save.volPrev = save.vol; save.vol = 0; } else save.vol = save.volPrev || 0.8; setVolumes(); markSave(); toast(save.vol ? 'Sound on' : 'Sound off', 'Press M to toggle', save.vol ? '♪' : '×'); }
 });
-addEventListener('keyup', (e) => { keys[e.code] = false; });
-addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+addEventListener('keyup', (e) => { keys[e.code] = false; if (e.code === 'KeyE') useHeld = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; useHeld = false; });
 const cvs = renderer.domElement;
 let lockWorked = false;
 document.addEventListener('pointerlockerror', () => { if (!lockWorked) { dragLook = true; updLockMsg(); } });
 function lockPointer() { if (dragLook || isTouch || vr.on) return; try { const p = cvs.requestPointerLock(); if (p && p.catch) p.catch(() => { if (!lockWorked) { dragLook = true; updLockMsg(); } }); } catch (e) { if (!lockWorked) dragLook = true; } }
 cvs.addEventListener('mousedown', (e) => {
   if (state !== 'play' || vr.on || isTouch) return;
-  if (document.pointerLockElement === cvs) { if (e.button === 0) useQ = true; return; }
+  if (document.pointerLockElement === cvs) { if (e.button === 0) { useQ = true; useHeld = true; } return; }
   dragging = true; dragMoved = 0;
   lockPointer();
 });
@@ -1810,7 +1848,7 @@ addEventListener('mousemove', (e) => {
     dragMoved += Math.abs(e.movementX) + Math.abs(e.movementY);
   }
 });
-addEventListener('mouseup', () => { if (dragging && dragLook && dragMoved < 6) useQ = true; dragging = false; });
+addEventListener('mouseup', () => { if (dragging && dragLook && dragMoved < 6) useQ = true; dragging = false; useHeld = false; });
 document.addEventListener('pointerlockchange', () => {
   if (document.pointerLockElement) lockWorked = true;
   else if (state === 'play' && !vr.on && !isTouch && lockWorked) pauseFlat(true);
@@ -1832,7 +1870,8 @@ function updLockMsg() { $('lockmsg').hidden = isTouch || vr.on || state !== 'pla
     b.addEventListener('touchstart', (e) => { b.classList.add('down'); vib(8); fn(); e.preventDefault(); }, { passive: false });
     for (const ev of ['touchend', 'touchcancel']) b.addEventListener(ev, () => b.classList.remove('down'));
   };
-  press('tJump', () => { jumpQ = true; }); press('tUse', () => { useQ = true; }); press('tLight', () => { if (BM.type) useAbility(); else if (canReveal()) revealShape(); else toggleLight(); });
+  press('tJump', () => { jumpQ = true; }); press('tUse', () => { useQ = true; useHeld = true; });
+  for (const ev of ['touchend', 'touchcancel']) $('tUse').addEventListener(ev, () => { useHeld = false; }); press('tLight', () => { if (BM.type) useAbility(); else if (canReveal()) revealShape(); else toggleLight(); });
   cvs.addEventListener('touchstart', (e) => { if (state !== 'play') return; const t = e.changedTouches[0]; lid = t.identifier; ll = [t.clientX, t.clientY]; lmove = 0; }, { passive: true });
   addEventListener('touchmove', (e) => {
     for (const t of e.changedTouches) {
@@ -1873,7 +1912,7 @@ function toggleLight() {
 }
 const _fq = new THREE.Quaternion(), _fd = new V3();
 function updFlash(dt) {
-  const inLab = inHunt();
+  const inLab = inHunt() || !!(P.zone && P.zone.torch);
   const want = inLab && P.light && !P.caught && !BM.type && !(P.lightKill > 0) ? 1 : 0;
   FLASH.target = want;
   FLASH.v = (FLASH.v || 0) + (want - (FLASH.v || 0)) * Math.min(1, dt * 12);
@@ -1892,7 +1931,8 @@ function updFlash(dt) {
 // ---------- zones + environment ----------
 // areas sit far apart along x: the grove, the lab, the monster lobby, then the four match maps
 const ZONES = {
-  spawn: { key: 'spawn', name: 'Monke Grove', x0: -1e9, x1: 250, amb: 'day' },
+  mine: { key: 'mine', name: 'Monke Mines', x0: -1e9, x1: -250, amb: 'mine', torch: true },
+  spawn: { key: 'spawn', name: 'Monke Grove', x0: -250, x1: 250, amb: 'day' },
   lab: { key: 'lab', name: 'The Lab', x0: 250, x1: 600, hunt: true, amb: 'lab' },
   btm: { key: 'btm', name: 'Monster Lobby', x0: 600, x1: 850, amb: 'hub' },
   backrooms: { key: 'backrooms', name: 'Backrooms', x0: 850, x1: 1150, hunt: true, amb: 'backrooms' },
@@ -2170,6 +2210,7 @@ function myState() {
     lq: q(P.hand[0]), rq2: q(P.hand[1]), fc: P.fc.map((v) => Math.round(clamp(v, 0, 1) * 9)),
     z: P.zone ? P.zone.key : 'spawn', cg: P.caught ? 1 : 0, lt: FLASH.target ? 1 : 0, esc: save.escapes | 0,
     gp: GAME.mine,
+    cs: myGear(), pk: MYPICK.tier,
   };
   st.gs = GAME.isHost ? GAME.gs : null;
   if (BM.type) {
@@ -2258,7 +2299,7 @@ function updAvatar(a, st, dt, t) {
   // players wearing a monster get its body instead of the monke (the Mimic keeps the monke)
   const keepMonke = updBeastAvatar(a, st, dt, t, vis);
   a.g.root.visible = vis && keepMonke; a.tag.sp.visible = (sameZone || camVis) && !(st.mo === 'crawler' && st.hd); a.g.shadow.visible = vis && keepMonke;
-  if (vis && keepMonke) poseMonke(a.g, a.hp, a.hq, a.lp, a.rp, t, a.hasLq ? a.lq : null, a.hasRq ? a.rq : null, !!st.lt && isHunt(st.z) && !st.mo);
+  if (vis && keepMonke) { dressAvatar(a, st); poseMonke(a.g, a.hp, a.hq, a.lp, a.rp, t, a.hasLq ? a.lq : null, a.hasRq ? a.rq : null, !!st.lt && isHunt(st.z) && !st.mo); gearStep(a.g, dt, t); }
   else a.g.beam.visible = false;
   if (st.mo === 'mimic' && st.dg) { const fc = Array.isArray(st.dc) ? st.dc.map((v) => clamp(num(v) | 0, 0, 9)) : col; drawTag(a.tag, cleanName(st.dn), '#' + colorOf(fc).getHexString(), ''); }
   else drawTag(a.tag, cleanName(st.n), '#' + colorOf(col).getHexString(), st.cg ? 'CAUGHT' : st.mo && MON[st.mo] ? MON[st.mo].short : '');
@@ -3594,7 +3635,8 @@ function objectiveText() {
   if (P.zone && P.zone.key === 'pool') return dsObjective();
   if (P.zone && (P.zone.key === 'btm' || MZ.has(P.zone.key))) return matchObjective();
   if (BM.type) return monsterObjective();
-  if (!P.zone || P.zone.key === 'spawn') return ['Monke Grove', 'Bunker door: the lab · green door: Be the Monster · blue pool house: Don\'t Splash · ' + (save.escapes | 0) + ' escapes'];
+  if (!P.zone || P.zone.key === 'spawn') return ['Monke Grove', 'Bunker door: the lab · green door: Be the Monster · pool house: Don\'t Splash · mine lift: ore for coins'];
+  if (P.zone.key === 'mine') { const n = oreCount(), c = packCap(); return ['Monke Mines', 'Backpack ' + n + ' / ' + c + (n >= c ? ' · full! Ride the lift up to the grinder' : ' · mine ore, then grind it up in the grove')]; }
   if (P.caught) return ['Caught!', ''];
   const gs = GAME.isHost ? GAME.gs : GAME.lastGs;
   const n = gs ? gs.f.filter((f) => f.i).length : 0;
@@ -3707,12 +3749,18 @@ function buildGrass(map) {
     if (Math.hypot(x - 10, z + 3) < 2.2) return false;                         // big trunk
     if (Math.abs(x) < 9 && z < -24.5) return false;                            // bunker yard
     if (Math.hypot(x + 5, z - 4) < 1.6) return false;                          // campfire
+    if (x > -13.4 && x < -8.6 && z > 17.7 && z < 22.4) return false;          // mine lift
+    if (x > -5.5 && x < 0.3 && z > 18.6 && z < 22) return false;              // grinder
+    if (x > 4.8 && x < 12.2 && z > 18.6 && z < 23.3) return false;            // shop
+    for (const pth of CAMP_PATHS) for (let i = 0; i + 1 < pth.length; i++) { if (segDist(x, z, pth[i], pth[i + 1]) < 0.95) return false; }   // dirt paths to the camp
     const r = Math.hypot(x, z); return r < 40;
   };
   FX.grass = mk(tex, 10000, 0.34, avoid, () => { const v = 0.85 + Math.random() * 0.3; return [v * 0.95, v, v * 0.85]; });
   const pal = [[1, 1, 1], [1, 0.55, 0.65], [0.65, 0.7, 1], [1, 0.95, 0.5]];
   FX.flowers = mk(flower, 1400, 0.22, (x, z) => avoid(x, z) && Math.sin(x * 0.3) * Math.cos(z * 0.27) > 0.1, () => pal[Math.floor(Math.random() * pal.length)]);
 }
+const CAMP_PATHS = [[[6.2, 10.2], [4.6, 13.6], [1.5, 16.4], [-2.0, 17.6]], [[-11.0, 16.8], [-6.0, 17.3], [-2.0, 17.6], [3.0, 18.0], [8.5, 18.3]]];
+function segDist(x, z, a, b) { const dx = b[0] - a[0], dz = b[1] - a[1], t = clamp(((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz), 0, 1); return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t); }
 function mergeGeos(list) {
   let nv = 0, ni = 0; for (const g of list) { nv += g.attributes.position.count; ni += g.index.count; }
   const pos = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), idx = new Uint16Array(ni); let vo = 0, io = 0;
@@ -7459,6 +7507,851 @@ function makeListener() {
   return apeFinish(M);
 }
 
+// ---------- Monke Mines: ride the lift down, mine ore with your pickaxe, carry it up in your backpack ----------
+const ORES = {
+  coal: { name: 'Coal', tier: 0, hard: 3, value: 4, col: 0x34343a, rough: 0.85, metal: 0, em: 0 },
+  copper: { name: 'Copper', tier: 0, hard: 4, value: 8, col: 0xe0783a, rough: 0.4, metal: 0.6, em: 0 },
+  iron: { name: 'Iron', tier: 1, hard: 6, value: 18, col: 0xdcc8b8, rough: 0.35, metal: 0.7, em: 0 },
+  gold: { name: 'Gold', tier: 2, hard: 9, value: 40, col: 0xffcf3a, rough: 0.25, metal: 0.9, em: 0.15 },
+  crystal: { name: 'Monkite', tier: 3, hard: 12, value: 100, col: 0x86ff4a, rough: 0.2, metal: 0, em: 1.3 },
+  diamond: { name: 'Diamond', tier: 4, hard: 16, value: 260, col: 0x8ff0ff, rough: 0.1, metal: 0, em: 1.0 },
+};
+const ORE_KEYS = Object.keys(ORES);
+// what grows where: the upper tunnels, the deep caverns, the glowing grottos
+const ORE_MIX = [[['coal', 0.6], ['copper', 0.4]], [['copper', 0.2], ['iron', 0.5], ['gold', 0.3]], [['iron', 0.15], ['gold', 0.3], ['crystal', 0.38], ['diamond', 0.17]]];
+const PICKS = [
+  { name: 'Wooden Pickaxe', price: 0, power: 1, head: 0xa07a50, handle: 0x7a5a3a },
+  { name: 'Stone Pickaxe', price: 120, power: 2, head: 0x9a9894, handle: 0x7a5a3a },
+  { name: 'Iron Pickaxe', price: 450, power: 3, head: 0xe2e6ee, handle: 0x5a4632 },
+  { name: 'Gold Pickaxe', price: 1500, power: 5, head: 0xffcf3a, handle: 0x3e2c1e },
+  { name: 'Diamond Pickaxe', price: 5000, power: 8, head: 0x8ff0ff, handle: 0x2c2c38 },
+];
+const PACKS = [
+  { name: 'Pouch', price: 0, cap: 10, col: 0xa07a50 },
+  { name: 'Satchel', price: 150, cap: 25, col: 0x8a5a32 },
+  { name: 'Backpack', price: 600, cap: 60, col: 0x3a8a4a },
+  { name: 'Big Pack', price: 2000, cap: 150, col: 0x2f6ab0 },
+  { name: 'Mega Pack', price: 6000, cap: 400, col: 0x8a3ab0 },
+];
+if (typeof save.coins !== 'number' || !isFinite(save.coins) || save.coins < 0) save.coins = 0;
+if (!save.ore || typeof save.ore !== 'object') save.ore = {};
+save.pk = clamp(save.pk | 0, 0, PICKS.length - 1); save.bp = clamp(save.bp | 0, 0, PACKS.length - 1);
+const oreCount = () => ORE_KEYS.reduce((n, k) => n + (save.ore[k] | 0), 0);
+const oreValue = () => ORE_KEYS.reduce((n, k) => n + (save.ore[k] | 0) * ORES[k].value, 0);
+const packCap = () => PACKS[save.bp].cap;
+const fmtN = (n) => Math.round(n).toLocaleString('en-US');
+
+// ---------- the pickaxe ----------
+// built in the hand's grip frame (what a VR controller reports): the handle runs out of the top of the fist along -Z,
+// the two picks point along +Y and -Y (the -Y one leads when you swing)
+function makePickaxe(tier) {
+  const t = PICKS[tier] || PICKS[0], grp = new THREE.Group();
+  const hm = dynMat({ color: t.handle, roughness: 0.8 }), gm = dynMat({ color: 0x2a2018, roughness: 0.9 });
+  const km = dynMat({ color: t.head, roughness: tier >= 2 ? 0.3 : 0.75, metalness: tier === 2 || tier === 3 ? 0.85 : 0, emissive: tier === 4 ? 0x1a5560 : 0x000000 });
+  const add = (geo, mat, x, y, z, rx = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.x = rx; grp.add(m); return m; };
+  add(new THREE.CylinderGeometry(0.018, 0.022, 0.6, 8), hm, 0, 0.01, -0.19, Math.PI / 2);
+  add(new THREE.CylinderGeometry(0.025, 0.025, 0.12, 8), gm, 0, 0.01, 0.04, Math.PI / 2);
+  add(new THREE.BoxGeometry(0.058, 0.085, 0.075), km, 0, 0.01, -0.48);
+  // the picks curve back toward your hand
+  for (const s of [1, -1]) add(new THREE.ConeGeometry(0.034, 0.25, 6), km, 0, 0.01 + s * 0.135, -0.465, s > 0 ? 0.32 : Math.PI - 0.32);
+  grp.userData.mats = [hm, gm, km]; grp.userData.tier = tier;
+  return grp;
+}
+const PICK_HEAD = new V3(0, 0.01, -0.48);
+function holdPickaxe(g, tier) {
+  if (g.pick && g.pick.userData.tier === tier) return g.pick;
+  if (g.pick) { g.pick.parent && g.pick.parent.remove(g.pick); g.pick = null; }
+  if (tier < 0) return null;
+  g.pick = makePickaxe(tier); g.handR.add(g.pick);
+  return g.pick;
+}
+
+// things that belong to one area only draw while you are in it
+const MINE_GRP = new THREE.Group(), CAMP_GRP = new THREE.Group(); MINE_GRP.visible = false; scene.add(MINE_GRP, CAMP_GRP);
+ZONE_HOOKS.push((z) => { MINE_GRP.visible = z.key === 'mine'; CAMP_GRP.visible = z.key === 'spawn'; });
+
+// ---------- the lift (grove <-> mine) ----------
+const LIFT = { grove: null, mine: null, t: 0, busy: false };
+const _gridTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  g.fillStyle = '#fff'; for (let i = 0; i < 64; i += 16) { g.fillRect(i, 0, 4, 64); g.fillRect(0, i, 64, 4); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(6, 7); return t;
+})();
+function makeCage(m, parent) {
+  const grp = new THREE.Group(); grp.position.set(m[0], m[1], m[2]); parent.add(grp);
+  const bar = dynMat({ color: 0x5a5e64, roughness: 0.45, metalness: 0.7 }), mesh = dynMat({ color: 0x8a8e94, roughness: 0.5, metalness: 0.6, map: _gridTex, alphaTest: 0.5, side: THREE.DoubleSide });
+  const W = 1.1, H = 2.62, add = (geo, mat, x, y, z) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); grp.add(o); return o; };
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(new THREE.BoxGeometry(0.07, H, 0.07), bar, sx * W, H / 2, sz * W);
+  add(new THREE.BoxGeometry(W * 2 + 0.1, 0.07, W * 2 + 0.1), bar, 0, H, 0);
+  add(new THREE.BoxGeometry(W * 2, 0.05, 0.05), bar, 0, 1.05, W);
+  add(new THREE.PlaneGeometry(W * 2, H - 0.1), mesh, 0, H / 2, W);
+  for (const sx of [-1, 1]) add(new THREE.PlaneGeometry(W * 2, H - 0.1), mesh, sx * W, H / 2, 0).rotation.y = Math.PI / 2;
+  // the gate drops across the open side while the lift moves
+  const gate = add(new THREE.PlaneGeometry(W * 2, 1.2), mesh, 0, H + 0.62, -W);
+  const x0 = m[0], y0 = m[1], z0 = m[2];
+  for (const c of [{ min: [x0 - W - 0.05, y0, z0 + W - 0.04], max: [x0 + W + 0.05, y0 + H, z0 + W + 0.04] }, { min: [x0 - W - 0.04, y0, z0 - W], max: [x0 - W + 0.04, y0 + H, z0 + W] }, { min: [x0 + W - 0.04, y0, z0 - W], max: [x0 + W + 0.04, y0 + H, z0 + W] }, { min: [x0 - W, y0 + H - 0.03, z0 - W], max: [x0 + W, y0 + H + 0.05, z0 + W] }])
+    colAdd(Object.assign({ t: 0, s: 'metal' }, c));
+  const lp = new V3(x0, y0 + 1.5, z0); DYN_OBJS.push({ mats: [bar, mesh], pos: lp }); lightDyn([bar, mesh], lp);
+  return { grp, gate, pos: new V3(x0, y0, z0), gateT: 0 };
+}
+function woodSign(m, title, sub, col, parent, w = 2.6, h = 0.62) {
+  const pw = 1024, ph = Math.round(1024 * h / w);
+  const p = makePanel(w, h, pw, ph, (g) => {
+    gBox(g, 6, 6, pw - 12, ph - 22, 26, '#2a1d14', 8, 7);
+    g.fillStyle = col; rrect(g, 30, ph - 52, pw - 60, 10, 5); g.fill();
+    g.textAlign = 'center'; g.textBaseline = 'middle'; fitD(g, title, pw - 80, Math.round(ph * 0.43)); inkText(g, title, pw / 2, ph * (sub ? 0.39 : 0.46), '#fff0cc', 5);
+    if (sub) { g.fillStyle = '#d8c8b0'; fitText(g, sub, pw - 80, Math.round(ph * 0.13), 900); g.fillText(sub, pw / 2, ph * 0.7); }
+  });
+  p.mesh.position.set(m[0], m[1], m[2]); p.mesh.rotation.y = Math.PI + (m[3] || 0); parent.add(p.mesh);
+  return p;
+}
+let minePromise = null;
+function ensureMine() {
+  if (WORLD.maps.mine) return Promise.resolve();
+  if (!minePromise) minePromise = loadMap('mine').then((map) => { buildMine(map); map.grp.visible = !!(P.zone && P.zone.key === 'mine'); }).catch((e) => { minePromise = null; throw e; });
+  return minePromise;
+}
+const inCage = (L) => L && Math.abs(head.x - L.pos.x) < 1.0 && Math.abs(head.z - L.pos.z) < 1.0 && head.y > L.pos.y && head.y < L.pos.y + 3;
+function updLift(dt) {
+  const zk = P.zone.key, down = zk === 'spawn', L = down ? LIFT.grove : zk === 'mine' ? LIFT.mine : null;
+  for (const c of [LIFT.grove, LIFT.mine]) if (c) { c.gateT = clamp(c.gateT + (c === L && (LIFT.t > 0 || LIFT.busy) ? 1 : -1) * dt * 1.8, 0, 1); c.gate.position.y = 3.24 - c.gateT * 1.96; }
+  if (LIFT.busy) return;
+  if (!L || P.caught || GAME.leaving || BM.type || !inCage(L)) { LIFT.t = 0; return; }
+  if (LIFT.t === 0) {
+    toast(down ? 'Going down…' : 'Going up…', down ? 'The mine is under the grove' : 'Back to the grove');
+    sfx('lift', L.pos); if (down) ensureMine().catch(() => {});
+  }
+  LIFT.t += dt;
+  if (LIFT.t > 1.4) rideLift(down);
+}
+async function rideLift(down) {
+  LIFT.busy = true; fadeTarget = 1;
+  const t0 = now();
+  if (down) {
+    try { await ensureMine(); } catch (e) { toast('Could not load the mine', 'Check your connection and try again'); fadeTarget = 0; LIFT.busy = false; LIFT.t = 0; return; }
+  }
+  setTimeout(() => {
+    const mk = down ? WORLD.maps.mine.marks.liftin[0] : WORLD.maps.spawn.marks.liftout[0];
+    teleport(new V3(mk[0], mk[1], mk[2]), mk[3]); P.zone = zoneAt(head); applyZoneEnv(P.zone, true);
+    LIFT.t = 0; LIFT.busy = false; fadeTarget = 0;
+    if (down) toast('Monke Mines', vr.on ? 'Swing your pickaxe at the ore in the walls' : isTouch ? 'Aim at ore and hold USE to mine' : 'Aim at ore and hold the mouse button to mine');
+    else toast('Monke Grove', oreCount() ? 'Take your ore to the grinder for coins' : 'Ride the lift down to mine ore');
+  }, Math.max(150, 650 - (now() - t0) * 1000));
+}
+
+// ---------- ore in the walls ----------
+const NODES = [];
+const ROCK_G = [0, 1, 2].map((s) => {
+  // lumpy rocks: each corner moves in or out by a hash of where it sits, so the same corner moves the same way in every face
+  const g = new THREE.IcosahedronGeometry(1, 0), p = g.attributes.position;
+  const h = (x, y, z) => { const v = Math.sin(x * 12.99 + y * 78.23 + z * 37.72 + s * 11.1) * 43758.5453; return v - Math.floor(v); };
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), f = 0.78 + h(x, y, z) * 0.44; p.setXYZ(i, x * f, y * f * 0.9, z * f); }
+  g.computeVertexNormals(); return g;
+});
+const CHUNK_G = new THREE.DodecahedronGeometry(1, 0), SHARD_G = (() => { const g = new THREE.OctahedronGeometry(1, 0); g.scale(0.45, 1.4, 0.45); return g; })();
+const HIT_G = new THREE.SphereGeometry(0.42, 10, 8), HIT_M = new THREE.MeshBasicMaterial({ visible: false });
+// glue moved copies of small shapes into one mesh (one draw call per material)
+const _mgN = new THREE.Matrix3(), _mgV = new V3(), _mgQ = new THREE.Quaternion(), _mgE = new THREE.Euler(), _mgS = new V3();
+function mergeParts(parts) {
+  const src = parts.map(([g, m]) => [g.index ? g.toNonIndexed() : g, m, !!g.index]), uvs = src.every(([g]) => g.attributes.uv);
+  let n = 0; for (const [g] of src) n += g.attributes.position.count;
+  const pos = new Float32Array(n * 3), nrm = new Float32Array(n * 3), uv = uvs ? new Float32Array(n * 2) : null; let o = 0, ou = 0;
+  for (const [g, m, tmp] of src) {
+    const P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv; _mgN.getNormalMatrix(m);
+    for (let i = 0; i < P.count; i++, o += 3) {
+      _mgV.fromBufferAttribute(P, i).applyMatrix4(m); pos[o] = _mgV.x; pos[o + 1] = _mgV.y; pos[o + 2] = _mgV.z;
+      _mgV.fromBufferAttribute(N, i).applyMatrix3(_mgN).normalize(); nrm[o] = _mgV.x; nrm[o + 1] = _mgV.y; nrm[o + 2] = _mgV.z;
+      if (uv) { uv[ou++] = U.getX(i); uv[ou++] = U.getY(i); }
+    }
+    if (tmp) g.dispose();
+  }
+  const out = new THREE.BufferGeometry(); out.setAttribute('position', new THREE.BufferAttribute(pos, 3)); out.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  if (uv) out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  out.computeBoundingSphere(); return out;
+}
+const partM = (x, y, z, rx, ry, rz, sx, sy, sz) => new THREE.Matrix4().compose(new V3(x, y, z), _mgQ.setFromEuler(_mgE.set(rx, ry, rz)), _mgS.set(sx, sy, sz));
+function buildNodeMesh(n) {
+  if (n.vis) { n.grp.remove(n.vis); for (const c of n.vis.children) c.geometry.dispose(); for (const m of n.mats) m.dispose(); }
+  const o = ORES[n.type], v = new THREE.Group(), r = mulberry(n.seed++);
+  const rock = dynMat({ color: 0x6e665d, roughness: 0.95 });
+  const ore = dynMat({ color: o.col, roughness: o.rough, metalness: o.metal, emissive: o.em ? o.col : 0x000000, emissiveIntensity: o.em });
+  const rp = [], op = [];
+  for (let k = 0; k < 3; k++) { const s = 0.2 + r() * 0.14; rp.push([ROCK_G[k], partM((r() - 0.5) * 0.4, (r() - 0.5) * 0.3, -0.1 + r() * 0.08, r() * 3, r() * 3, r() * 3, s, s * 0.9, s * 0.8)]); }
+  const shard = o.em > 0.5, cnt = shard ? 5 : 7;
+  for (let k = 0; k < cnt; k++) {
+    const s = shard ? 0.07 + r() * 0.05 : 0.055 + r() * 0.045, a = r() * TAU, rr = 0.05 + r() * 0.2;
+    op.push([shard ? SHARD_G : CHUNK_G, shard ? partM(Math.cos(a) * rr, Math.sin(a) * rr * 0.8, 0.12 + r() * 0.1, 1.2 + (r() - 0.5) * 0.9, 0, (r() - 0.5) * 1.6, s, s, s)
+      : partM(Math.cos(a) * rr, Math.sin(a) * rr * 0.8, 0.13 + r() * 0.1, r() * 3, r() * 3, r() * 3, s, s, s)]);
+  }
+  v.add(new THREE.Mesh(mergeParts(rp), rock), new THREE.Mesh(mergeParts(op), ore));
+  n.mats = [rock, ore]; lightDyn(n.mats, n.light); n.grp.add(v); n.vis = v;
+}
+function rollNode(n) {
+  const mix = ORE_MIX[n.region] || ORE_MIX[0]; let r = Math.random(), type = mix[mix.length - 1][0];
+  for (const [k, w] of mix) { if (r < w) { type = k; break; } r -= w; }
+  n.type = type; n.hp = ORES[type].hard; n.alive = true; n.grp.visible = true; n.hit.visible = true; buildNodeMesh(n);
+}
+function buildMine(map) {
+  LIFT.mine = makeCage(map.marks.lift[0], MINE_GRP);
+  const s = map.marks.minesign && map.marks.minesign[0]; if (s) woodSign(s, 'LIFT', 'UP TO MONKE GROVE', '#86dd3c', MINE_GRP, 2.0, 0.5);
+  for (const mk of map.marks.ore || []) {
+    const n = { pos: new V3(mk[0], mk[1], mk[2]), nrm: new V3(mk[3], 0, mk[4]).normalize(), region: mk[5] | 0, type: 'coal', hp: 0, alive: false, respawn: 0, grp: new THREE.Group(), shake: 0, hitCd: 0, seed: NODES.length * 13 + 5, vis: null, mats: [], hit: null, light: null };
+    n.light = n.pos.clone().addScaledVector(n.nrm, 0.5);
+    n.grp.position.copy(n.pos).addScaledVector(n.nrm, -0.08); n.grp.lookAt(n.grp.position.x + n.nrm.x, n.grp.position.y, n.grp.position.z + n.nrm.z);
+    MINE_GRP.add(n.grp);
+    const hit = new THREE.Mesh(HIT_G, HIT_M); hit.position.copy(n.pos).addScaledVector(n.nrm, 0.06); hit.userData.act = { kind: 'ore', n }; MINE_GRP.add(hit); RAYT.push(hit);
+    n.hit = hit; NODES.push(n); rollNode(n);
+  }
+}
+const aOr = (w) => (/^[AEIOU]/i.test(w) ? 'an ' : 'a ') + w;
+const oreHint = (n) => { const o = ORES[n.type]; return save.pk < o.tier ? o.name + ': needs ' + aOr(PICKS[o.tier].name) : 'Mine ' + o.name; };
+function hitNode(n, at, hand = 1) {
+  if (!n.alive || n.hitCd > 0) return; n.hitCd = 0.22;
+  const o = ORES[n.type], p = at || n.pos;
+  haptic(hand, 0.8, 45); sfx('pick', p); burst(p, 0x8a8278, 6, 1.4);
+  if (save.pk < o.tier) { n.shake = 0.12; toastOnce('Too hard for this pickaxe', o.name + ' needs ' + aOr(PICKS[o.tier].name) + ' from Monke Mart'); return; }
+  n.hp -= PICKS[save.pk].power; n.shake = 0.28; burst(p, o.col, 5, 1.8);
+  if (n.hp <= 0) breakNode(n);
+}
+function breakNode(n) {
+  const o = ORES[n.type];
+  n.alive = false; n.grp.visible = false; n.hit.visible = false; n.respawn = 40 + Math.random() * 40;
+  sfx('orebreak', n.pos); burst(n.pos, o.col, 16, 2.4, true); burst(n.pos, 0x7a7268, 10, 2.0, true);
+  const amt = o.tier === 0 ? 1 + ((Math.random() * 3) | 0) : o.tier <= 2 ? 1 + ((Math.random() * 2) | 0) : 1;
+  const got = Math.min(amt, Math.max(0, packCap() - oreCount()));
+  if (got > 0) {
+    save.ore[n.type] = (save.ore[n.type] | 0) + got; markSave(); WALLET.dirty = true;
+    popup('+' + got + ' ' + o.name, n.pos, '#' + new THREE.Color(o.col).lerp(new THREE.Color(1, 1, 1), o.tier === 0 && n.type === 'coal' ? 0.6 : 0.25).getHexString());
+    setTimeout(() => sfx('gem', head, 0.7), 140);
+  }
+  if (got < amt) { setTimeout(() => sfx('full', head, 0.8), 260); toastOnce('Backpack full!', 'Ride the lift up and grind your ore, or buy a bigger backpack'); }
+}
+
+// ---------- your pickaxe: swing it (VR) or aim and hold the button (screen) ----------
+const MYPICK = { obj: null, tier: -1, swing: 0, target: null, swings: 0, head: new V3(), last: new V3(), has: false, inNode: null, a: 0.75 };
+const SWING = 0.36;
+function swingAt(n) {
+  if (MYPICK.swing > 0 || !MYPICK.obj) return;
+  MYPICK.swing = SWING; MYPICK.target = n; MYPICK.swings++; sfx('whoosh', head, 0.22);
+}
+// on a screen your right hand holds the pickaxe like a hammer, thumb up; the swing tips it back, then down onto the ore
+const _gx = new THREE.Quaternion(), _gy = new THREE.Quaternion(), _gz = new THREE.Quaternion(), _X = new V3(1, 0, 0), _Y = new V3(0, 1, 0), _Z = new V3(0, 0, 1);
+const ease = (x) => x * x * (3 - 2 * x);
+function deskPickPose() {
+  if (vr.on || !MYPICK.obj) return;
+  const A0 = 0.42; let a = A0, push = 0, lift = 0;
+  if (MYPICK.swing > 0) {
+    const f = 1 - MYPICK.swing / SWING;
+    if (f < 0.42) { const k = ease(f / 0.42); a = A0 + 0.95 * k; push = -0.05 * k; lift = 0.1 * k; }
+    else if (f < 0.62) { const k = ease((f - 0.42) / 0.2); a = A0 + 0.95 - 1.25 * k; push = -0.05 + 0.3 * k; lift = 0.1 + 0.02 * k; }
+    else { const k = ease((f - 0.62) / 0.38); a = A0 - 0.3 + 0.3 * k; push = 0.25 * (1 - k); lift = 0.12 * (1 - k); }
+  }
+  MYPICK.a = a;
+  const h = P.hand[1];
+  h.vis.set(0.24, -0.36 + lift, -0.32 - push).applyQuaternion(headQ).add(head);
+  h.q.copy(headQ).multiply(_gy.setFromAxisAngle(_Y, 0.14)).multiply(_gx.setFromAxisAngle(_X, a)).multiply(_gz.setFromAxisAngle(_Z, -0.38)); h.hasQ = true;
+  P.fc[3] = P.fc[4] = P.fc[5] = 1;
+}
+const _pt = new V3();
+function updMine(dt, t) {
+  updLift(dt); updNodes(dt);
+  const inMine = P.zone.key === 'mine';
+  // the pickaxe only comes out down in the mine
+  const want = inMine && !P.caught && !BM.type && state === 'play' ? save.pk : -1;
+  if (want !== MYPICK.tier) { MYPICK.tier = want; MYPICK.obj = holdPickaxe(me, want); MYPICK.has = false; MYPICK.swing = 0; MYPICK.inNode = null; }
+  if (!MYPICK.obj) return;
+  MYPICK.obj.getWorldPosition(_pt); lightDyn(MYPICK.obj.userData.mats, _pt);
+  if (MYPICK.swing > 0) {
+    const f0 = 1 - MYPICK.swing / SWING; MYPICK.swing -= dt; const f = 1 - Math.max(0, MYPICK.swing) / SWING;
+    if (MYPICK.target && f0 < 0.55 && f >= 0.55) { const n = MYPICK.target; MYPICK.target = null; if (n.alive && n.pos.distanceTo(head) < 3.4) hitNode(n, _pt.copy(n.pos).addScaledVector(n.nrm, 0.18)); }
+    if (MYPICK.swing <= 0) { MYPICK.swing = 0; MYPICK.target = null; }
+  }
+  // hold the button to keep mining what you aim at
+  if (!vr.on && useHeld && MYPICK.swing <= 0 && aimHit) { const a = aimHit.object.userData.act; if (a && a.kind === 'ore' && a.n.alive && aimHit.distance < 3.2) swingAt(a.n); }
+  // VR: the head of the pickaxe hits ore when it comes in fast
+  if (vr.on && inMine) {
+    MYPICK.head.copy(PICK_HEAD); MYPICK.obj.localToWorld(MYPICK.head);
+    const sp = MYPICK.has ? MYPICK.head.distanceTo(MYPICK.last) / Math.max(dt, 1e-3) : 0; MYPICK.has = true;
+    let inN = null; for (const n of NODES) if (n.alive && n.pos.distanceToSquared(MYPICK.head) < 0.2) { inN = n; break; }
+    if (inN && inN !== MYPICK.inNode && sp > 1.3) { hitNode(inN, MYPICK.head.clone(), 1); MYPICK.swings++; }
+    MYPICK.inNode = inN; MYPICK.last.copy(MYPICK.head);
+  }
+}
+function updNodes(dt) {
+  if (P.zone.key !== 'mine') return;
+  for (const n of NODES) {
+    n.hitCd -= dt;
+    if (n.alive) {
+      if (n.shake > 0) { n.shake -= dt; const k = Math.max(0, n.shake) * 0.12; n.vis.position.set((Math.random() - 0.5) * k, (Math.random() - 0.5) * k, 0); if (n.shake <= 0) n.vis.position.set(0, 0, 0); }
+    } else { n.respawn -= dt; if (n.respawn <= 0 && n.pos.distanceTo(head) > 4) rollNode(n); }
+  }
+}
+
+// ---------- coins + backpack: a chip on screen, a display on your left wrist in VR ----------
+const WALLET = { p: null, dirty: true, key: '', shown: save.coins, delay: 0 };
+function coinIcon(g, x, y, r) {
+  g.beginPath(); g.arc(x, y + r * 0.16, r, 0, TAU); g.fillStyle = INK; g.fill();
+  g.beginPath(); g.arc(x, y, r, 0, TAU); g.fillStyle = '#ffd23a'; g.fill(); g.lineWidth = r * 0.2; g.strokeStyle = INK; g.stroke();
+  g.beginPath(); g.arc(x, y, r * 0.56, 0, TAU); g.lineWidth = r * 0.14; g.strokeStyle = 'rgba(26,19,16,.42)'; g.stroke();
+}
+function drawWrist(g, w, h) {
+  gBox(g, 6, 6, w - 12, h - 18, 30, 'rgba(13,16,14,0.94)', 6, 4);
+  g.textBaseline = 'middle'; g.textAlign = 'left';
+  const cn = fmtN(WALLET.shown); coinIcon(g, 58, 66, 28); g.fillStyle = '#ffd23a'; fitD(g, cn, w - 140, 66); g.fillText(cn, 102, 70);
+  const n = oreCount(), cap = packCap(), f = clamp(n / cap, 0, 1);
+  g.fillStyle = '#cfd6c8'; fitText(g, 'Backpack ' + n + ' / ' + cap, w - 70, 34, 900); g.fillText('Backpack ' + n + ' / ' + cap, 36, 146);
+  g.fillStyle = 'rgba(255,240,204,.16)'; rrect(g, 36, 180, w - 72, 26, 13); g.fill();
+  g.fillStyle = f >= 1 ? '#ff5a4a' : '#86dd3c'; rrect(g, 36, 180, Math.max(26, (w - 72) * f), 26, 13); g.fill();
+}
+const _wv = new V3(), _wd = new V3(), _wf = new V3();
+function updWallet(dt) {
+  // coins count up (after a grind they wait for the coins to come out)
+  WALLET.delay -= dt;
+  if (WALLET.delay <= 0 && WALLET.shown !== save.coins) { const d = save.coins - WALLET.shown; WALLET.shown = Math.abs(d) < 1 ? save.coins : WALLET.shown + d * Math.min(1, dt * 5) + Math.sign(d) * dt * 20; if (Math.sign(save.coins - WALLET.shown) !== Math.sign(d)) WALLET.shown = save.coins; }
+  const n = oreCount(), key = Math.round(WALLET.shown) + '|' + n + '|' + packCap();
+  if (key !== WALLET.key) { WALLET.key = key; WALLET.dirty = true; }
+  const near = P.zone.key === 'spawn' || P.zone.key === 'mine', show = near && state === 'play';
+  const el = $('bag');
+  el.hidden = vr.on || !show; el.classList.toggle('tch', isTouch);
+  if (!el.hidden && WALLET.dirty) {
+    $('bagC').textContent = fmtN(WALLET.shown); $('bagN').textContent = n + ' / ' + packCap();
+    $('bagF').style.width = (clamp(n / packCap(), 0, 1) * 100).toFixed(1) + '%'; el.classList.toggle('full', n >= packCap());
+  }
+  // VR: raise your left hand in front of your face and the display shows by your wrist
+  let wv = false;
+  if (vr.on && show) {
+    if (!WALLET.p) {
+      WALLET.p = makePanel(0.16, 0.077, 512, 246, drawWrist, { transparent: true, fog: false });
+      WALLET.p.mesh.material.depthWrite = false; WALLET.p.mesh.renderOrder = 6; WALLET.p.mesh.material.opacity = 0; scene.add(WALLET.p.mesh);
+    }
+    _wv.set(-0.03, 0.09, 0.02).applyQuaternion(me.handL.quaternion).add(HP[0]); _wv.y += 0.06;
+    _wd.copy(_wv).sub(head); const d = _wd.length(); _wf.set(0, 0, -1).applyQuaternion(headQ);
+    wv = d < 0.6 && _wd.dot(_wf) > 0.55 * d;
+    const m = WALLET.p.mesh, op = clamp(m.material.opacity + (wv ? 1 : -1) * dt * 8, 0, 1);
+    m.material.opacity = op; m.visible = op > 0.01;
+    if (m.visible) { m.position.copy(_wv); m.quaternion.copy(headQ); if (WALLET.dirty) WALLET.p.redraw(); }
+  } else if (WALLET.p) { WALLET.p.mesh.visible = false; WALLET.p.mesh.material.opacity = 0; }
+  if (WALLET.dirty && (!el.hidden || wv)) WALLET.dirty = false;
+}
+
+// ---------- cosmetics, the ore grinder and Monke Mart ----------
+const HATS = [
+  { id: 'party', name: 'Party Hat', price: 120 },
+  { id: 'miner', name: 'Miner Helmet', price: 300 },
+  { id: 'chef', name: 'Chef Hat', price: 350 },
+  { id: 'prop', name: 'Propeller Cap', price: 450 },
+  { id: 'top', name: 'Top Hat', price: 600 },
+  { id: 'viking', name: 'Viking Helmet', price: 1200 },
+  { id: 'crown', name: 'Crown', price: 3000 },
+  { id: 'halo', name: 'Halo', price: 5000 },
+];
+const FACES = [
+  { id: 'shades', name: 'Shades', price: 200 },
+  { id: 'stache', name: 'Mustache', price: 250 },
+  { id: 'goggles', name: 'Mine Goggles', price: 400 },
+  { id: 'monocle', name: 'Monocle', price: 700 },
+  { id: 'visor', name: 'Neon Visor', price: 1200 },
+];
+if (!Array.isArray(save.own)) save.own = [];
+save.own = save.own.filter((id) => HATS.some((h) => h.id === id) || FACES.some((f) => f.id === id));
+if (!HATS.some((h) => h.id === save.hat) || !save.own.includes(save.hat)) save.hat = '';
+if (!FACES.some((f) => f.id === save.face) || !save.own.includes(save.face)) save.face = '';
+const owns = (id) => save.own.includes(id);
+
+// ---------- building blocks: parts are grouped by material and glued into one mesh each ----------
+function kit() {
+  const parts = new Map();
+  return {
+    add(geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) { if (!parts.has(mat)) parts.set(mat, []); parts.get(mat).push([geo, partM(x, y, z, rx, ry, rz, sx, sy, sz)]); },
+    build(grp) { for (const [mat, ps] of parts) grp.add(new THREE.Mesh(mergeParts(ps), mat)); return grp; },
+  };
+}
+function stripeTex(cols, n, diag) {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  const w = 128 / n;
+  for (let i = -n; i < n * 2; i++) {
+    g.fillStyle = cols[((i % cols.length) + cols.length) % cols.length];
+    g.beginPath(); if (diag) { g.moveTo(i * w, 0); g.lineTo(i * w + w, 0); g.lineTo(i * w + w + 128, 128); g.lineTo(i * w + 128, 128); } else { g.rect(i * w, 0, w, 128); }
+    g.fill();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+}
+const TEX_PARTY = stripeTex(['#ff5fa8', '#ffe14a', '#5fd0ff'], 6, true), TEX_PROP = stripeTex(['#e8413a', '#ffd23a', '#3a7ae8', '#45c060'], 4, false);
+const G = {
+  sph: new THREE.SphereGeometry(1, 18, 12), sphLo: new THREE.SphereGeometry(1, 10, 7),
+  dome: (r, cut) => new THREE.SphereGeometry(r, 22, 10, 0, TAU, 0, Math.acos(cut / r)),
+  cyl: (r0, r1, h, seg = 20, open = false) => new THREE.CylinderGeometry(r0, r1, h, seg, 1, open),
+  box: new THREE.BoxGeometry(1, 1, 1),
+};
+// horns curve as they grow: a cone with its tip pushed sideways
+function hornGeo(side) {
+  const g = new THREE.ConeGeometry(0.03, 0.15, 12, 8), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const t = (p.getY(i) + 0.075) / 0.15; p.setX(i, p.getX(i) - side * 0.075 * t * t); }
+  g.computeVertexNormals(); return g;
+}
+const HORN = [hornGeo(1), hornGeo(-1)];
+const cm = (col, o) => dynMat(Object.assign({ color: col, roughness: 0.6 }, o || {}));
+
+// hats and faces sit in head space: the eyes at the origin, -Z forward, the top of the head about 0.125 up
+function makeHat(id) {
+  const grp = new THREE.Group(), k = kit();
+  switch (id) {
+    case 'party': {
+      const s = new THREE.Group(); s.position.set(0.005, 0.1, 0); s.rotation.z = -0.14; grp.add(s);
+      const kk = kit(); kk.add(G.cyl(0.0, 0.068, 0.2, 22, true), cm(0xffffff, { map: TEX_PARTY, side: THREE.DoubleSide, roughness: 0.7 }), 0, 0.105, 0);
+      kk.add(G.sph, cm(0xfff4f0, { roughness: 0.9 }), 0, 0.212, 0, 0, 0, 0, 0.024); kk.build(s);
+      break;
+    }
+    case 'miner': {
+      const y = cm(0xf2c230, { roughness: 0.32 });
+      k.add(G.dome(0.118, 0.04), y, 0, 0.02, 0);
+      k.add(new THREE.TorusGeometry(0.119, 0.011, 6, 18, Math.PI), y, 0, 0.02, 0, 0, Math.PI / 2, 0);
+      k.add(G.cyl(0.14, 0.14, 0.012, 30), y, 0, 0.062, -0.01);
+      k.add(G.box, cm(0x3a3e44, { roughness: 0.5 }), 0, 0.1, -0.098, 0, 0, 0, 0.05, 0.036, 0.03);
+      k.add(G.cyl(0.031, 0.027, 0.045, 16), cm(0x4a4e54, { roughness: 0.45 }), 0, 0.104, -0.122, Math.PI / 2, 0, 0);
+      k.add(new THREE.CircleGeometry(0.025, 16), cm(0xfff4c0, { emissive: 0xfff0b0, emissiveIntensity: 2.2 }), 0, 0.104, -0.1452, 0, Math.PI, 0);
+      break;
+    }
+    case 'chef': {
+      const w = cm(0xfbfbf6, { roughness: 0.9, side: THREE.DoubleSide });
+      k.add(G.cyl(0.082, 0.079, 0.08, 26, true), w, 0, 0.147, 0);
+      k.add(G.sph, w, 0, 0.215, 0, 0, 0, 0, 0.064, 0.05, 0.064);
+      for (let i = 0; i < 7; i++) { const a = i / 7 * TAU; k.add(G.sph, w, Math.cos(a) * 0.06, 0.2, Math.sin(a) * 0.06, 0, 0, 0, 0.042); }
+      break;
+    }
+    case 'prop': {
+      k.add(G.dome(0.115, 0.044), cm(0xffffff, { map: TEX_PROP, roughness: 0.55 }), 0, 0.02, 0);
+      k.add(new THREE.CylinderGeometry(0.15, 0.15, 0.008, 22, 1, false, Math.PI * 0.72, Math.PI * 0.56), cm(0xe8413a, { roughness: 0.55 }), 0, 0.064, 0.005);
+      k.add(G.cyl(0.006, 0.006, 0.04), cm(0x4a4e54), 0, 0.15, 0);
+      const pr = new THREE.Group(); pr.position.set(0, 0.172, 0); grp.add(pr); grp.userData.spin = pr;
+      const kp = kit(); kp.add(G.sph, cm(0xffd23a, { roughness: 0.4 }), 0, 0, 0, 0, 0, 0, 0.014);
+      kp.add(G.box, cm(0xe8413a, { roughness: 0.5 }), 0, 0, 0, 0.3, 0, 0, 0.19, 0.004, 0.032);
+      kp.add(G.box, cm(0x3a7ae8, { roughness: 0.5 }), 0, 0, 0, 0, Math.PI / 2, 0.3, 0.19, 0.004, 0.032); kp.build(pr);
+      break;
+    }
+    case 'top': {
+      const b = cm(0x1d1b22, { roughness: 0.42 });
+      k.add(G.cyl(0.118, 0.118, 0.012, 30), b, 0, 0.108, 0);
+      k.add(G.cyl(0.074, 0.071, 0.17, 26), b, 0, 0.198, 0);
+      k.add(G.cyl(0.0755, 0.0735, 0.032, 26, true), cm(0xc0303a, { roughness: 0.6, side: THREE.DoubleSide }), 0, 0.13, 0);
+      break;
+    }
+    case 'viking': {
+      const m = cm(0xa7adb5, { roughness: 0.38, metalness: 0.35 }), br = cm(0xc0843e, { roughness: 0.4, metalness: 0.3 }), hn = cm(0xf0e2c0, { roughness: 0.55 });
+      k.add(G.dome(0.121, 0.04), m, 0, 0.02, 0);
+      k.add(new THREE.TorusGeometry(0.113, 0.012, 8, 30), br, 0, 0.062, 0, Math.PI / 2, 0, 0);
+      k.add(new THREE.TorusGeometry(0.121, 0.009, 6, 18, Math.PI), br, 0, 0.02, 0, 0, Math.PI / 2, 0);
+      k.add(G.box, br, 0, 0.032, -0.121, 0, 0, 0, 0.018, 0.07, 0.012);
+      for (const s of [1, -1]) k.add(HORN[s > 0 ? 0 : 1], hn, s * 0.158, 0.118, 0, 0, 0, -s * 1.15);
+      break;
+    }
+    case 'crown': {
+      const gd = cm(0xffc93a, { roughness: 0.28, metalness: 0.45, emissive: 0x3a2400, side: THREE.DoubleSide });
+      k.add(G.cyl(0.083, 0.079, 0.055, 30, true), gd, 0, 0.135, 0);
+      for (let i = 0; i < 8; i++) {
+        const a = i / 8 * TAU + Math.PI / 8, x = Math.sin(a) * 0.081, z = Math.cos(a) * 0.081;
+        k.add(new THREE.ConeGeometry(0.018, 0.055, 4), gd, x, 0.19, z); k.add(G.sphLo, gd, x, 0.222, z, 0, 0, 0, 0.009);
+      }
+      const gem = new THREE.OctahedronGeometry(1, 0);
+      k.add(gem, cm(0xff3a4a, { roughness: 0.15, emissive: 0x500010 }), 0, 0.135, -0.086, 0, 0, 0, 0.016);
+      for (const s of [1, -1]) k.add(gem, cm(0x3a8aff, { roughness: 0.15, emissive: 0x081a50 }), s * 0.061, 0.135, -0.061, 0, 0, 0, 0.013);
+      break;
+    }
+    case 'halo': {
+      const h = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.011, 10, 40), cm(0xfff4c0, { emissive: 0xffe680, emissiveIntensity: 1.7, roughness: 0.3 }));
+      h.rotation.x = Math.PI / 2; h.position.y = 0.25; grp.add(h); grp.userData.bob = h;
+      break;
+    }
+  }
+  k.build(grp); grp.userData.mats = mats(grp); return grp;
+}
+function makeFace(id) {
+  const grp = new THREE.Group(), k = kit();
+  switch (id) {
+    case 'shades': {
+      const b = cm(0x111216, { roughness: 0.12, metalness: 0.3 });
+      for (const s of [1, -1]) { k.add(G.box, b, s * 0.044, 0.004, -0.128, 0, 0, 0, 0.072, 0.044, 0.012); k.add(G.box, b, s * 0.088, 0.018, -0.075, 0, 0, 0, 0.008, 0.01, 0.11); }
+      k.add(G.box, b, 0, 0.026, -0.13, 0, 0, 0, 0.18, 0.011, 0.012);
+      break;
+    }
+    case 'stache': {
+      const h = cm(0x4a2c1a, { roughness: 0.95 });
+      for (const s of [1, -1]) {
+        k.add(G.sph, h, s * 0.028, -0.05, -0.122, 0, 0, s * -0.28, 0.034, 0.014, 0.014);
+        k.add(G.sph, h, s * 0.061, -0.044, -0.116, 0, 0, s * 0.6, 0.016, 0.01, 0.01);
+        k.add(G.sphLo, h, s * 0.072, -0.034, -0.113, 0, 0, 0, 0.01);
+      }
+      break;
+    }
+    case 'goggles': {
+      const br = cm(0xc8a050, { roughness: 0.35, metalness: 0.45 }), gl = cm(0x7fd8ff, { roughness: 0.08, emissive: 0x0a3a50 });
+      for (const s of [1, -1]) { k.add(G.cyl(0.033, 0.033, 0.03, 18), br, s * 0.043, 0.012, -0.12, Math.PI / 2, 0, 0); k.add(new THREE.CircleGeometry(0.027, 18), gl, s * 0.043, 0.012, -0.1352, 0, Math.PI, 0); }
+      k.add(G.box, br, 0, 0.016, -0.126, 0, 0, 0, 0.024, 0.008, 0.008);
+      k.add(new THREE.TorusGeometry(1, 0.075, 6, 36), cm(0x3a2618, { roughness: 0.9 }), 0, 0.014, -0.005, Math.PI / 2, 0, 0, 0.118, 0.13, 0.12);
+      break;
+    }
+    case 'monocle': {
+      const gd = cm(0xffc93a, { roughness: 0.25, metalness: 0.45 });
+      k.add(new THREE.TorusGeometry(0.027, 0.004, 8, 28), gd, 0.043, 0.008, -0.13);
+      k.add(new THREE.CircleGeometry(0.025, 20), cm(0xd8f0ff, { roughness: 0.05, transparent: true, opacity: 0.45 }), 0.043, 0.008, -0.1305, 0, Math.PI, 0);
+      for (let i = 0; i < 9; i++) { const t = i / 8; k.add(G.sphLo, gd, 0.062 + t * 0.03, -0.012 - t * 0.075 + Math.sin(t * Math.PI) * -0.012, -0.125 + t * 0.03, 0, 0, 0, 0.0035); }
+      break;
+    }
+    case 'visor': {
+      k.add(new THREE.CylinderGeometry(0.13, 0.13, 0.046, 24, 1, true, Math.PI - 1.05, 2.1), cm(0x40f0ff, { emissive: 0x30e0ff, emissiveIntensity: 1.5, roughness: 0.2, side: THREE.DoubleSide }), 0, 0.008, 0);
+      k.add(new THREE.CylinderGeometry(0.132, 0.132, 0.008, 24, 1, true, Math.PI - 1.05, 2.1), cm(0x2a2e36, { roughness: 0.4, side: THREE.DoubleSide }), 0, 0.034, 0);
+      k.add(new THREE.CylinderGeometry(0.132, 0.132, 0.008, 24, 1, true, Math.PI - 1.05, 2.1), cm(0x2a2e36, { roughness: 0.4, side: THREE.DoubleSide }), 0, -0.018, 0);
+      break;
+    }
+  }
+  k.build(grp); grp.userData.mats = mats(grp); return grp;
+}
+// backpacks hang on the monke's back (model space: the back is at +Z, about 0.145 from the middle)
+const PACK_SZ = [[0.1, 0.09, 0.045], [0.14, 0.13, 0.06], [0.17, 0.19, 0.08], [0.2, 0.23, 0.1], [0.24, 0.27, 0.12]];
+function makePack(tier) {
+  const grp = new THREE.Group(), k = kit(), [w, h, d] = PACK_SZ[tier], c = new THREE.Color(PACKS[tier].col);
+  const body = cm(c.getHex(), { roughness: 0.85 }), dark = cm(c.clone().multiplyScalar(0.72).getHex(), { roughness: 0.85 }), lite = cm(c.clone().lerp(new THREE.Color(1, 1, 1), 0.18).getHex(), { roughness: 0.85 });
+  k.add(G.box, body, 0, 0, d / 2, 0, 0, 0, w, h, d);
+  k.add(G.box, dark, 0, h * 0.33, d / 2 + 0.002, 0, 0, 0, w * 1.05, h * 0.36, d * 1.07);
+  k.add(G.box, lite, 0, -h * 0.17, d * 1.12, 0, 0, 0, w * 0.64, h * 0.34, d * 0.26);
+  k.add(G.box, cm(0xf0e2c0, { roughness: 0.4, metalness: 0.2 }), 0, h * 0.16, d * 1.07 + 0.003, 0, 0, 0, 0.022, 0.018, 0.008);
+  for (const s of [1, -1]) k.add(G.box, dark, s * w * 0.3, h * 0.05, -0.004, 0, 0, 0, 0.022, h * 1.05, 0.012);
+  if (tier >= 3) k.add(G.cyl(0.035, 0.035, w * 1.12, 14), cm(tier === 4 ? 0x5a7a3a : 0x8a6a4a, { roughness: 0.9 }), 0, h / 2 + 0.03, d * 0.5, 0, 0, Math.PI / 2);
+  k.build(grp); grp.userData.mats = mats(grp); return grp;
+}
+function makeBust(col = 0xc9b49a) {
+  const grp = new THREE.Group(), k = kit(), m = cm(col, { roughness: 0.85 });
+  k.add(G.sph, m, 0, 0.02, 0, 0, 0, 0, 0.1, 0.104, 0.112);
+  for (const s of [1, -1]) k.add(G.sph, m, s * 0.105, 0.03, 0.01, 0, 0, 0, 0.022, 0.035, 0.03);
+  k.add(G.cyl(0.05, 0.065, 0.1, 18), m, 0, -0.1, 0.01);
+  k.build(grp); grp.userData.mats = mats(grp); return grp;
+}
+function mats(o) { const s = new Set(); o.traverse((c) => { if (c.material && c.material.userData && c.material.userData.sh) s.add(c.material); }); return [...s]; }
+function disposeTree(o) { o.traverse((c) => { if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); }); }
+
+// ---------- wearing them ----------
+const HEAD_INV = (() => { const r = PM.rest[PM.head]; return new THREE.Matrix4().compose(r.p, r.q, r.s).invert(); })();
+function dressMonke(g, hat, face, bp) {
+  if (!g || !g.pm) return;
+  const key = hat + '|' + face + '|' + bp; if (g.dressKey === key) return; g.dressKey = key;
+  if (!g.cosm) {
+    // a frame that turns with the head (the head bone's rest pose undone)
+    g.cosm = new THREE.Group(); g.cosm.matrixAutoUpdate = false; g.cosm.matrix.copy(HEAD_INV); g.pm.bones[PM.head].add(g.cosm);
+    g.cosmBack = new THREE.Group(); g.cosmBack.position.set(0, -0.27, 0.142); g.pm.root.add(g.cosmBack);
+  }
+  for (const grp of [g.cosm, g.cosmBack]) for (const c of [...grp.children]) { grp.remove(c); disposeTree(c); }
+  const parts = [];
+  if (hat) parts.push([g.cosm, makeHat(hat)]);
+  if (face) parts.push([g.cosm, makeFace(face)]);
+  if (bp >= 0) parts.push([g.cosmBack, makePack(bp)]);
+  g.cmats = []; g.cspin = null; g.cbob = null;
+  for (const [p, o] of parts) { p.add(o); g.cmats.push(...o.userData.mats); if (o.userData.spin) g.cspin = o.userData.spin; if (o.userData.bob) g.cbob = o.userData.bob; }
+  if (g.own) { setLayer(g.cosm, OWN_LAYER); setLayer(g.cosmBack, OWN_LAYER); }
+}
+// moving gear: light it where the monke stands, spin the propeller, float the halo
+const _gp = new V3();
+function gearStep(g, dt, t) {
+  if (!g || !g.root.visible) return;
+  _gp.copy(g.pm.root.position);
+  if (g.cmats && g.cmats.length) lightDyn(g.cmats, _gp);
+  if (g.pick && g.pick.parent) lightDyn(g.pick.userData.mats, _gp);
+  if (g.cspin) g.cspin.rotation.y += dt * 14;
+  if (g.cbob) g.cbob.position.y = 0.25 + Math.sin(t * 2.2) * 0.008;
+}
+// what other players wear and hold: cs = [hat + 1, face + 1, backpack], pk = pickaxe (-1 for none)
+function dressAvatar(a, st) {
+  const cs = Array.isArray(st.cs) ? st.cs : [0, 0, -1];
+  const hi = clamp(num(cs[0]) | 0, 0, HATS.length), fi = clamp(num(cs[1]) | 0, 0, FACES.length), bp = clamp(num(cs[2], -1) | 0, -1, PACKS.length - 1);
+  dressMonke(a.g, hi ? HATS[hi - 1].id : '', fi ? FACES[fi - 1].id : '', bp);
+  const pk = st.z === 'mine' && !st.mo ? clamp(num(st.pk, -1) | 0, -1, PICKS.length - 1) : -1;
+  holdPickaxe(a.g, pk);
+}
+function myGear() { return [save.hat ? HATS.findIndex((h) => h.id === save.hat) + 1 : 0, save.face ? FACES.findIndex((f) => f.id === save.face) + 1 : 0, save.bp]; }
+
+// ---------- item pictures: each item is rendered once into a little picture for the shop ----------
+const ICN = { rt: null, sc: null, cam: null, buf: null, S: 320, cache: {} };
+function renderIcon(key, build) {
+  if (ICN.cache[key] !== undefined) return ICN.cache[key];
+  if (renderer.xr.isPresenting) return null;
+  const S = ICN.S;
+  if (!ICN.rt) {
+    ICN.rt = new THREE.WebGLRenderTarget(S, S); ICN.sc = new THREE.Scene(); ICN.cam = new THREE.PerspectiveCamera(26, 1, 0.01, 20); ICN.buf = new Uint8Array(S * S * 4);
+    const key1 = new THREE.DirectionalLight(0xfff4e8, 2.0); key1.position.set(-0.6, 1.0, 1.2); ICN.sc.add(key1);
+    const rim = new THREE.DirectionalLight(0xc8dcff, 0.9); rim.position.set(1.0, 0.6, -0.8); ICN.sc.add(rim);
+  }
+  let out = null;
+  try {
+    const obj = build(), wrap = new THREE.Group(); wrap.add(obj); ICN.sc.add(wrap);
+    for (const m of mats(wrap)) { const sh = m.userData.sh; sh[0].set(0.62, 0.6, 0.6); sh[1].set(0.2, 0.2, 0.22); sh[2].set(0.12, 0.12, 0.12); sh[3].set(0, 0, 0); m.userData.dir.value = 1; }
+    wrap.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(wrap), c = box.getCenter(new V3()), sz = box.getSize(new V3());
+    const r = Math.max(sz.x, sz.y, sz.z * 0.6) * 0.5, dist = r / Math.tan((ICN.cam.fov / 2) * Math.PI / 180) * 1.18;
+    ICN.cam.position.set(c.x, c.y + dist * 0.12, c.z + dist); ICN.cam.lookAt(c); ICN.cam.updateMatrixWorld(true);
+    const prevT = renderer.getRenderTarget(), prevC = renderer.getClearColor(new THREE.Color()), prevA = renderer.getClearAlpha();
+    renderer.setRenderTarget(ICN.rt); renderer.setClearColor(0x000000, 0); renderer.clear();
+    renderer.render(ICN.sc, ICN.cam);
+    renderer.readRenderTargetPixels(ICN.rt, 0, 0, S, S, ICN.buf);
+    renderer.setRenderTarget(prevT); renderer.setClearColor(prevC, prevA);
+    ICN.sc.remove(wrap); disposeTree(wrap);
+    // linear light -> a soft filmic curve -> sRGB, rows flipped (GL reads bottom-up)
+    const big = document.createElement('canvas'); big.width = big.height = S; const bg = big.getContext('2d'), id = bg.createImageData(S, S), d = id.data, B = ICN.buf;
+    const lut = new Uint8Array(256); for (let i = 0; i < 256; i++) { const v = i / 255, tm = 1 - Math.exp(-v * 1.9); lut[i] = Math.round(255 * Math.pow(tm, 1 / 2.2)); }
+    for (let y = 0; y < S; y++) { const src = (S - 1 - y) * S * 4, dst = y * S * 4; for (let x = 0; x < S * 4; x += 4) { d[dst + x] = lut[B[src + x]]; d[dst + x + 1] = lut[B[src + x + 1]]; d[dst + x + 2] = lut[B[src + x + 2]]; d[dst + x + 3] = B[src + x + 3]; } }
+    bg.putImageData(id, 0, 0);
+    out = document.createElement('canvas'); out.width = out.height = S / 2; const og = out.getContext('2d'); og.imageSmoothingQuality = 'high'; og.drawImage(big, 0, 0, S / 2, S / 2);
+  } catch (e) { out = null; }
+  ICN.cache[key] = out; return out;
+}
+function itemIcon(it) {
+  if (it.kind === 'pick') return renderIcon('pick' + it.i, () => { const w = new THREE.Group(), p = makePickaxe(it.i); p.rotation.y = -Math.PI / 2; w.add(p); w.rotation.z = 0.78; return w; });
+  if (it.kind === 'pack') return renderIcon('pack' + it.i, () => { const p = makePack(it.i); p.rotation.y = -0.55; p.rotation.x = 0.12; return p; });
+  if (it.kind === 'hat') return renderIcon('hat' + it.id, () => { const w = new THREE.Group(); w.add(makeBust(), makeHat(it.id)); w.rotation.set(it.id === 'halo' ? 0.55 : 0.12, Math.PI + 0.45, 0); return w; });
+  return renderIcon('face' + it.id, () => { const w = new THREE.Group(); w.add(makeBust(), makeFace(it.id)); w.rotation.set(0.05, Math.PI + 0.5, 0); return w; });
+}
+
+// ---------- the grinder ----------
+const GRIND = { pos: null, btn: null, scr: null, gears: [], t: 0, dur: 2.6, val: 0, n: 0, cash: false, scrT: 0, key: '' };
+function gearGeo(r, n) {
+  const ps = [[G.cyl(r * 0.84, r * 0.84, 0.06, 28), new THREE.Matrix4()]];
+  for (let i = 0; i < n; i++) { const a = i / n * TAU; ps.push([G.box, partM(0, Math.cos(a) * r * 0.9, Math.sin(a) * r * 0.9, a, 0, 0, 0.06, r * 0.18, r * 2 * Math.PI / n * 0.5)]); }
+  return mergeParts(ps);
+}
+function drawGrinder(g, w, h) {
+  g.fillStyle = '#121713'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#e2b222'; g.fillRect(0, 0, w, 14);
+  g.textBaseline = 'middle'; g.textAlign = 'left';
+  g.font = `400 64px ${FONT_D}`; inkText(g, 'ORE GRINDER', 36, 74, '#fff0cc', 4);
+  g.fillStyle = '#9fae98'; g.font = `800 26px ${FONT}`; g.fillText('Turns your ore into coins', 38, 122);
+  const n = oreCount();
+  if (GRIND.t > 0) {
+    const f = clamp(1 - GRIND.t / GRIND.dur, 0, 1);
+    g.textAlign = 'center'; g.font = `400 70px ${FONT_D}`; inkText(g, 'GRINDING…', w / 2, 300, '#ffd23a', 4);
+    g.fillStyle = 'rgba(255,240,204,.14)'; rrect(g, 80, 380, w - 160, 44, 22); g.fill();
+    g.fillStyle = '#86dd3c'; rrect(g, 80, 380, Math.max(44, (w - 160) * f), 44, 22); g.fill();
+    g.fillStyle = '#fff0cc'; g.font = `800 34px ${FONT}`; g.fillText(GRIND.n + ' ore → ' + fmtN(GRIND.val) + ' coins', w / 2, 500);
+    return;
+  }
+  if (!n) {
+    g.textAlign = 'center'; g.fillStyle = '#fff0cc'; g.font = `400 54px ${FONT_D}`; g.fillText('Your backpack is empty', w / 2, 300);
+    g.fillStyle = '#cfd6c8'; g.font = `800 30px ${FONT}`; g.fillText('Ride the lift down to Monke Mines,', w / 2, 380); g.fillText('mine some ore, then come back here', w / 2, 424);
+    return;
+  }
+  // what's in your backpack
+  let y = 190; const rows = ORE_KEYS.filter((k) => save.ore[k] > 0);
+  const rh = Math.min(62, 300 / Math.max(1, rows.length));
+  for (const k of rows) {
+    const o = ORES[k], c = save.ore[k] | 0;
+    g.fillStyle = '#' + new THREE.Color(o.col).getHexString(); g.beginPath(); g.arc(60, y + rh / 2, rh * 0.3, 0, TAU); g.fill(); g.lineWidth = 3; g.strokeStyle = INK; g.stroke();
+    g.textAlign = 'left'; g.fillStyle = '#fff0cc'; g.font = `800 ${Math.round(rh * 0.5)}px ${FONT}`; g.fillText(o.name + '  ×' + c, 96, y + rh / 2);
+    g.textAlign = 'right'; g.fillStyle = '#ffd23a'; g.fillText(fmtN(c * o.value), w - 50, y + rh / 2);
+    y += rh;
+  }
+  g.fillStyle = 'rgba(255,240,204,.18)'; g.fillRect(40, 506, w - 80, 3);
+  g.textAlign = 'left'; g.fillStyle = '#fff0cc'; g.font = `400 52px ${FONT_D}`; g.fillText('TOTAL', 44, 560);
+  g.textAlign = 'right'; coinIcon(g, w - 50 - g.measureText(fmtN(oreValue())).width - 34, 560, 22); g.fillStyle = '#ffd23a'; g.fillText(fmtN(oreValue()), w - 50, 562);
+  g.textAlign = 'center'; g.fillStyle = '#ff6a4a'; g.font = `800 30px ${FONT}`; g.fillText(vr.on ? 'Push the red button to grind' : 'Press the red button to grind', w / 2, 640);
+}
+function grindPress() {
+  if (GRIND.t > 0) return;
+  const n = oreCount();
+  if (!n) { sfx('error', GRIND.pos); toastOnce('Your backpack is empty', 'Ride the lift down to Monke Mines and mine some ore'); return; }
+  GRIND.val = oreValue(); GRIND.n = n; GRIND.t = GRIND.dur; GRIND.cash = false;
+  // paid right away (so leaving mid-grind can't lose it); the numbers count up on screen
+  save.coins += GRIND.val; save.ore = {}; markSave(); flushSave(); WALLET.dirty = true; WALLET.delay = GRIND.dur * 0.5;
+  sfx('grind', GRIND.pos); haptic(0, 0.5, 120); haptic(1, 0.5, 120);
+}
+function updGrinder(dt, t) {
+  if (!GRIND.pos) return;
+  const near = P.zone.key === 'spawn' && head.distanceTo(GRIND.pos) < 16;
+  if (GRIND.t > 0) {
+    GRIND.t -= dt; const f = 1 - GRIND.t / GRIND.dur, x = GRIND.pos.x, z = GRIND.pos.z;
+    const sp = Math.sin(Math.min(1, f * 4) * Math.PI / 2) * (f > 0.85 ? (1 - f) / 0.15 : 1);
+    GRIND.gears[0].rotation.x += dt * 7 * sp; GRIND.gears[1].rotation.x -= dt * 7 * sp * (0.42 / 0.22);
+    if (near) {
+      if (f < 0.55 && Math.random() < dt * 30) { const k = ORE_KEYS[(Math.random() * ORE_KEYS.length) | 0]; _v1.set(x + (Math.random() - 0.5) * 1.2, 2.7, z + (Math.random() - 0.5) * 0.9); emit(_v1, _v2.set(0, -1.5, 0), ORES[k].col, 0.55, 0.07); }
+      if (Math.random() < dt * 14) { _v1.set(x + 0.75, 3.35, z + 0.5); emit(_v1, _v2.set((Math.random() - 0.5) * 0.3, 0.9 + Math.random() * 0.4, (Math.random() - 0.5) * 0.3), 0x9a9a9a, 1.3, 0.12, -0.12); }
+      if (f > 0.45 && f < 0.9 && Math.random() < dt * 40) { _v1.set(x + (Math.random() - 0.5) * 0.25, 0.66, z - 1.12); emit(_v1, _v2.set((Math.random() - 0.5) * 0.5, 1.0 + Math.random() * 0.6, -0.5 - Math.random() * 0.5), 0xffd23a, 0.9, 0.05); }
+      if (!vr.on && head.distanceTo(GRIND.pos) < 4) shakeT = Math.max(shakeT, 0.12);
+    }
+    if (!GRIND.cash && f > 0.5) { GRIND.cash = true; sfx('cash', GRIND.pos); }
+    if (GRIND.t <= 0) {
+      GRIND.t = 0; sfx('coin', head); _v1.copy(GRIND.pos); _v1.y = 2.2; popup('+' + fmtN(GRIND.val) + ' coins', _v1, '#ffd23a');
+      toast('+' + fmtN(GRIND.val) + ' coins', 'Spend them at Monke Mart, next to the grinder');
+    }
+  }
+  // the screen keeps up with your backpack
+  const key = GRIND.t > 0 ? 'g' + Math.floor(GRIND.t * 10) : oreCount() + '|' + oreValue() + '|' + vr.on;
+  if (near && key !== GRIND.key) { GRIND.key = key; GRIND.scr.redraw(); }
+}
+
+// ---------- Monke Mart ----------
+const TABS = [['PICKAXES', 'pick'], ['BACKPACKS', 'pack'], ['HATS', 'hat'], ['FACES', 'face']];
+const SHOP = { scr: null, tab: 0, sel: -1, selT: 0, cards: [], tabs: [], key: '', pos: null };
+function shopItems(tab = SHOP.tab) {
+  const k = TABS[tab][1];
+  if (k === 'pick') return PICKS.map((p, i) => ({ kind: k, i, name: p.name, price: p.price, info: 'Power ' + p.power + ' · ' + (i ? 'also digs ' : 'digs ') + ORE_KEYS.filter((o) => ORES[o].tier === i).map((o) => o === 'crystal' ? ORES[o].name : ORES[o].name.toLowerCase()).join(' and ') }));
+  if (k === 'pack') return PACKS.map((p, i) => ({ kind: k, i, name: p.name, price: p.price, info: 'Holds ' + p.cap + ' ore' }));
+  return (k === 'hat' ? HATS : FACES).map((c, i) => ({ kind: k, i, id: c.id, name: c.name, price: c.price, info: k === 'hat' ? 'Hat' : 'Face' }));
+}
+// what a card says, and what pressing it does
+function itemState(it) {
+  if (it.kind === 'pick' || it.kind === 'pack') {
+    const cur = it.kind === 'pick' ? save.pk : save.bp;
+    if (it.i === cur) return 'equipped'; if (it.i < cur) return 'owned';
+  } else if (owns(it.id)) return (it.kind === 'hat' ? save.hat : save.face) === it.id ? 'wearing' : 'wardrobe';
+  return save.coins >= it.price ? 'buy' : 'poor';
+}
+function itemHint(it) {
+  const s = itemState(it);
+  if (s === 'equipped') return it.kind === 'pick' ? 'Your pickaxe' : 'Your backpack';
+  if (s === 'owned') return 'You have a better one';
+  if (s === 'wearing') return 'Take off ' + it.name;
+  if (s === 'wardrobe') return 'Wear ' + it.name;
+  if (s === 'poor') return 'Need ' + fmtN(it.price - save.coins) + ' more coins';
+  return (SHOP.sel === it.i ? 'Press again to buy ' : 'Buy ') + it.name + ' · ' + fmtN(it.price);
+}
+function drawShop(g, w, h) {
+  g.fillStyle = '#121713'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#86dd3c'; g.fillRect(0, 0, w, 12);
+  g.textBaseline = 'middle'; g.textAlign = 'left';
+  g.font = `400 76px ${FONT_D}`; inkText(g, 'MONKE MART', 40, 70, '#fff0cc', 5);
+  g.fillStyle = '#9fae98'; g.font = `800 25px ${FONT}`; g.fillText('Better pickaxes dig rarer ore · bigger backpacks carry more', 42, 118);
+  // your coins
+  g.font = `400 52px ${FONT_D}`; const cw = Math.max(150, g.measureText(fmtN(save.coins)).width + 110);
+  gBox(g, w - 40 - cw, 30, cw, 76, 38, '#1f2a20', 5, 4);
+  coinIcon(g, w - 40 - cw + 46, 66, 24); g.fillStyle = '#ffd23a'; g.fillText(fmtN(save.coins), w - 40 - cw + 84, 70);
+  // tabs
+  const tw = (w - 80 - 60) / 4;
+  TABS.forEach(([name], i) => {
+    const x = 40 + i * (tw + 20), on = i === SHOP.tab;
+    gBox(g, x, 140, tw, 70, 22, on ? '#86dd3c' : '#252e26', on ? 5 : 3, 4);
+    g.textAlign = 'center'; g.font = `400 36px ${FONT_D}`; g.fillStyle = on ? INK : '#cfd6c8'; g.fillText(name, x + tw / 2, 176);
+  });
+  // cards
+  const items = shopItems(), cw2 = (w - 80 - 60) / 4, ch = 256;
+  items.forEach((it, i) => {
+    const x = 40 + (i % 4) * (cw2 + 20), y = 232 + Math.floor(i / 4) * (ch + 18), st = itemState(it), sel = SHOP.sel === i && (st === 'buy');
+    const fill = st === 'equipped' || st === 'wearing' ? '#dff7c4' : st === 'poor' || st === 'owned' ? '#cfc6b4' : '#fff0cc';
+    gBox(g, x, y, cw2, ch, 24, fill, 6, sel ? 9 : 5);
+    if (sel) { g.lineWidth = 7; g.strokeStyle = '#ff8a2a'; rrect(g, x + 7, y + 7, cw2 - 14, ch - 14, 18); g.stroke(); }
+    const ic = itemIcon(it);
+    if (ic) { g.globalAlpha = st === 'poor' ? 0.6 : 1; g.drawImage(ic, x + cw2 / 2 - 76, y + 4, 152, 152); g.globalAlpha = 1; }
+    g.textAlign = 'center'; g.fillStyle = INK; fitD(g, it.name, cw2 - 30, 32); g.fillText(it.name, x + cw2 / 2, y + 168);
+    g.fillStyle = '#6a5a48'; fitText(g, it.info, cw2 - 30, 21, 800); g.fillText(it.info, x + cw2 / 2, y + 197);
+    // status pill
+    const px = x + 16, pw = cw2 - 32, py = y + 214, ph = 32;
+    let txt = '', bg = '', fg = '#fff';
+    if (st === 'equipped') { txt = 'EQUIPPED'; bg = '#3f8f2a'; } else if (st === 'wearing') { txt = 'WEARING · TAKE OFF'; bg = '#3f8f2a'; }
+    else if (st === 'owned') { txt = 'OWNED'; bg = '#8a8070'; } else if (st === 'wardrobe') { txt = 'OWNED · WEAR'; bg = '#2f6ab0'; }
+    else if (sel) { txt = 'PRESS AGAIN TO BUY'; bg = '#ff8a2a'; fg = INK; }
+    if (txt) { g.fillStyle = bg; rrect(g, px, py, pw, ph, 16); g.fill(); g.fillStyle = fg; fitText(g, txt, pw - 20, 20, 900); g.fillText(txt, x + cw2 / 2, py + ph / 2 + 1); }
+    else {
+      g.fillStyle = st === 'poor' ? 'rgba(26,19,16,.14)' : '#1a1310'; rrect(g, px, py, pw, ph, 16); g.fill();
+      const s = fmtN(it.price); g.font = `400 24px ${FONT_D}`; const tw2 = g.measureText(s).width;
+      coinIcon(g, x + cw2 / 2 - tw2 / 2 - 14, py + ph / 2, 10);
+      g.fillStyle = st === 'poor' ? '#a8402e' : '#ffd23a'; g.textAlign = 'left'; g.fillText(s, x + cw2 / 2 - tw2 / 2 + 4, py + ph / 2 + 1);
+    }
+  });
+  // empty slots
+  for (let i = items.length; i < 8; i++) { const x = 40 + (i % 4) * (cw2 + 20), y = 232 + Math.floor(i / 4) * (ch + 18); g.strokeStyle = 'rgba(255,240,204,.1)'; g.lineWidth = 3; g.setLineDash([12, 10]); rrect(g, x, y, cw2, ch, 24); g.stroke(); g.setLineDash([]); }
+}
+function shopRefresh() {
+  const items = shopItems();
+  SHOP.cards.forEach((b, i) => { const it = items[i]; b.mesh.visible = !!it; b.hint = it ? itemHint(it) : ''; });
+  SHOP.tabs.forEach((b, i) => { b.hint = i === SHOP.tab ? TABS[i][0][0] + TABS[i][0].slice(1).toLowerCase() : 'Show ' + TABS[i][0].toLowerCase(); });
+  SHOP.scr.redraw(); SHOP.key = shopKey();
+}
+const shopKey = () => [SHOP.tab, SHOP.sel, save.coins, save.pk, save.bp, save.hat, save.face, save.own.length].join('|');
+function shopPress(i) {
+  const it = shopItems()[i]; if (!it) return;
+  const st = itemState(it), at = SHOP.cards[i].mesh.getWorldPosition(new V3());
+  if (st === 'equipped' || st === 'owned') { sfx('error', at); toastOnce(st === 'owned' ? 'You already have a better one' : 'Already yours', it.kind === 'pick' ? 'Your pickaxe: ' + PICKS[save.pk].name : 'Your backpack: ' + PACKS[save.bp].name); return; }
+  if (st === 'wearing' || st === 'wardrobe') {
+    if (it.kind === 'hat') save.hat = st === 'wearing' ? '' : it.id; else save.face = st === 'wearing' ? '' : it.id;
+    markSave(); sfx('equip', at); toast(st === 'wearing' ? 'Took off ' + it.name : 'Wearing ' + it.name, 'Look in the mirror at the treehouse'); SHOP.sel = -1; shopRefresh(); return;
+  }
+  if (st === 'poor') { sfx('error', at); toast('Not enough coins', 'You need ' + fmtN(it.price - save.coins) + ' more · mine ore and grind it'); SHOP.sel = -1; shopRefresh(); return; }
+  // first press picks it, the second press buys it (no buying by brushing past in VR)
+  if (SHOP.sel !== i || now() - SHOP.selT > 5) { SHOP.sel = i; SHOP.selT = now(); shopRefresh(); return; }
+  save.coins -= it.price;
+  if (it.kind === 'pick') save.pk = it.i; else if (it.kind === 'pack') save.bp = it.i;
+  else { save.own.push(it.id); if (it.kind === 'hat') save.hat = it.id; else save.face = it.id; }
+  markSave(); flushSave(); WALLET.dirty = true; SHOP.sel = -1;
+  sfx('buy', at); burst(at, 0xffd23a, 18, 2.2, true); burst(at, 0x86dd3c, 10, 2.0, true);
+  toast('You got the ' + it.name + '!', it.kind === 'pick' ? 'Ride the lift down and try it out' : it.kind === 'pack' ? 'It holds ' + PACKS[it.i].cap + ' ore now' : 'You are wearing it now · friends can see it');
+  shopRefresh();
+}
+function setTab(i) { if (SHOP.tab === i) return; SHOP.tab = i; SHOP.sel = -1; shopRefresh(); }
+function updShop(dt, t) {
+  if (!SHOP.scr) return;
+  if (SHOP.sel >= 0 && now() - SHOP.selT > 5) SHOP.sel = -1;
+  if (P.zone.key === 'spawn' && head.distanceTo(SHOP.pos) < 18 && shopKey() !== SHOP.key) shopRefresh();
+  for (const d of SHOP.spin) d.rotation.y += dt * 0.6;
+}
+
+// ---------- building it all in the grove ----------
+function onShelf(obj, x, y, z, ry, parent) {
+  const w = new THREE.Group(); w.add(obj); w.rotation.y = ry; w.updateMatrixWorld(true);
+  const b = new THREE.Box3().setFromObject(w); w.position.set(x, y - b.min.y + 0.005, z); parent.add(w);
+  const m = mats(w); lightDyn(m, _v1.set(x, y + 0.3, z)); DYN_OBJS.push({ mats: m, pos: new V3(x, y + 0.3, z) }); return w;
+}
+function buildCamp(sp) {
+  const M = sp.marks;
+  // lift
+  if (M.lift) { LIFT.grove = makeCage(M.lift[0], CAMP_GRP); }
+  if (M.minesign) woodSign(M.minesign[0], 'MONKE MINES', 'STEP INTO THE LIFT TO GO DOWN', '#86dd3c', CAMP_GRP);
+  // grinder: live gears, the red button, the screen
+  if (M.grinder) {
+    const gm = M.grinder[0], x = gm[0], z = gm[2]; GRIND.pos = new V3(x, 1.2, z);
+    const gmat = dynMat({ color: 0x9a8a72, roughness: 0.6, metalness: 0.25 }), hub = dynMat({ color: 0x3a3e44, roughness: 0.5 });
+    for (const [r, n, y, zz] of [[0.42, 16, 0.85, -0.15], [0.22, 9, 1.31, 0.24]]) {
+      const gr = new THREE.Mesh(gearGeo(r, n), gmat); gr.position.set(x + 1.17, y, z + zz); CAMP_GRP.add(gr); GRIND.gears.push(gr);
+      const hb = new THREE.Mesh(G.cyl(r * 0.22, r * 0.22, 0.1, 14), hub); hb.rotation.z = Math.PI / 2; hb.position.set(x + 1.17, y, z + zz); CAMP_GRP.add(hb);
+    }
+    // the hopper: a square funnel stretched to fit the machine (lit live, like the gears)
+    const hg = new THREE.CylinderGeometry(1.414, 0.636, 0.95, 4, 1, true).toNonIndexed(); hg.rotateY(Math.PI / 4); hg.scale(1, 1, 0.75); hg.computeVertexNormals();
+    const hm = dynMat({ color: 0xe8c040, roughness: 0.55, side: THREE.DoubleSide }), hop = new THREE.Mesh(hg, hm); hop.position.set(x, 1.975, z); CAMP_GRP.add(hop);
+    DYN_OBJS.push({ mats: [gmat, hub, hm], pos: new V3(x + 1.6, 1.4, z - 0.9) }); lightDyn([gmat, hub, hm], new V3(x + 1.6, 1.4, z - 0.9));
+    const bm = M.grindbtn[0];
+    const collar = new THREE.Mesh(G.cyl(0.15, 0.15, 0.024, 28), dynMat({ color: 0xffd23a, roughness: 0.5 })); collar.position.set(bm[0], 1.072, bm[2]); CAMP_GRP.add(collar);
+    const btn = new THREE.Mesh(G.cyl(0.105, 0.115, 0.07, 28), dynMat({ color: 0xe8312a, roughness: 0.35, emissive: 0x400806 })); btn.position.set(bm[0], 1.11, bm[2]); btn.userData.dip = true; CAMP_GRP.add(btn);
+    lightDyn([collar.material, btn.material], btn.position);
+    GRIND.btn = addButton(btn, grindPress, 'Grind your ore', 0.08);
+    const sm = M.grindscr[0];
+    GRIND.scr = makePanel(1.22, 0.84, 1024, 704, drawGrinder); GRIND.scr.mesh.position.set(sm[0], sm[1], sm[2]); GRIND.scr.mesh.rotation.y = Math.PI; CAMP_GRP.add(GRIND.scr.mesh);
+  }
+  // the shop
+  if (M.shopscr) {
+    const s = M.shopscr[0]; SHOP.pos = new V3(s[0], s[1], s[2]);
+    SHOP.scr = makePanel(2.8, 1.56, 1400, 780, drawShop); const scr = SHOP.scr.mesh;
+    scr.position.set(s[0], s[1], s[2]); scr.rotation.y = Math.PI; CAMP_GRP.add(scr); CAMP_GRP.updateMatrixWorld(true);
+    const hit = new THREE.MeshBasicMaterial({ visible: false }), px = (v) => (v / 1400 - 0.5) * 2.8, py = (v) => (0.5 - v / 780) * 1.56;
+    const zone = (x0, y0, w, h, press) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w / 1400 * 2.8, h / 780 * 1.56, 0.2), hit); m.position.set(px(x0 + w / 2), py(y0 + h / 2), 0.04); scr.add(m); m.updateMatrixWorld(true);
+      return addButton(m, press, '', 0.005);
+    };
+    const tw = (1400 - 140) / 4;
+    for (let i = 0; i < 4; i++) SHOP.tabs.push(zone(40 + i * (tw + 20), 140, tw, 70, () => setTab(i)));
+    for (let i = 0; i < 8; i++) SHOP.cards.push(zone(40 + (i % 4) * (tw + 20), 232 + Math.floor(i / 4) * 274, tw, 256, () => shopPress(i)));
+    // every item's picture now, while nothing is in VR yet (they can't be drawn while a headset shows the game)
+    for (let t = 0; t < TABS.length; t++) for (const it of shopItems(t)) itemIcon(it);
+    shopRefresh();
+  }
+  if (M.shopsign) woodSign(M.shopsign[0], 'MONKE MART', 'PICKAXES · BACKPACKS · HATS', '#ffd23a', CAMP_GRP, 3.0, 0.66);
+  // things on the shelves
+  SHOP.spin = [];
+  if (M.shopL && M.shopR) {
+    const L = M.shopL[0], R = M.shopR[0], z0 = L[2] - 0.55;
+    const put = (side, shelf, slot, obj) => { const m = side ? R : L, y = [0.95, 1.55, 2.15][shelf]; return onShelf(obj, m[0], y, z0 + slot * 0.55, side ? Math.PI / 2 : -Math.PI / 2, CAMP_GRP); };
+    put(0, 2, 0, makeHat('party')); put(0, 2, 1, makeHat('miner')); put(0, 2, 2, makeHat('chef'));
+    put(1, 2, 0, makeHat('top')); put(1, 2, 1, makeHat('viking')); put(1, 2, 2, makeHat('crown'));
+    for (const [side, slot, id] of [[1, 0, 'shades'], [1, 1, 'goggles'], [1, 2, 'monocle']]) { const w = new THREE.Group(); w.add(makeBust(), makeFace(id)); put(side, 1, slot, w); }
+    for (const [slot, tier] of [[0.5, 2], [1.5, 3]]) { const w = new THREE.Group(), p = makePickaxe(tier); p.rotation.x = Math.PI / 2; p.rotation.z = 0.1; w.add(p); put(0, 1, slot, w); }
+    put(0, 0, 0.5, makePack(2)); put(0, 0, 1.6, makePack(3)); put(1, 0, 1.2, makePack(4));
+    const hw = new THREE.Group(), halo = makeHat('halo'); halo.position.y = -0.17; hw.add(halo); SHOP.spin.push(put(1, 0, 0.2, hw));
+  }
+}
+
 // ---------- VR menus ----------
 // The VR home screen (you land on a platform over the grove when you put the headset on) and the in-game menu (Y).
 // One canvas panel drawn like the page's menus. Point a controller at it and pull the trigger.
@@ -7706,7 +8599,7 @@ function vrDraw() {
     const nm = cleanName(save.name), col = '#' + colorOf(save.col).getHexString();
     gBox(g, X, 62, 84, 84, 22, col, 5, 5);
     vText(g, nm, X + 112, 88, 54, VC_.cream, { d: 1, w: 560 });
-    vText(g, (save.escapes | 0) + ' escapes · caught ' + (save.caught | 0) + ' times', X + 114, 132, 28, VC_.dim, { w: 560 });
+    vText(g, fmtN(save.coins) + ' coins · ' + (save.escapes | 0) + ' escapes · caught ' + (save.caught | 0) + ' times', X + 114, 132, 28, VC_.dim, { w: 560 });
     const [nl, nc] = netLine(); vChip(g, R, 78, nl, nc); vChip(g, R, 138, 'Room ' + net.rc.slice(6).toUpperCase());
     vGo(g, 'play', X, 190, CWd, 200, 'PLAY', 'Start in Monke Grove', 'play', () => vrStartPlay(null));
     vText(g, 'Or start at a door', X, 458, 36, VC_.dim, { d: 1 });
@@ -7724,6 +8617,7 @@ function vrDraw() {
     vText(g, 'Point at a button and pull the trigger.', X, 800, 29, 'rgba(169,179,164,.7)', { wt: 800, w: CWd });
   } else if (tab === 'main') {
     vText(g, 'Menu', X, 92, 66, VC_.cream, { d: 1 });
+    vChip(g, R, 78, fmtN(save.coins) + ' coins · backpack ' + oreCount() + ' / ' + packCap(), '#ffd23a');
     vText(g, 'Room ' + net.rc.slice(6).toUpperCase() + ' · ' + (P.zone ? P.zone.name : 'Monke Grove') + ' · ' + roomPlayers().length + ' online', X + 2, 148, 30, VC_.dim, { w: CWd });
     vGo(g, 'resume', X, 196, CWd, 176, 'RESUME', 'Back to the game', 'play', vrMenuClose);
     let y = 412; const lv = leaveLabel();
@@ -7905,7 +8799,7 @@ const VRM = { yLatch: false, xLatch: false, sLatch: false };
 function leaveLabel() {
   if (state !== 'play' || P.caught || GAME.leaving) return null;
   const k = P.zone.key;
-  return k === 'lab' ? 'Leave the lab' : MZ.has(k) ? 'Leave this match' : k === 'btm' ? 'Leave the Monster Lobby' : k === 'pool' ? 'Leave the pool' : null;
+  return k === 'lab' ? 'Leave the lab' : MZ.has(k) ? 'Leave this match' : k === 'btm' ? 'Leave the Monster Lobby' : k === 'pool' ? 'Leave the pool' : k === 'mine' ? 'Back up to the grove' : null;
 }
 function leaveArea() {
   if (!leaveLabel()) return;
@@ -7913,6 +8807,7 @@ function leaveArea() {
   else if (MZ.has(P.zone.key)) { fadeTarget = 1; setTimeout(() => leaveMatch(['You left the match', 'Back in the Monster Lobby']), 400); }
   else if (P.zone.key === 'btm') leaveLobby();
   else if (P.zone.key === 'pool') dsLeave();
+  else if (P.zone.key === 'mine') { fadeTarget = 1; setTimeout(() => { const o = WORLD.maps.spawn.marks.liftout[0]; teleport(new V3(o[0], o[1], o[2]), o[3]); P.zone = ZONES.spawn; applyZoneEnv(ZONES.spawn, true); fadeTarget = 0; toast('Monke Grove', oreCount() ? 'Take your ore to the grinder for coins' : 'Ride the lift down to mine ore'); }, 400); }
 }
 function vrInput(dt) {
   const gl = vr.src[0] && vr.src[0].gamepad;
@@ -7947,10 +8842,13 @@ function loop() {
       } else if (!pauseOpen() || isTouch) flatStep(dt);
       syncRig(); readFingers(); cpHoldStep(dt);
       me.root.visible = !JS.on && (!BM.type || BM.type === 'mimic'); me.shadow.visible = me.root.visible; me.fc = P.fc;
+      deskPickPose(); dressMonke(me, save.hat, save.face, save.bp);
       poseMonke(me, head, headQ, HP[0], HP[1], t, P.hand[0].hasQ ? P.hand[0].q : null, P.hand[1].hasQ ? P.hand[1].q : null);
       if (shakeT > 0) { shakeT -= dt; camera.rotation.z = (Math.random() - 0.5) * 0.08 * shakeT; camera.position.x = (Math.random() - 0.5) * 0.04 * shakeT; } else if (!vr.on) { camera.rotation.z = 0; camera.position.x = 0; }
-      interact(dt, t); updEnv(dt, t); updFlash(dt); updGame(dt, t); netUpdate(dt, t); vcUpdate(dt); updCheese(dt, t); updParts(dt); updFX(dt, t); updHUD(dt); updMirror(); updVRUI(dt);
+      interact(dt, t); updEnv(dt, t); updMine(dt, t); updGrinder(dt, t); updShop(dt, t); updWallet(dt); gearStep(me, dt, t);
+      updFlash(dt); updGame(dt, t); netUpdate(dt, t); vcUpdate(dt); updCheese(dt, t); updParts(dt); updFX(dt, t); updHUD(dt); updMirror(); updVRUI(dt);
       audioUpdate(dt, (ZONES[P.zone.key] && ZONES[P.zone.key].amb) || 'day', P.vel.length());
+      updLobbyMusic(dt, P.zone.key === 'spawn' && !P.caught && !GAME.leaving);
       saveT -= dt; if (saveT <= 0) { saveT = 3; flushSave(); }
       boardT -= dt; if (boardT <= 0) { boardT = 1; if (BOARD && P.zone.key === 'spawn') BOARD.redraw(); }
     } else if (vr.on && renderer.xr.isPresenting) {
@@ -7958,7 +8856,7 @@ function loop() {
       rig.updateMatrixWorld(true); renderer.xr.updateCamera(camera); syncRig();
       if (P.zone !== ZONES.spawn) { P.zone = ZONES.spawn; applyZoneEnv(ZONES.spawn, true); }
       vrHomeStep(dt, t);
-      updEnv(dt, t); updFX(dt, t); updHUD(dt); netUpdate(dt, t); vcUpdate(dt); updCheese(dt, t);
+      updEnv(dt, t); updFX(dt, t); updHUD(dt); netUpdate(dt, t); vcUpdate(dt); updCheese(dt, t); updWallet(dt); updLobbyMusic(dt, false);
       audioUpdate(dt, 'day', 0);
     } else {
       // home screen: slow drift around the treehouse
@@ -7967,7 +8865,7 @@ function loop() {
       const a = Math.sin(menuT * 0.04) * 0.5 + 0.35, cx = 10 + Math.sin(a) * 17, cz = -3 + Math.cos(a) * 17;
       camera.position.set(cx, 5.5, cz); camera.lookAt(8.5, 4.6, -3); camera.updateMatrixWorld(true); syncRig();
       if (P.zone !== ZONES.spawn) { P.zone = ZONES.spawn; applyZoneEnv(ZONES.spawn, true); }
-      updEnv(dt, t); updFX(dt, t); updMirror(); netUpdate(dt, t); vcUpdate(dt); updCheese(dt, t);
+      updEnv(dt, t); updFX(dt, t); updMirror(); netUpdate(dt, t); vcUpdate(dt); updCheese(dt, t); updWallet(dt); updLobbyMusic(dt, false);
       audioUpdate(dt, 'day', 0);
     }
     lightT -= dt; if (lightT <= 0) { lightT = 2; lightStatics(); }
@@ -7996,7 +8894,7 @@ async function main() {
   const cr = mk.credits[0]; makeCredits(cr[0], cr[1], cr[2], cr[3]);
   const mi = mk.mirror[0]; makeMirror(mi[0], mi[1], mi[2], mi[3]);
   const ls = mk.labsign[0]; labSign(ls[0], ls[1], ls[2], ls[3]);
-  buildLabDoor(); buildLab(); buildStation(lob); buildLobby(lob); buildBtmDoor(sp); buildPoolDoor(sp);
+  buildLabDoor(); buildLab(); buildStation(lob); buildLobby(lob); buildBtmDoor(sp); buildPoolDoor(sp); buildCamp(sp);
   boot(0.85, 'Planting grass'); await nextFrame();
   buildGrass(sp); buildDust(); buildHalos(sp); buildHalos(WORLD.maps.lab); buildHalos(lob); buildFire(sp);
   me = makeMonke(true); me.fc = P.fc; onLookChanged();

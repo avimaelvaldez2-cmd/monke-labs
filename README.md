@@ -11,7 +11,7 @@ Open the link in the Meta Quest Browser and press **Play in VR**. It also plays 
 - **VR home:** in VR you start by the campfire in the grove with the menu in front of you. Point a controller at it and pull the trigger. It has Play, start-at-a-door buttons, Settings (sound, music, voice chat, turning, graphics), the players in your room (with mute buttons) and the VR controls. **Y** opens the same menu while you play, with Resume, a button to leave the lab, match, lobby or pool you're in, and the VR home screen.
 
 ## The game
-- **Monke Grove (spawn):** a treehouse with the computer (room code, name, color), a mirror, the server board and credits. The bunker door leads down to the lab. The green **Be the Monster** door on the west side leads to the Monster Lobby, and the blue pool house on the east side is **Don't Splash**.
+- **Monke Grove (spawn):** a treehouse with the computer (room code, name, color), a mirror, the server board and credits. The bunker door leads down to the lab. The green **Be the Monster** door on the west side leads to the Monster Lobby, and the blue pool house on the east side is **Don't Splash**. On the south side is the mining camp: the lift down to **Monke Mines**, the ore grinder and the **Monke Mart** shop. Music plays while you're in the grove.
 - **The Lab:** the power fails as soon as you arrive. Find 3 fuses in the dark, plug them into the generator, then ride the elevator out.
 - **Monsters:** every round three specimens are loose in the lab (the elevator tells you which). They're all horror gorillas, each with its own look and power: they knuckle-walk when they prowl, stand up and beat their chests when they spot you, gallop when they chase and rear up to grab, and each has its own move when it uses its power.
   - **The Stalker:** a starved, ashen gorilla with very long arms and needle teeth. Hunts by sight and sound. Shine your flashlight in its face to slow it down.
@@ -22,7 +22,7 @@ Open the link in the Meta Quest Browser and press **Play in VR**. It also plays 
   - **Porcelain:** a cracked china gorilla with a painted doll face. It can't move while anyone is looking at it. Look away and it comes for you.
   - **The Weaver:** a gorilla's top half on a giant spider's body. Spins webs where you're about to walk. Get stuck and it comes running.
   - **The Watcher:** a tall, slow, golden ape whose face is a cluster of eyes, with more on its chest and palms. When it looks, every monster in the lab learns where you are.
-- **VR:** move by pushing off with your hands. Fingers follow trigger, grip and thumb. X toggles the flashlight, Y leaves the lab, a match or the lobby. As a monster, X, A or B uses your power instead (Q or F on a computer, POWER on a phone).
+- **VR:** move by pushing off with your hands. Fingers follow trigger, grip and thumb. X toggles the flashlight, Y opens the menu. As a monster, X, A or B uses your power instead (Q or F on a computer, POWER on a phone).
 
 ## Be the Monster
 Go through the green door on the west side of the grove into the **Monster Lobby**.
@@ -54,6 +54,18 @@ Walk into the blue pool house on the east side of the grove. It's a horror obby 
 - **The Listener:** a tall, hairless, wet white ape with no eyes and huge ears. Blind, but the moment anyone touches the water (falling in, wading, a hand dipped in it in VR) it comes running straight at them, from anywhere in the hall. It keeps chasing while they're in the water, and for a few seconds after their last splash, then searches where it last heard them. One Listener hunts groups of up to 3, two hunt bigger groups. The screen goes red when it's close enough to grab you, even mid-jump over its head.
 - **Death room:** caught players watch a big screen that shows what a living player sees, switching to the next player every 30 seconds. The waiting room has the same screen. Everyone goes back to the waiting room when the round ends.
 
+## Monke Mines
+Mine ore, grind it into coins, spend the coins at Monke Mart.
+- **The lift:** step into the cage on the south side of the grove and wait a moment. It takes you down to Monke Mines, a big cave under the grove; the same lift brings you back up.
+- **Mining:** you start with a **wooden pickaxe**, which comes out when you reach the mine. Ore grows in the cave walls: coal and copper in the upper tunnels, iron and gold in the deep caverns, glowing green Monkite and diamonds in the grottos at the far end. Better ore needs a better pickaxe. In VR, swing the pickaxe at the ore. On a computer, aim at it and hold the mouse button (or E); on a phone, aim and hold **USE**. Mined ore grows back after a minute or so. Your flashlight works down there (F, or X in VR).
+- **Your backpack:** ore goes into your backpack until it's full. The coins and backpack meter show at the top right (in VR, raise your left hand in front of your face, or press Y).
+- **The grinder:** next to the lift. Its screen lists what you're carrying and what it's worth. Press the big red button to grind it all into coins.
+- **Monke Mart:** the stall next to the grinder. Point at an item (or touch it in VR) to pick it, then press it again to buy it.
+  - **Pickaxes:** Stone (120 coins, mines iron), Iron (450, gold), Gold (1,500, Monkite), Diamond (5,000, diamonds). Each one also hits harder.
+  - **Backpacks:** Satchel (150, holds 25), Backpack (600, 60), Big Pack (2,000, 150), Mega Pack (6,000, 400). You wear it on your back.
+  - **Hats:** party hat, miner helmet, chef hat, propeller cap, top hat, viking helmet, crown, halo. **Faces:** shades, mustache, mine goggles, monocle, neon visor. Press an item you own to wear it or take it off. Friends see what you wear, and so does the treehouse mirror.
+- Coins, ore and everything you buy are saved in your browser.
+
 ## Graphics
 All lighting is baked ahead of time with a path tracer: soft shadows, light bouncing between surfaces, sun and sky, glowing panels and flickering light groups. The headset only has to draw it, so it stays smooth on Quest. Moving things (monkes, monsters) pick up the baked light from light probes. The flashlight lights surface detail live.
 
@@ -76,6 +88,9 @@ Turn it on in Settings (or with the menu's **Voice chat** button), then go to yo
 
 ## Credits
 The monke player model is from the "simons brother pack" by **Gray!?**, **Tomzap27** and **Klombogt**. The credit also shows in game on the treehouse credits sign.
+
+## Sound and music
+The sound effects and music are free CC0 / public-domain recordings from the [Free SFX Library](https://github.com/Robj1925/free-sfx-library): its plinkfx, lavender CC0 (with Kenney's impact sounds), Red Eclipse ambience, sfx-kit and soundkit packs, trimmed and mixed for the game. Credit isn't required, but thanks to everyone who released them.
 
 ## Fonts
 The menus use Lilita One and Nunito (both SIL Open Font License, see `fonts/`), embedded in the page.
