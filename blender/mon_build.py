@@ -543,12 +543,23 @@ def bake_material(name):
         clump = B.noise(p, 7.0, 2.0, 0.5)
         f = B.m('MULTIPLY', B.m('ADD', 0.5, B.m('MULTIPLY', st, 0.75)), B.m('ADD', 0.8, B.m('MULTIPLY', clump, 0.4)))
         roles['fur'] = (B.col(lin(pal['fur']), f), B.m('ADD', 0.84, B.m('MULTIPLY', st, 0.1)), B.m('ADD', st, B.m('MULTIPLY', clump, 0.35)), 0.3)
-    cr = B.mr(B.edge(p, 34.0), 0.0, 0.07)
-    cr2 = B.mr(B.edge(p, 90.0), 0.0, 0.05)
-    pores = B.noise(p, 380.0, 1.0, 0.5)
-    skin_f = B.m('MULTIPLY', B.m('MULTIPLY', B.m('ADD', 0.78, B.m('MULTIPLY', mott, 0.44)), B.m('ADD', 0.7, B.m('MULTIPLY', cr, 0.3))),
-                 B.m('MULTIPLY', B.m('ADD', 0.9, B.m('MULTIPLY', cr2, 0.1)), B.m('ADD', 0.94, B.m('MULTIPLY', pores, 0.12))))
-    skin_h = B.m('ADD', B.m('ADD', B.m('MULTIPLY', cr, 0.7), B.m('MULTIPLY', cr2, 0.25)), B.m('ADD', B.m('MULTIPLY', pores, 0.15), B.m('MULTIPLY', mott, 0.25)))
+    # skin: wrinkles running across the limbs and the face, fine pores, blotches (no cells: real hide creases)
+    wr1 = B.noise(B.v('ADD', B.v('SCALE', perp, sc=24.0), B.v('SCALE', d, sc=B.m('MULTIPLY', along, 190.0))), 1.0, 2.0, 0.5, 0.6)
+    cr = B.mr(B.m('SUBTRACT', 1.0, B.m('ABSOLUTE', B.m('SUBTRACT', B.m('MULTIPLY', wr1, 2.0), 1.0))), 0.8, 0.97)
+    wr2 = B.noise(B.v('ADD', B.v('SCALE', perp, sc=70.0), B.v('SCALE', d, sc=B.m('MULTIPLY', along, 420.0))), 1.0, 1.0, 0.5, 0.4)
+    cr2 = B.mr(B.m('SUBTRACT', 1.0, B.m('ABSOLUTE', B.m('SUBTRACT', B.m('MULTIPLY', wr2, 2.0), 1.0))), 0.84, 0.98)
+    pores = B.mr(B.noise(p, 520.0, 0.0, 0.5), 0.6, 0.72)
+    blot = B.noise(p, 5.0, 3.0, 0.6)
+    skin_f = B.m('MULTIPLY', B.m('MULTIPLY', B.m('ADD', 0.8, B.m('MULTIPLY', blot, 0.4)), B.m('SUBTRACT', 1.0, B.m('MULTIPLY', cr, 0.38))),
+                 B.m('MULTIPLY', B.m('SUBTRACT', 1.0, B.m('MULTIPLY', cr2, 0.16)), B.m('SUBTRACT', 1.0, B.m('MULTIPLY', pores, 0.12))))
+    skin_h = B.m('ADD', B.m('ADD', B.m('MULTIPLY', B.m('SUBTRACT', 1.0, cr), 0.8), B.m('MULTIPLY', B.m('SUBTRACT', 1.0, cr2), 0.3)),
+                 B.m('ADD', B.m('MULTIPLY', B.m('SUBTRACT', 1.0, pores), 0.2), B.m('MULTIPLY', blot, 0.2)))
+    # mange: bald patches where the fur has fallen out (the starved and sick ones)
+    if pal.get('mange'):
+        mg = B.m('MULTIPLY', B.mr(B.noise(B.v('ADD', p, (7.3, 2.1, 5.5)), 2.4, 3.0, 0.55), 0.56, 0.63), pal['mange'])
+        f0 = M['fur']
+        M['fur'] = B.m('MULTIPLY', f0, B.m('SUBTRACT', 1.0, mg))
+        M['skin'] = B.m('ADD', M['skin'], B.m('MULTIPLY', f0, mg))
     rs = pal.get('rough_skin', 0.5)
     if 'skin' in pal:
         veins = None
@@ -557,7 +568,7 @@ def bake_material(name):
             vn = B.m('SUBTRACT', 1.0, B.mr(B.edge(B.v('SCALE', p, sc=1.0), 14.0), 0.0, 0.012))
             vn = B.m('MULTIPLY', vn, B.mr(B.noise(p, 4.0, 2.0, 0.5), 0.45, 0.6))
             alb = B.v('ADD', B.v('SCALE', alb, sc=B.m('SUBTRACT', 1.0, B.m('MULTIPLY', vn, 0.45))), B.col((0.18, 0.2, 0.34), B.m('MULTIPLY', vn, 0.45)))
-        roles['skin'] = (alb, B.m('ADD', rs, B.m('MULTIPLY', B.m('SUBTRACT', 1.0, cr), 0.15)), skin_h, 0.5)
+        roles['skin'] = (alb, B.m('ADD', rs, B.m('MULTIPLY', cr, 0.12)), skin_h, 0.5)
     roles['mouth'] = (B.col(lin(pal.get('mouth', '1c0709')), B.m('ADD', 0.7, B.m('MULTIPLY', mott, 0.6))), 0.35, B.m('MULTIPLY', mott, 0.1), 0.4)
     if 'nail' in pal:
         roles['nail'] = (B.col(lin(pal['nail']), B.m('ADD', 0.8, B.m('MULTIPLY', B.noise(p, 60.0, 2.0, 0.5), 0.4))), 0.3, 0.0, 0.6)
