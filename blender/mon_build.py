@@ -224,6 +224,33 @@ def set_attrs(o, parts, gi, jdir, S, fixed_dir=None):
     g.data.foreach_set('value', np.full(n, gi, np.int32))
 
 
+def fill_smooth(o, iters=60, k_in=0.5, k_out=0.035):
+    """Smooths a remeshed union, but mostly fills the valleys where parts meet: the body reads as one creature."""
+    me = o.data
+    n = len(me.vertices)
+    co = np.empty(n * 3, np.float32); me.vertices.foreach_get('co', co); co = co.reshape(-1, 3).astype(np.float64)
+    E = np.empty(len(me.edges) * 2, np.int32); me.edges.foreach_get('vertices', E); E = E.reshape(-1, 2)
+    a = np.concatenate([E[:, 0], E[:, 1]]); b = np.concatenate([E[:, 1], E[:, 0]])
+    deg = np.maximum(np.bincount(a, minlength=n), 1).astype(np.float64)
+    me.calc_loop_triangles()
+    T = np.empty(len(me.loop_triangles) * 3, np.int32); me.loop_triangles.foreach_get('vertices', T); T = T.reshape(-1, 3)
+    vn = None
+    for it in range(iters):
+        if it % 3 == 0:
+            fn = np.cross(co[T[:, 1]] - co[T[:, 0]], co[T[:, 2]] - co[T[:, 0]])
+            vn = np.zeros((n, 3))
+            for j in range(3):
+                for k in range(3):
+                    vn[:, k] += np.bincount(T[:, j], weights=fn[:, k], minlength=n)
+            vn /= np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 1e-12)
+        avg = np.stack([np.bincount(a, weights=co[b, k], minlength=n) for k in range(3)], 1) / deg[:, None]
+        d = avg - co
+        s_ = (d * vn).sum(1)
+        co += d * np.where(s_ > 0, k_in, k_out)[:, None]
+    me.vertices.foreach_set('co', co.astype(np.float32).ravel())
+    me.update()
+
+
 def carve(o, eyes, S):
     if not eyes:
         return
@@ -286,7 +313,8 @@ def build(name, tris_body=16000):
             mode = 'smooth'
         else:
             for p in parts:
-                add_part(bm, p)
+                if not p.get('mo'):
+                    add_part(bm, p)
             mode = 'union'
         me = bpy.data.meshes.new('%s_%s' % (name, g))
         bm.to_mesh(me)
@@ -298,8 +326,9 @@ def build(name, tris_body=16000):
             r = o.modifiers.new('rm', 'REMESH'); r.mode = 'VOXEL'; r.adaptivity = 0.0
             r.voxel_size = (0.0042 if g == 'body' else 0.003) * S
             sm = o.modifiers.new('sm', 'CORRECTIVE_SMOOTH'); sm.smooth_type = 'SIMPLE'; sm.use_only_smooth = True
-            sm.iterations = 6 if g == 'body' else 4; sm.factor = 0.5
+            sm.iterations = 4; sm.factor = 0.5
             apply_mods(o)
+            fill_smooth(o, iters=70 if g == 'body' else 30)
         elif mode == 'membrane':
             sd = o.modifiers.new('sub', 'SUBSURF'); sd.levels = 2; sd.render_levels = 2
             so = o.modifiers.new('so', 'SOLIDIFY'); so.thickness = 0.004 * S; so.offset = 0.0
